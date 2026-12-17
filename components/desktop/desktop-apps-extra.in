@@ -398,12 +398,15 @@ fn app-render-graph(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   desk-fill(cx, cy, cw, ch, app-bg())
   let pad = 20
   let iw = cw - pad * 2
-  desk-text(cx + pad, cy + 14, desk-cstr-ptr("Space Execution Graph  -  Component + Capability + Object Model"), 15, app-fg())
 
   // Top hub: KernelRoot
   let kw = 340
   let kx = cx + (cw - kw) / 2
-  let ky = cy + 48
+  let ky = cy + 12
+  if ch > 330 {
+    desk-text(cx + pad, cy + 14, desk-cstr-ptr("Space Execution Graph  -  Component + Capability + Object Model"), 15, app-fg())
+    ky = cy + 48
+  }
   graph-draw-node(kx, ky, kw, 58, desk-cstr-ptr("KernelRoot (Nanokernel)"), desk-cstr-ptr("Exports + Domains + Caps"), desk-cstr-ptr("CPL0"), 0x7F7F83)
 
   // Connector bus lines from KernelRoot to 3 capability subsystems
@@ -424,19 +427,19 @@ fn app-render-graph(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   graph-draw-node(c3x, ny, col-w, 60, desk-cstr-ptr("APP-API v1 + libspace"), desk-cstr-ptr("Kinds 14 & 7 shared RX"), desk-cstr-ptr("ABI"), 0x6E6E72)
 
   // Connector down to isolated app surface card
-  desk-vline(c2x + col-w / 2, ny + 60, 20, 0xB4B4B8)
   let ay = ny + 80
   let ah = ch - (ay - cy) - 18
   if ah > 90 {
+    desk-vline(c2x + col-w / 2, ny + 60, 20, 0xB4B4B8)
     desk-fill-rrect(cx + pad, ay, iw, ah, 12, app-card-bg())
     desk-stroke-rrect(cx + pad, ay, iw, ah, 12, app-border())
     desk-text(cx + pad + 16, ay + 14, desk-cstr-ptr("PREINSTALLED DYNAMIC SCI v2 APPS (runapp <name>)"), 12, app-muted())
     desk-text(cx + pad + 16, ay + 40, desk-cstr-ptr("Serial-only (cap 0x1):   calc   sysmon   bench   clock   man   sysinfo"), 14, 0xBEBEC2)
     desk-text(cx + pad + 16, ay + 66, desk-cstr-ptr("Serial + FS (cap 0x3):   notes   hd   files   sum   grep   wc   tree   diff   desktop"), 14, 0xA7A7AB)
 
-    desk-hline(cx + pad + 16, ay + 96, iw - 32, app-border())
     let live-y = ay + 110
     if live-y + 20 < ay + ah {
+      desk-hline(cx + pad + 16, ay + 96, iw - 32, app-border())
       let w1 = desk-text(cx + pad + 16, live-y, desk-cstr-ptr("Live Desktop:  "), 13, app-muted())
       let sh-nm = desk-cstr-ptr("Orbit")
       if desk-shell-mode == SHELL-ALPENGLOWED { sh-nm = desk-cstr-ptr("Alpenglowed") }
