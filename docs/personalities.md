@@ -3108,9 +3108,15 @@ are cleared on each launch. Only `__text` can be fetched.
 The [QEMU check](../scripts/check-darwin-armv6-memory.py) exercises `AND`,
 `EOR` and `ORR` with both rotated immediates and registers shifted by an
 immediate `LSL` count. The fixtures combine `0xa5` and `0x3c` in the high
-or low byte and exit 36, 153 and 189 respectively. These instructions reject
-conditional execution, flag updates, PC destinations, register-specified
-shift counts and shifts other than `LSL`.
+or low byte and exit 36, 153 and 189 respectively.
+
+`AND`, `EOR`, `ORR`, `MOV`, `ADD` and `SUB` accept register operands with
+immediate `LSL` (0–31), `LSR` or `ASR` (1–32). An encoded zero means 32
+for both right shifts. Shifting `0xa5000000` right by one gives a high byte
+of `0x52` with `LSR` and `0xd2` with `ASR`, which copies bit 31. Static
+Mach-O fixtures also check counts 31 and 32 and both signs. The interpreter
+rejects conditional execution, flag updates, PC destinations, register-specified
+counts, `ROR` and `RRX` for these instructions. `BIC` remains immediate-only.
 
 The check also executes Sudoku's first five A32 instructions in a static fixture. It
 supplies its own argument count and checks that the post-index load, shifted

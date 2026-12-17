@@ -132,9 +132,20 @@ fn armv6-run(text: Int, base: Int, size: Int, regs: Int, stack: Int, stack-base:
         let rot = ((insn >> 8) & 15) * 2
         value = ((imm >> rot) | (imm << (32 - rot))) & 0xFFFFFFFF
       } else {
-        // Register operand with immediate LSL (including an unshifted Rm).
-        if (insn & 0x70) != 0 || opcode == 14 { return -1 }
-        value = armv6-operand(regs, insn & 15, pc) << ((insn >> 7) & 31)
+        let shift = insn & 0x60
+        if (insn & 0x10) != 0 || shift == 0x60 || opcode == 14 { return -1 }
+        let rm = armv6-operand(regs, insn & 15, pc)
+        let count = (insn >> 7) & 31
+        if shift == 0 {
+          value = rm << count
+        } else {
+          // LSR and ASR encode 32 as zero. ASR fills from guest bit 31.
+          if count == 0 { count = 32 }
+          value = rm >> count
+          if shift == 0x40 && (rm & 0x80000000) != 0 {
+            value = value | (0xFFFFFFFF << (32 - count))
+          }
+        }
       }
       let lhs = armv6-operand(regs, rn, pc)
       if opcode == 0 { value = lhs & value }

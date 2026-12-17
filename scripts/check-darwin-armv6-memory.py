@@ -114,6 +114,32 @@ for op, result in [('and', 0x24), ('eor', 0x99), ('orr', 0xbd)]:
         mov r2, #15
         {op} r0, r1, r2, lsl #2'''), f'interpreted ARM exit {result}')
 
+# Exit reports only the low byte. Inspect the top byte for shifts by one.
+for shift, result in [('lsr', 0x52), ('asr', 0xd2)]:
+    fixture(f'{shift}-1', asm(f'''
+        mov r2, #0xa5000000
+        mov r2, r2, {shift} #1
+        str r2, [sp, #-4]
+        ldrb r0, [sp, #-1]'''), f'interpreted ARM exit {result}')
+
+# Nonzero low bits distinguish an encoded count of zero (#32) from no shift.
+for label, instr, result in [
+        ('lsr-31', 'add r0, r1, r2, lsr #31', 0x36),
+        ('lsr-32', 'add r0, r1, r2, lsr #32', 0x35),
+        ('asr-31', 'sub r0, r1, r2, asr #31', 0x36),
+        ('asr-32', 'sub r0, r1, r2, asr #32', 0x36),
+        ('asr-positive-32', 'mov r0, r1, asr #32', 0),
+        ('asr-positive', 'mov r0, r1, asr #28', 6),
+        ('and-asr', 'and r0, r1, r2, asr #28', 0x30),
+        ('eor-asr', 'eor r0, r1, r2, asr #28', 0xcf),
+        ('orr-lsr', 'orr r0, r1, r2, lsr #28', 0x3f)]:
+    fixture(label, asm(f'''
+        mov r1, #0x65000000
+        orr r1, r1, #0x35
+        mov r2, #0xa5000000
+        orr r2, r2, #7
+        {instr}'''), f'interpreted ARM exit {result}')
+
 # Set up our own argc and sentinels; the static loader has no iOS startup
 # stack. After the five entry operations the indexed address must select 89
 # and the aligned SP must select 7 (not the argc word).
@@ -224,11 +250,14 @@ for label, instr in [('pre-alias', '.long 0xe5a11004'),  # str r1,[r1,#4]!
                      ('aliased-writeback', '.long 0xe4900004'),  # ldr r0,[r0],#4
                      ('pc-writeback', '.long 0xe49f0004'),  # ldr r0,[pc],#4
                      ('shift-register', 'add r0, sp, r1, lsl r2'),
-                     ('right-shift', 'add r0, sp, r1, lsr #2'),
+                     ('lsr-register', 'add r0, r1, r2, lsr r3'),
+                     ('asr-register', 'mov r0, r1, asr r2'),
+                     ('asr-flags', 'movs r0, r1, asr #32'),
                      ('flag-setting', 'bics r0, r0, #7'),
                      ('and-flags', 'ands r0, r1, #7'),
                      ('eor-shift-register', 'eor r0, r1, r2, lsl r3'),
-                     ('orr-right-shift', 'orr r0, r1, r2, lsr #2'),
+                     ('orr-ror', 'orr r0, r1, r2, ror #2'),
+                     ('rrx', 'mov r0, r1, rrx'),
                      ('and-conditional', 'andne r0, r1, r2'),
                      ('orr-pc', '.long 0xe381f001'),  # orr pc,r1,#1
                      ('bic-register', 'bic r0, r0, r1'),
