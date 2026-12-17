@@ -7,7 +7,7 @@ Start with the entry point that runs the code. The six `*-hub.in` files here ass
 - [Desktop](desktop/AGENTS.md) owns the windowed SCI session and its built-in apps. [Display](display/AGENTS.md) owns the framebuffer compositor, SPDP and font rendering. [Text](text/AGENTS.md) supplies shared counting and decoding.
 - [Apps](apps/AGENTS.md) contains individual `runapp` programs. [Guests](guests/AGENTS.md) contains their shared API, libraries and loader probes. [Shell](shell/AGENTS.md) owns the boot prompt, commands and diagnostics.
 - [Core](core/AGENTS.md) enforces memory, capability and execution boundaries. [Runtime](runtime/AGENTS.md) activates components and manages processes. [Devices](devices/AGENTS.md) owns hardware access outside storage and networking.
-- [Storage](storage/AGENTS.md) covers NVMe through SparkFS and VFS. [Network](network/AGENTS.md) covers the NIC, stack and protocols.
+- [Storage](storage/AGENTS.md) covers NVMe through SpaciousFS and VFS. [Network](network/AGENTS.md) covers the NIC, stack and protocols.
 - [Personalities](personalities/AGENTS.md) owns shared foreign execution, Linux and Windows. [Darwin](darwin/AGENTS.md) owns Mach and Mach-O translation; guest framework implementations live in [services](../services/AGENTS.md).
 
 ## Change ownership without changing authority

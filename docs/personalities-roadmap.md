@@ -71,7 +71,7 @@ PE fixture loader does not provide a general Windows environment.
 - [x] Memory: mmap/munmap/brk
 - [x] cwd/chdir
 - [x] Sockets: UDP + TCP connect/send/recv path through netstack
-- [x] `exec` shell + `check-execve-sci` (SCI from sparkfs)
+- [x] `exec` shell + `check-execve-sci` (SCI from spaciousfs)
 - [x] Volume-ready FS path for file ops
 
 ### Windows translator (Space-local call IDs 1–30)
@@ -96,7 +96,7 @@ Typed handle table: 16-byte records; 1/2 console; 3–15 file/process; types fre
 | Mach stubs | task_self → 1; mach_msg → -1 |
 
 ### Shared infrastructure used by personalities
-- VFS + SparkFS / Volume RPC
+- VFS + SpaciousFS / Volume RPC
 - Process table + SCI load / `proc-spawn-sci`
 - Netstack (UDP/TCP)
 - Caps + shell demos (`linux` / `windows` / `darwin`)

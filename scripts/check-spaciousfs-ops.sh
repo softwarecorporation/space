@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 "exec" "python3" "$0" "$@"
-"""Exercise SparkFS CRUD, pread/pwrite, inline/multi-block files, directory
+"""Exercise SpaciousFS CRUD, pread/pwrite, inline/multi-block files, directory
 tombstones, rename, rmdir, stat, and NVMe sync/remount persistence against a
 bounded RAM-only NVMe fixture.
 
 Translates the production components/storage/fs2-*.in functions mechanically to C.
-This validates SparkFS source logic rapidly on the host; QEMU NVMe/dir gates
+This validates SpaciousFS source logic rapidly on the host; QEMU NVMe/dir gates
 validate full native lowering and hardware I/O.
 """
 from importlib.machinery import SourceFileLoader
@@ -19,7 +19,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.dont_write_bytecode = True
-loader = SourceFileLoader("sparkfs_fixture", str(ROOT / "scripts/check-sparkfs-init.sh"))
+loader = SourceFileLoader("spaciousfs_fixture", str(ROOT / "scripts/check-spaciousfs-init.sh"))
 spec = spec_from_loader(loader.name, loader)
 base = module_from_spec(spec)
 loader.exec_module(base)
@@ -100,11 +100,11 @@ for src, names in (
     (dir_src, ("sf-dir-find", "sf-dir-add", "sf-dir-is-empty", "sf-dir-remove")),
     (path_src, ("sf-last-slash", "sf-copy-name", "sf-lookup-path", "sf-normalize-path", "sf-lookup-parent")),
     (file_src, (
-        "sparkfs-init", "sf-do-format", "sparkfs-format", "sparkfs-format-mem-disk",
-        "sparkfs-create", "sparkfs-read", "sparkfs-pread", "sf-promote-inline",
-        "sparkfs-pwrite", "sparkfs-write", "sparkfs-delete", "sparkfs-mkdir",
-        "sparkfs-rmdir", "sparkfs-rename", "sparkfs-stat", "sparkfs-list",
-        "sf-flush-bitmap", "sparkfs-sync",
+        "spaciousfs-init", "sf-do-format", "spaciousfs-format", "spaciousfs-format-mem-disk",
+        "spaciousfs-create", "spaciousfs-read", "spaciousfs-pread", "sf-promote-inline",
+        "spaciousfs-pwrite", "spaciousfs-write", "spaciousfs-delete", "spaciousfs-mkdir",
+        "spaciousfs-rmdir", "spaciousfs-rename", "spaciousfs-stat", "spaciousfs-list",
+        "sf-flush-bitmap", "spaciousfs-sync",
     )),
 ):
     selected.extend(base.function(src, name) for name in names)
@@ -163,94 +163,94 @@ int main(void) {
   // 1. Format NVMe disk and verify inline file CRUD + stat
   memset(disk, 0, sizeof(disk));
   reset_ram(1);
-  sparkfs_init();
+  spaciousfs_init();
   CHECK(sf_disk_ready == 0);
-  CHECK(sparkfs_format() == 0);
+  CHECK(spaciousfs_format() == 0);
   CHECK(sf_disk_ready == 1);
 
   const char *inline_msg = "short inline payload";
-  CHECK(sparkfs_write(cstr("/inline.txt"), cstr(inline_msg), (int64_t)strlen(inline_msg)) == 0);
+  CHECK(spaciousfs_write(cstr("/inline.txt"), cstr(inline_msg), (int64_t)strlen(inline_msg)) == 0);
   memset(rbuf, 0, sizeof(rbuf));
-  CHECK(sparkfs_read(cstr("/inline.txt"), (int64_t)(intptr_t)rbuf, sizeof(rbuf)) == (int64_t)strlen(inline_msg));
+  CHECK(spaciousfs_read(cstr("/inline.txt"), (int64_t)(intptr_t)rbuf, sizeof(rbuf)) == (int64_t)strlen(inline_msg));
   CHECK(memcmp(rbuf, inline_msg, strlen(inline_msg)) == 0);
-  CHECK(sparkfs_stat(cstr("/inline.txt"), (int64_t)(intptr_t)st) == 0);
+  CHECK(spaciousfs_stat(cstr("/inline.txt"), (int64_t)(intptr_t)st) == 0);
   CHECK(load32((int64_t)(intptr_t)st + SF_ST_TYPE) == SF_TYPE_FILE);
   CHECK(load64((int64_t)(intptr_t)st + SF_ST_SIZE) == (int64_t)strlen(inline_msg));
 
   // 2. Inline-to-block promotion + multi-block (9000 bytes > 2 blocks) write/read
   for (int i = 0; i < 9000; i++) wbuf[i] = (unsigned char)((i * 31 + 7) & 0xFF);
-  CHECK(sparkfs_write(cstr("/inline.txt"), (int64_t)(intptr_t)wbuf, 9000) == 0);
+  CHECK(spaciousfs_write(cstr("/inline.txt"), (int64_t)(intptr_t)wbuf, 9000) == 0);
   memset(rbuf, 0, sizeof(rbuf));
-  CHECK(sparkfs_read(cstr("/inline.txt"), (int64_t)(intptr_t)rbuf, sizeof(rbuf)) == 9000);
+  CHECK(spaciousfs_read(cstr("/inline.txt"), (int64_t)(intptr_t)rbuf, sizeof(rbuf)) == 9000);
   CHECK(memcmp(rbuf, wbuf, 9000) == 0);
   // Ensure block 0 (superblock) was never clobbered by multi-block allocation.
   CHECK(load32((int64_t)(intptr_t)disk) == SF_MAGIC);
 
   // 3. Inline-to-block promotion via pwrite + pread/pwrite across block boundary
-  CHECK(sparkfs_write(cstr("/grow.txt"), cstr("seed-inline"), 11) == 0);
+  CHECK(spaciousfs_write(cstr("/grow.txt"), cstr("seed-inline"), 11) == 0);
   const char *tail = "promoted-beyond-64-bytes-payload-1234567890-abcdefghijklmnopqrstuvwxyz!";
-  CHECK(sparkfs_pwrite(cstr("/grow.txt"), cstr(tail), (int64_t)strlen(tail), 11) == (int64_t)strlen(tail));
+  CHECK(spaciousfs_pwrite(cstr("/grow.txt"), cstr(tail), (int64_t)strlen(tail), 11) == (int64_t)strlen(tail));
   memset(rbuf, 0, sizeof(rbuf));
-  CHECK(sparkfs_read(cstr("/grow.txt"), (int64_t)(intptr_t)rbuf, sizeof(rbuf)) == 11 + (int64_t)strlen(tail));
+  CHECK(spaciousfs_read(cstr("/grow.txt"), (int64_t)(intptr_t)rbuf, sizeof(rbuf)) == 11 + (int64_t)strlen(tail));
   CHECK(memcmp(rbuf, "seed-inline", 11) == 0);
   CHECK(memcmp(rbuf + 11, tail, strlen(tail)) == 0);
 
   const char *patch = "PATCH-ACROSS-BLOCK-BOUNDARY!";
   int64_t plen = (int64_t)strlen(patch);
-  CHECK(sparkfs_pwrite(cstr("/inline.txt"), cstr(patch), plen, 4088) == plen);
+  CHECK(spaciousfs_pwrite(cstr("/inline.txt"), cstr(patch), plen, 4088) == plen);
   memcpy(wbuf + 4088, patch, (size_t)plen);
   memset(rbuf, 0, sizeof(rbuf));
-  CHECK(sparkfs_pread(cstr("/inline.txt"), (int64_t)(intptr_t)rbuf, plen, 4088) == plen);
+  CHECK(spaciousfs_pread(cstr("/inline.txt"), (int64_t)(intptr_t)rbuf, plen, 4088) == plen);
   CHECK(memcmp(rbuf, patch, (size_t)plen) == 0);
-  CHECK(sparkfs_pread(cstr("/inline.txt"), (int64_t)(intptr_t)rbuf, 32, 9000) == 0);
-  CHECK(sparkfs_pread(cstr("/inline.txt"), (int64_t)(intptr_t)rbuf, 32, -1) == -1);
-  CHECK(sparkfs_pwrite(cstr("/inline.txt"), cstr(patch), plen, -1) == -1);
+  CHECK(spaciousfs_pread(cstr("/inline.txt"), (int64_t)(intptr_t)rbuf, 32, 9000) == 0);
+  CHECK(spaciousfs_pread(cstr("/inline.txt"), (int64_t)(intptr_t)rbuf, 32, -1) == -1);
+  CHECK(spaciousfs_pwrite(cstr("/inline.txt"), cstr(patch), plen, -1) == -1);
   memset(rbuf, 0, sizeof(rbuf));
-  CHECK(sparkfs_read(cstr("/inline.txt"), (int64_t)(intptr_t)rbuf, sizeof(rbuf)) == 9000);
+  CHECK(spaciousfs_read(cstr("/inline.txt"), (int64_t)(intptr_t)rbuf, sizeof(rbuf)) == 9000);
   CHECK(memcmp(rbuf, wbuf, 9000) == 0);
 
-  // 4. Directory tombstone survival in sparkfs-list (regression test)
-  CHECK(sparkfs_mkdir(cstr("/box")) > 0);
-  CHECK(sparkfs_write(cstr("/box/first"), cstr("111"), 3) == 0);
-  CHECK(sparkfs_write(cstr("/box/second"), cstr("2222"), 4) == 0);
-  CHECK(sparkfs_write(cstr("/box/third"), cstr("33333"), 5) == 0);
-  CHECK(sparkfs_delete(cstr("/box/first")) == 0);
+  // 4. Directory tombstone survival in spaciousfs-list (regression test)
+  CHECK(spaciousfs_mkdir(cstr("/box")) > 0);
+  CHECK(spaciousfs_write(cstr("/box/first"), cstr("111"), 3) == 0);
+  CHECK(spaciousfs_write(cstr("/box/second"), cstr("2222"), 4) == 0);
+  CHECK(spaciousfs_write(cstr("/box/third"), cstr("33333"), 5) == 0);
+  CHECK(spaciousfs_delete(cstr("/box/first")) == 0);
   serial_len = 0; serial_out[0] = 0;
-  sparkfs_list(cstr("/box"), 0);
+  spaciousfs_list(cstr("/box"), 0);
   CHECK(strstr(serial_out, "first") == NULL);
   CHECK(strstr(serial_out, "second") != NULL);
   CHECK(strstr(serial_out, "third") != NULL);
 
   // 5. rmdir rejects non-empty dir; rename works and rejects conflicts
-  CHECK(sparkfs_rmdir(cstr("/box")) == -1);
-  CHECK(sparkfs_mkdir(cstr("/dest")) > 0);
-  CHECK(sparkfs_rename(cstr("/box/second"), cstr("/dest/moved")) == 0);
-  CHECK(sparkfs_rename(cstr("/box/third"), cstr("/dest/moved")) == -1);
-  CHECK(sparkfs_rename(cstr("/box/missing"), cstr("/dest/x")) == -1);
-  CHECK(sparkfs_delete(cstr("/box/third")) == 0);
-  CHECK(sparkfs_rmdir(cstr("/box")) == 0);
+  CHECK(spaciousfs_rmdir(cstr("/box")) == -1);
+  CHECK(spaciousfs_mkdir(cstr("/dest")) > 0);
+  CHECK(spaciousfs_rename(cstr("/box/second"), cstr("/dest/moved")) == 0);
+  CHECK(spaciousfs_rename(cstr("/box/third"), cstr("/dest/moved")) == -1);
+  CHECK(spaciousfs_rename(cstr("/box/missing"), cstr("/dest/x")) == -1);
+  CHECK(spaciousfs_delete(cstr("/box/third")) == 0);
+  CHECK(spaciousfs_rmdir(cstr("/box")) == 0);
 
   // 6. Sync + full NVMe remount preserves multi-block and renamed files
-  sparkfs_sync();
+  spaciousfs_sync();
   reset_ram(1);
-  sparkfs_init();
+  spaciousfs_init();
   CHECK(sf_disk_ready == 1);
   memset(rbuf, 0, sizeof(rbuf));
-  CHECK(sparkfs_read(cstr("/inline.txt"), (int64_t)(intptr_t)rbuf, sizeof(rbuf)) == 9000);
+  CHECK(spaciousfs_read(cstr("/inline.txt"), (int64_t)(intptr_t)rbuf, sizeof(rbuf)) == 9000);
   CHECK(memcmp(rbuf, wbuf, 9000) == 0);
   memset(rbuf, 0, sizeof(rbuf));
-  CHECK(sparkfs_read(cstr("/dest/moved"), (int64_t)(intptr_t)rbuf, sizeof(rbuf)) == 4);
+  CHECK(spaciousfs_read(cstr("/dest/moved"), (int64_t)(intptr_t)rbuf, sizeof(rbuf)) == 4);
   CHECK(memcmp(rbuf, "2222", 4) == 0);
   CHECK(sf_lookup_path(cstr("/box")) < 0);
 
-  if (failures) { fprintf(stderr, "FAIL: %d SparkFS ops assertions\n", failures); return 1; }
-  puts("PASS: SparkFS inline/multi-block CRUD, pread/pwrite, tombstone list, rename/rmdir, and NVMe remount verified");
+  if (failures) { fprintf(stderr, "FAIL: %d SpaciousFS ops assertions\n", failures); return 1; }
+  puts("PASS: SpaciousFS inline/multi-block CRUD, pread/pwrite, tombstone list, rename/rmdir, and NVMe remount verified");
   return 0;
 }
 '''
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory(prefix="space-sparkfs-ops-") as temp:
+    with tempfile.TemporaryDirectory(prefix="space-spaciousfs-ops-") as temp:
         path = Path(temp)
         (path / "fixture.c").write_text(c_source)
         subprocess.run([

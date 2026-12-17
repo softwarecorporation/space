@@ -263,7 +263,7 @@ def main():
         send_and_wait_frame(b"\x1b", "m=0 ov=0 qs=0 cal=0")
 
         # Orbit Overview search: empty state, keyboard Down selection -> Text Editor,
-        # live SparkFS save, pointer SparkFS file open, and Overview preview click-to-focus.
+        # live SpaciousFS save, pointer SpaciousFS file open, and Overview preview click-to-focus.
         send_and_wait_frame(b"\x0fzzzz", "ov=1 qs=0 cal=0 bar=1 q=4")
         capture(mon, out_dir / "frame.ppm", out_dir / "gnome-empty.png")
         send_and_wait_frame(b"\r\x08\x08\x08\x08te", "ov=1 qs=0 cal=0 bar=1 q=2")
@@ -571,7 +571,7 @@ def main():
         assert "[ ] Boot Space OS\n" in buf[0].replace("\r", "") and "[ ] ship-qa" in buf[0], buf[0]
         assert "[ ] Try inline shell" in buf[0], buf[0]
         assert "[x] nine" in buf[0] and "[ ] ten" in buf[0] and "[x] Choose a desktop shell" in buf[0], buf[0]
-        print("[7/7] Exercised all 13 apps and verified saved tasks through SparkFS")
+        print("[7/7] Exercised all 13 apps and verified saved tasks through SpaciousFS")
 
         # Open Settings from a filtered bar. Reselecting the active desktop must
         # leave Settings visible, and switching away and back starts a fresh query.

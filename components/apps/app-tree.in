@@ -1,7 +1,7 @@
 package space.app
 
-// tree (boot kind 52): SparkFS directory tree viewer as an isolated SCI v2 app.
-// Reads SparkFS directory blocks through exported filesystem primitives into
+// tree (boot kind 52): SpaciousFS directory tree viewer as an isolated SCI v2 app.
+// Reads SpaciousFS directory blocks through exported filesystem primitives into
 // the component's own heap and prints a bounded recursive hierarchy.
 
 component AppTree {

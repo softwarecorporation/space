@@ -10,9 +10,9 @@ import "desktop-editor.in"
 // ============================================================================
 // Space SCI Native Desktop App Surface (7 Real Interactive Apps)
 // ============================================================================
-// 1. Terminal       — interactive shell with SparkFS ls/cat/write/rm, calc, shell switcher
-// 2. Files          — Adwaita split-view SparkFS browser with preview, + New, Delete
-// 3. Text Editor    — SparkFS documents in tabs (Ctrl+S)
+// 1. Terminal       — interactive shell with SpaciousFS ls/cat/write/rm, calc, shell switcher
+// 2. Files          — Adwaita split-view SpaciousFS browser with preview, + New, Delete
+// 3. Text Editor    — SpaciousFS documents in tabs (Ctrl+S)
 // 4. Calculator     — interactive 4x5 keypad + keyboard shunting-yard engine + history
 // 5. System Monitor — live tick sparkline, real mem-heap-free() gauge, active windows
 // 6. Settings       — live Orbit / Alpenglowed shell switcher, accent colors, layout, About
@@ -24,7 +24,7 @@ const FILES-MAX = 16
 const FILES-NAME-LEN = 32
 const SYSMON-SAMPLES = 36
 
-// SparkFS layout constants (matching components/storage/fs2-layout.in).
+// SpaciousFS layout constants (matching components/storage/fs2-layout.in).
 const DSF-BLOCK-SIZE = 4096
 const DSF-DIR-HEAD = 8
 const DSF-DIR-SIZE = 32
@@ -110,7 +110,7 @@ fn app-muted() -> Int {
 }
 
 // ============================================================================
-// Initialization & SparkFS helpers
+// Initialization & SpaciousFS helpers
 // ============================================================================
 
 fn term-push-line(s: Int) -> void {
@@ -237,9 +237,9 @@ fn apps-init() -> void {
   reader-data = desk-alloc(READER-LIMIT)
   files-blk-buf = desk-alloc(DSF-BLOCK-SIZE)
   files-status = desk-alloc(64)
-  desk-cstr-copy(files-status, desk-cstr-ptr("SparkFS Root /"), 64)
+  desk-cstr-copy(files-status, desk-cstr-ptr("SpaciousFS Root /"), 64)
 
-  // Seed a welcome README.md on SparkFS if missing so Files/Search feel alive.
+  // Seed a welcome README.md on SpaciousFS if missing so Files/Search feel alive.
   if fs-read-file(desk-cstr-ptr("README.md"), files-preview, 16) < 0 {
     let seed = desk-cstr-ptr("# Space OS\nPress Tab to search in Orbit.\nChoose Alpenglowed in Settings > Desktop Shell.\n")
     fs-write-file(desk-cstr-ptr("README.md"), seed, desk-cstr-len(seed, 256))
@@ -361,7 +361,7 @@ fn term-exec-cmd(cmd: Int) -> void {
     let blen = desk-cstr-len(body, 120)
     if fs-write-file(term-scratch, body, blen) >= 0 {
       files-scan-root()
-      term-push-line(desk-cstr-ptr("wrote file to SparkFS"))
+      term-push-line(desk-cstr-ptr("wrote file to SpaciousFS"))
     } else {
       term-push-line(desk-cstr-ptr("write failed"))
     }
@@ -508,7 +508,7 @@ fn app-key-terminal(ch: Int) -> void {
 }
 
 // ============================================================================
-// 2. Files App (Libadwaita Split-View SparkFS Browser)
+// 2. Files App (Libadwaita Split-View SpaciousFS Browser)
 // ============================================================================
 
 fn files-first-row(ch: Int) -> Int {
@@ -560,7 +560,7 @@ fn app-render-files(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   desk-fill-rrect(cx + 10, cy + 44, 3, 22, 2, desk-accent())
   desk-text(cx + 24, cy + 47, desk-cstr-ptr("Home  /"), 14, app-fg())
   desk-text(cx + 24, cy + 84, desk-cstr-ptr("Documents"), 14, app-muted())
-  if ch >= 224 { desk-text(cx + 24, cy + 116, desk-cstr-ptr("SparkFS Vol"), 14, app-muted()) }
+  if ch >= 224 { desk-text(cx + 24, cy + 116, desk-cstr-ptr("SpaciousFS"), 14, app-muted()) }
 
   // Action buttons in sidebar bottom
   let by = cy + ch - 84
@@ -578,7 +578,7 @@ fn app-render-files(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
 
   // Breadcrumb bar
   desk-fill-rrect(mx, cy + 12, mw, 34, 8, app-card-bg())
-  desk-text(mx + 14, cy + 21, desk-cstr-ptr("SparkFS  /"), 14, app-fg())
+  desk-text(mx + 14, cy + 21, desk-cstr-ptr("SpaciousFS  /"), 14, app-fg())
   files-actions(mx, cy + 16, mw, -1, -1)
   desk-text-dec(mx + mw - 78, cy + 22, files-count, 13, app-muted())
   desk-text(mx + mw - 54, cy + 22, desk-cstr-ptr("items"), 13, app-muted())
@@ -1115,7 +1115,7 @@ fn app-render-settings(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   desk-text(mx + 18, cy + 114, desk-cstr-ptr("Language             Inauguration"), 14, app-fg())
   desk-text(mx + 18, cy + 144, desk-cstr-ptr("Desktops             Orbit and Alpenglowed"), 14, app-fg())
   desk-text(mx + 18, cy + 174, desk-cstr-ptr("Typography           Geist and Geist Mono"), 14, app-fg())
-  desk-text(mx + 18, cy + 204, desk-cstr-ptr("Storage              SparkFS Volume (Capability-Granted)"), 14, app-fg())
+  desk-text(mx + 18, cy + 204, desk-cstr-ptr("Storage              SpaciousFS Volume (Capability-Granted)"), 14, app-fg())
   desk-text(mx + 18, cy + 234, desk-cstr-ptr("Display Output       1920 x 1080 x 32-bit Linear Framebuffer"), 14, app-fg())
   return
 }

@@ -1,7 +1,7 @@
 package space.kernel
 
 // Storage & VFS Hub ("Storage Metro Line")
-// Orchestrates NVMe PCIe block driver, SparkFS (fs2-*), filesystem facade, VFS, and wallclock time.
+// Orchestrates NVMe PCIe block driver, SpaciousFS (fs2-*), filesystem facade, VFS, and wallclock time.
 import "storage/nvme.in"
 import "storage/fs2-layout.in"
 import "storage/fs2-block.in"
@@ -44,11 +44,11 @@ fn storage-hub-fs-init(port: Int) -> void {
       serial-write-cstr(port, "space: volume SCI is filesystem backend")
       serial-nl(port)
     } else if sf-mem-disk != 0 {
-      serial-write-cstr(port, "space: sparkfs mem volume at 0x")
+      serial-write-cstr(port, "space: spaciousfs mem volume at 0x")
       serial-write-hex(port, sf-mem-disk)
       serial-nl(port)
     } else {
-      serial-write-cstr(port, "space: sparkfs nvme volume")
+      serial-write-cstr(port, "space: spaciousfs nvme volume")
       serial-nl(port)
     }
   }

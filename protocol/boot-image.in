@@ -55,7 +55,7 @@ const BOOT-IMAGE-WINDOWS-EXEC = 47 // Fixed PE32+ console program
 const BOOT-IMAGE-WINDOWS-STDIO = 48 // User-mode Win64 stdio adapters
 // Expanded APP-API v1 dynamic SCI app surface (kinds 49-53).
 const BOOT-IMAGE-APP-DESKTOP = 49 // Graphical desktop shell (GNOME + Alpenglowed + windowed apps)
-const BOOT-IMAGE-APP-GREP = 50    // Line-oriented substring search over SparkFS
-const BOOT-IMAGE-APP-WC = 51      // Line/word/byte counter over SparkFS
-const BOOT-IMAGE-APP-TREE = 52    // SparkFS directory tree viewer
-const BOOT-IMAGE-APP-DIFF = 53    // Line-by-line SparkFS file comparison
+const BOOT-IMAGE-APP-GREP = 50    // Line-oriented substring search over SpaciousFS
+const BOOT-IMAGE-APP-WC = 51      // Line/word/byte counter over SpaciousFS
+const BOOT-IMAGE-APP-TREE = 52    // SpaciousFS directory tree viewer
+const BOOT-IMAGE-APP-DIFF = 53    // Line-by-line SpaciousFS file comparison

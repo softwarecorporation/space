@@ -1,6 +1,6 @@
 package space.app
 
-// grep (boot kind 50): line-oriented substring search over SparkFS files as an
+// grep (boot kind 50): line-oriented substring search over SpaciousFS files as an
 // isolated SCI v2 app. Run `runapp grep <pattern> <file>` to search a file, or
 // `runapp grep` with no arguments for a built-in self-test.
 
@@ -30,7 +30,7 @@ interface BlockStorage {
 
 const COM1 = 0x3F8
 const READ-MAX = 32768
-const SELF-SAMPLE = "space nanokernel\nisolated sci app\nspace desktop shell\nsparkfs volume\n"
+const SELF-SAMPLE = "space nanokernel\nisolated sci app\nspace desktop shell\nspaciousfs volume\n"
 const SELF-PAT = "space"
 
 interrupt fn fs-read-file(name: Int, buf: Int, max: Int) -> Int {

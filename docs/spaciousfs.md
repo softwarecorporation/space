@@ -1,15 +1,14 @@
-# SparkFS — Space nanokernel filesystem
+# SpaciousFS
 
-SparkFS replaces the current flat 64-entry table with a small, modern,
-block-structured filesystem. It is designed for the Space kernel: simple
-enough to audit, rich enough to support a real directory tree, regular
-files, and crash-safe metadata updates.
+SpaciousFS is Space's native block filesystem. The rename preserves the
+version 1 disk layout and magic (`0x53504146`). Existing Space volumes
+need no conversion or reformatting.
 
 ## Goals
 
 - Hierarchical directories with path lookup.
 - 256-byte inodes with metadata (size, mode, timestamps, type).
-- 4 KiB blocks; files up to ~4 GB via single indirect blocks.
+- 4 KiB blocks with direct and single-indirect addressing.
 - Long filenames (up to 255 bytes) stored in directory entries.
 - Block allocation bitmap with free-space tracking.
 - Metadata journaling for format, create, write, delete, and rename.
@@ -71,14 +70,15 @@ are sector numbers divided by 8.
 | 48 | 8 | atime |
 | 56 | 4 | nlink |
 | 60 | 4 | reserved |
-| 64 | 96 | direct_block[12] (8 bytes each) |
+| 64 | 96 | inline file data or direct_block[12] (8 bytes each) |
 | 160 | 8 | single_indirect_block |
 | 168 | 8 | double_indirect_block |
-| 176 | 80 | reserved |
+| 176 | 4 | inline data flag |
+| 180 | 76 | reserved |
 
-Maximum file size: 12 direct blocks + 1024 indirect blocks = 1036 blocks,
-about 4 MiB with the first version. Double-indirect support can be added later
-for larger files.
+The [inode mapper](../components/storage/fs2-inode.in) addresses 12 direct
+blocks and 512 indirect blocks (524 blocks, 2,146,304 bytes). It does not
+use the double-indirect field.
 
 ### Directory entry
 
@@ -111,49 +111,34 @@ Each journal entry is 64 bytes:
 | 48 | 8 | old_block |
 | 56 | 8 | new_block |
 
-On mount, the journal is replayed to restore incomplete metadata operations.
-After replay, the journal is cleared and a fresh superblock is written.
+The formatter reserves journal space. The current mount path does not
+replay records, so a clean remount does not establish crash recovery.
 
 ## Runtime state
 
-All on-disk state is kept in a few globals:
-
-- `sf_super`: 4096-byte in-memory superblock copy.
-- `sf_bitmap`: in-memory block bitmap.
-- `sf_inodes`: in-memory inode table (size = inode_count * 256).
-- `sf_block_buf`: one 4 KiB scratch block for disk I/O.
-- `sf_dirty_blocks`: dirty bitmap blocks to flush on sync.
-- `sf_dirty_inodes`: dirty inode table blocks to flush on sync.
+The [layout module](../components/storage/fs2-layout.in) defines the
+in-memory superblock (`sf-super`), allocation bitmap (`sf-bitmap`), inode
+table (`sf-inodes`) and scratch block (`sf-block-buf`).
 
 ## API
 
 ```in
-fn sparkfs_init() -> void
-fn sparkfs_format() -> void
-fn sparkfs_sync() -> void
-fn sparkfs_list(path: Int, port: Int) -> void
-fn sparkfs_create(path: Int, is_dir: Int) -> Int
-fn sparkfs_read(path: Int, buf: Int, max: Int) -> Int
-fn sparkfs_write(path: Int, buf: Int, size: Int) -> Int
-fn sparkfs_delete(path: Int) -> Int
-fn sparkfs_rename(src: Int, dst: Int) -> Int
-fn sparkfs_stat(path: Int, stat: Int) -> Int
+fn spaciousfs-init() -> void
+fn spaciousfs-format() -> Int
+fn spaciousfs-sync() -> void
+fn spaciousfs-list(path: Int, port: Int) -> void
+fn spaciousfs-create(path: Int, is-dir: Int) -> Int
+fn spaciousfs-read(path: Int, buf: Int, max: Int) -> Int
+fn spaciousfs-write(path: Int, buf: Int, size: Int) -> Int
+fn spaciousfs-delete(path: Int) -> Int
+fn spaciousfs-rename(old-path: Int, new-path: Int) -> Int
+fn spaciousfs-stat(path: Int, stat-buf: Int) -> Int
 ```
 
-A thin compatibility shim maps the old `fs_*` names to the new SparkFS
-functions so the shell and process loader keep working without changes.
+The [filesystem facade](../components/storage/filesystem.in) routes reads
+and writes to the Volume service when ready, otherwise directly to
+[SpaciousFS](../components/storage/fs2-file.in).
 
-## Implementation plan
-
-1. Add `kernel/fs2.in` with on-disk constants and low-level helpers:
-   `sf_read_block`, `sf_write_block`, `sf_alloc_block`, `sf_free_block`,
-   `sf_read_inode`, `sf_write_inode`, `sf_set_bitmap`, `sf_test_bitmap`.
-2. Implement inode-level block lookup (`sf_inode_block`, `sf_set_inode_block`).
-3. Implement directory read/append/entry lookup (`sf_dir_find`, `sf_dir_add`,
-   `sf_dir_remove`).
-4. Implement path resolution (`sf_lookup_path`).
-5. Implement create, read, write, delete, list, and rename.
-6. Implement journal record/replay and `sparkfs_sync`.
-7. Wire the old `fs_*` API to SparkFS.
-8. Update `fs_format` and `fs_init` callers; remove the flat table.
-9. Add a shell `fsck` command for manual check/repair.
+Run `bash scripts/check-spaciousfs-init.sh` for media preservation and
+`bash scripts/check-spaciousfs-ops.sh` for file operations and remounts.
+Both use host fixtures with simulated NVMe storage.

@@ -496,7 +496,7 @@ fn win-dispatch(port: Int, num: Int, a0: Int, a1: Int, a2: Int, a3: Int) -> Int 
     }
     let base = vfs-fd-table + vfd * 32
     let path = load64(base + 0)
-    let sz = vfs-sparkfs-file-size(path)
+    let sz = vfs-spaciousfs-file-size(path)
     if sz < 0 {
       win-set-error(WIN-ERROR-FILE-NOT-FOUND)
       return 0
@@ -900,7 +900,7 @@ fn win-dispatch(port: Int, num: Int, a0: Int, a1: Int, a2: Int, a3: Int) -> Int 
       return 0
     }
     // Read existing file content, truncate to pos, write back.
-    let fullsz = vfs-sparkfs-file-size(fpath)
+    let fullsz = vfs-spaciousfs-file-size(fpath)
     if fullsz < 0 {
       win-set-error(WIN-ERROR-FILE-NOT-FOUND)
       return 0

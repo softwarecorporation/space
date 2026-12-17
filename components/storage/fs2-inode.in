@@ -1,6 +1,6 @@
 package space.kernel
 
-// SparkFS inode table and per-inode block addressing.
+// SpaciousFS inode table and per-inode block addressing.
 
 // --- inode table ------------------------------------------------------------
 

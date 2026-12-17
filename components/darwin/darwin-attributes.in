@@ -100,7 +100,7 @@ fn darwin-sys-getattrlist(path: Int, list: Int, out: Int, capacity: Int, options
   }
   if (vol & DARWIN-VOL-ATTRIBUTES) != 0 {
     // Two attribute_set_t records: valid then native. These are translator
-    // features; SparkFS supplies none of the Darwin attributes natively.
+    // features; SpaciousFS supplies none of the Darwin attributes natively.
     memset(reply + size, 0, 40)
     store32(reply + size, DARWIN-ATTR-FULLPATH | DARWIN-ATTR-RETURNED)
     store32(reply + size + 4, DARWIN-VOL-ATTRIBUTES)

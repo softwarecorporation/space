@@ -1,8 +1,8 @@
 package space.kernel
 
-// SparkFS high-level file operations: init, format, create, read, write, delete, list.
+// SpaciousFS high-level file operations: init, format, create, read, write, delete, list.
 
-fn sparkfs-init() -> void {
+fn spaciousfs-init() -> void {
   sf-super = alloc(SF-BLOCK-SIZE)
   sf-block-buf = alloc(SF-BLOCK-SIZE)
   sf-disk-ready = 0
@@ -15,7 +15,7 @@ fn sparkfs-init() -> void {
       i = i + 1
     }
     sf-disk-ready = 1
-    sparkfs-format-mem-disk()
+    spaciousfs-format-mem-disk()
     return
   }
   sf-nvme-buf = frame-alloc()
@@ -158,15 +158,15 @@ fn sf-do-format(total: Int, ino-count: Int) -> Int {
   return 0
 }
 
-fn sparkfs-format() -> Int {
+fn spaciousfs-format() -> Int {
   return sf-do-format(SF-DEFAULT-TOTAL-BLOCKS, SF-DEFAULT-INODE-COUNT)
 }
 
-fn sparkfs-format-mem-disk() -> Int {
+fn spaciousfs-format-mem-disk() -> Int {
   return sf-do-format(256, 256)
 }
 
-fn sparkfs-create(path: Int, is-dir: Int) -> Int {
+fn spaciousfs-create(path: Int, is-dir: Int) -> Int {
   if sf-disk-ready == 0 {
     return -1
   }
@@ -209,12 +209,12 @@ fn sparkfs-create(path: Int, is-dir: Int) -> Int {
   return -1
 }
 
-fn sparkfs-read(path: Int, buf: Int, max: Int) -> Int {
-  return sparkfs-pread(path, buf, max, 0)
+fn spaciousfs-read(path: Int, buf: Int, max: Int) -> Int {
+  return spaciousfs-pread(path, buf, max, 0)
 }
 
 // Read up to `max` bytes from file `path` starting at `offset`. Returns byte count or -1.
-fn sparkfs-pread(path: Int, buf: Int, max: Int, offset: Int) -> Int {
+fn spaciousfs-pread(path: Int, buf: Int, max: Int, offset: Int) -> Int {
   if sf-disk-ready == 0 || offset < 0 || max < 0 {
     return -1
   }
@@ -301,13 +301,13 @@ fn sf-promote-inline(addr: Int, old-size: Int) -> Int {
 }
 
 // Write `count` bytes from `buf` at `offset`. Grows file if needed. Returns count or -1.
-fn sparkfs-pwrite(path: Int, buf: Int, count: Int, offset: Int) -> Int {
+fn spaciousfs-pwrite(path: Int, buf: Int, count: Int, offset: Int) -> Int {
   if sf-disk-ready == 0 || offset < 0 || count < 0 {
     return -1
   }
   let ino = sf-lookup-path(path)
   if ino < 0 {
-    ino = sparkfs-create(path, SF-TYPE-FILE)
+    ino = spaciousfs-create(path, SF-TYPE-FILE)
     if ino < 0 {
       return -1
     }
@@ -331,7 +331,7 @@ fn sparkfs-pwrite(path: Int, buf: Int, count: Int, offset: Int) -> Int {
       if chunk > SF-BLOCK-SIZE {
         chunk = SF-BLOCK-SIZE
       }
-      let rc = sparkfs-pwrite(path, hole-buf, chunk, pos)
+      let rc = spaciousfs-pwrite(path, hole-buf, chunk, pos)
       if rc < 0 {
         return -1
       }
@@ -407,13 +407,13 @@ fn sparkfs-pwrite(path: Int, buf: Int, count: Int, offset: Int) -> Int {
   return count
 }
 
-fn sparkfs-write(path: Int, buf: Int, size: Int) -> Int {
+fn spaciousfs-write(path: Int, buf: Int, size: Int) -> Int {
   if sf-disk-ready == 0 {
     return -1
   }
   let ino = sf-lookup-path(path)
   if ino < 0 {
-    ino = sparkfs-create(path, SF-TYPE-FILE)
+    ino = spaciousfs-create(path, SF-TYPE-FILE)
     if ino < 0 {
       return -1
     }
@@ -481,7 +481,7 @@ fn sparkfs-write(path: Int, buf: Int, size: Int) -> Int {
   return 0
 }
 
-fn sparkfs-delete(path: Int) -> Int {
+fn spaciousfs-delete(path: Int) -> Int {
   if sf-disk-ready == 0 {
     return -1
   }
@@ -525,11 +525,11 @@ fn sparkfs-delete(path: Int) -> Int {
   return 0
 }
 
-fn sparkfs-mkdir(path: Int) -> Int {
-  return sparkfs-create(path, SF-TYPE-DIR)
+fn spaciousfs-mkdir(path: Int) -> Int {
+  return spaciousfs-create(path, SF-TYPE-DIR)
 }
 
-fn sparkfs-rmdir(path: Int) -> Int {
+fn spaciousfs-rmdir(path: Int) -> Int {
   let ino = sf-lookup-path(path)
   if ino <= 0 {
     return -1
@@ -538,10 +538,10 @@ fn sparkfs-rmdir(path: Int) -> Int {
   if load32(addr + SF-IN-TYPE) != SF-TYPE-DIR {
     return -1
   }
-  return sparkfs-delete(path)
+  return spaciousfs-delete(path)
 }
 
-fn sparkfs-rename(old-path: Int, new-path: Int) -> Int {
+fn spaciousfs-rename(old-path: Int, new-path: Int) -> Int {
   if sf-disk-ready == 0 {
     return -1
   }
@@ -604,7 +604,7 @@ fn sparkfs-rename(old-path: Int, new-path: Int) -> Int {
   return 0
 }
 
-fn sparkfs-stat(path: Int, stat-buf: Int) -> Int {
+fn spaciousfs-stat(path: Int, stat-buf: Int) -> Int {
   if sf-disk-ready == 0 {
     return -1
   }
@@ -623,7 +623,7 @@ fn sparkfs-stat(path: Int, stat-buf: Int) -> Int {
   return 0
 }
 
-fn sparkfs-list(path: Int, port: Int) -> void {
+fn spaciousfs-list(path: Int, port: Int) -> void {
   if sf-disk-ready == 0 {
     serial-write-cstr(port, "  (no disk)")
     serial-nl(port)
@@ -707,7 +707,7 @@ fn sf-flush-bitmap() -> void {
   return
 }
 
-fn sparkfs-sync() -> void {
+fn spaciousfs-sync() -> void {
   sf-flush-bitmap()
   sf-write-block(0, sf-super)
   return

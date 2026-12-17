@@ -120,7 +120,7 @@ fn apps-extra-init() -> void {
 }
 
 // ============================================================================
-// 8. Hex Inspector App (SparkFS Binary & Text Hex+ASCII Viewer)
+// 8. Hex Inspector App (SpaciousFS Binary & Text Hex+ASCII Viewer)
 // ============================================================================
 
 fn hex-nibble(v: Int) -> Int {
@@ -135,7 +135,7 @@ fn app-render-hex(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   desk-fill(cx + sb-w, cy, cw - sb-w, ch, app-bg())
   desk-vline(cx + sb-w, cy, ch, app-border())
 
-  desk-text(cx + 14, cy + 14, desk-cstr-ptr("SPARKFS FILES"), 12, app-muted())
+  desk-text(cx + 14, cy + 14, desk-cstr-ptr("SPACIOUSFS FILES"), 12, app-muted())
   let ry = cy + 38
   let i = 0
   while i < files-count && ry + 34 < cy + ch - 12 {
@@ -234,7 +234,7 @@ fn app-click-hex(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> void {
 }
 
 // ============================================================================
-// 9. Tasks App (SparkFS-Persisted Interactive Checklist)
+// 9. Tasks App (SpaciousFS-Persisted Interactive Checklist)
 // ============================================================================
 
 fn tasks-visible(h: Int) -> Int {
@@ -419,7 +419,7 @@ fn app-render-graph(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   desk-vline(c3x + col-w / 2, mid-y, 18, 0x5D5D61)
 
   let ny = mid-y + 18
-  graph-draw-node(c1x, ny, col-w, 60, desk-cstr-ptr("SparkFS Volume"), desk-cstr-ptr("BlockStorage cap (bit1)"), desk-cstr-ptr("FS"), 0x909094)
+  graph-draw-node(c1x, ny, col-w, 60, desk-cstr-ptr("SpaciousFS Volume"), desk-cstr-ptr("BlockStorage cap (bit1)"), desk-cstr-ptr("FS"), 0x909094)
   graph-draw-node(c2x, ny, col-w, 60, desk-cstr-ptr("app-desktop.sci"), desk-cstr-ptr("Kind 49 @ 0x6C000000"), desk-cstr-ptr("SCI v2"), 0xB4B4B8)
   graph-draw-node(c3x, ny, col-w, 60, desk-cstr-ptr("APP-API v1 + libspace"), desk-cstr-ptr("Kinds 14 & 7 shared RX"), desk-cstr-ptr("ABI"), 0x6E6E72)
 
@@ -443,7 +443,7 @@ fn app-render-graph(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
       let w2 = desk-text(cx + pad + 16 + w1, live-y, sh-nm, 13, desk-accent())
       let w3 = desk-text(cx + pad + 28 + w1 + w2, live-y, desk-cstr-ptr("|  Windows: "), 13, app-muted())
       let w4 = desk-text-dec(cx + pad + 28 + w1 + w2 + w3, live-y, wm-count-open(), 13, app-fg())
-      let w5 = desk-text(cx + pad + 38 + w1 + w2 + w3 + w4, live-y, desk-cstr-ptr("|  SparkFS files: "), 13, app-muted())
+      let w5 = desk-text(cx + pad + 38 + w1 + w2 + w3 + w4, live-y, desk-cstr-ptr("|  SpaciousFS files: "), 13, app-muted())
       desk-text-dec(cx + pad + 38 + w1 + w2 + w3 + w4 + w5, live-y, files-count, 13, 0x909094)
     }
   }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 "exec" "python3" "$0" "$@"
-"""Execute SparkFS initialization against bounded RAM-only NVMe fixtures.
+"""Execute SpaciousFS initialization against bounded RAM-only NVMe fixtures.
 
 Translate the selected .in functions mechanically to C for a host-side check.
 This checks source behavior, not Inauguration lowering or hardware boot.
@@ -78,7 +78,7 @@ selected = [function(block, name) for name in (
     "sf-bno-in-range", "sf-read-block", "sf-write-block", "sf-zero-block", "sf-mark-used")]
 selected += [function(inode, name) for name in ("sf-inode-addr", "sf-read-inode", "sf-write-inode")]
 selected += [function(file, name) for name in (
-    "sparkfs-init", "sf-do-format", "sparkfs-format", "sparkfs-format-mem-disk")]
+    "spaciousfs-init", "sf-do-format", "spaciousfs-format", "spaciousfs-format-mem-disk")]
 declarations = "\n".join(line for line in (layout + block).splitlines()
                          if line.startswith(("const ", "var ")))
 translated = [translate(part) for part in selected]
@@ -118,28 +118,28 @@ static void reset(int present, int dirty_heap) {
 }
 static void unknown(int blank, int dirty_heap) {
   memset(disk, blank ? 0 : 0xa5, sizeof(disk)); memcpy(before, disk, sizeof(disk)); reset(1, dirty_heap);
-  sparkfs_init();
+  spaciousfs_init();
   printf("unknown: blank=%d dirty_heap=%d reads=%d writes=%d ready=%lld unchanged=%d\n", blank, dirty_heap, reads, writes, (long long)sf_disk_ready, memcmp(disk, before, sizeof(disk)) == 0);
   CHECK(reads == 1); CHECK(writes == 0); CHECK(sf_disk_ready == 0); CHECK(memcmp(disk, before, sizeof(disk)) == 0);
 }
 int main(void) {
   unknown(0, 1); unknown(0, 0); unknown(1, 1); unknown(1, 0);
   memset(disk, 0xa5, sizeof(disk)); memcpy(before, disk, sizeof(disk)); reset(1, 1); read_error = 1;
-  sparkfs_init(); CHECK(reads == 1); CHECK(writes == 0); CHECK(sf_disk_ready == 0); CHECK(memcmp(disk, before, sizeof(disk)) == 0);
-  reset(0, 0); sparkfs_init(); CHECK(sf_disk_ready == 1); CHECK(sf_mem_disk != 0); CHECK(reads == 0); CHECK(writes == 0); CHECK(load32(sf_super) == SF_MAGIC);
+  spaciousfs_init(); CHECK(reads == 1); CHECK(writes == 0); CHECK(sf_disk_ready == 0); CHECK(memcmp(disk, before, sizeof(disk)) == 0);
+  reset(0, 0); spaciousfs_init(); CHECK(sf_disk_ready == 1); CHECK(sf_mem_disk != 0); CHECK(reads == 0); CHECK(writes == 0); CHECK(load32(sf_super) == SF_MAGIC);
   CHECK(load32(sf_inode_addr(0) + SF_IN_TYPE) == SF_TYPE_DIR);
-  reset(1, 0); sparkfs_init(); CHECK(sf_disk_ready == 0); CHECK(writes == 0);
-  CHECK(sparkfs_format() == 0); CHECK(sf_disk_ready == 1); CHECK(writes > 0); CHECK(load32((intptr_t)disk) == SF_MAGIC);
-  memcpy(before, disk, sizeof(disk)); reset(1, 0); sparkfs_init(); CHECK(sf_disk_ready == 1); CHECK(reads > 1); CHECK(writes == 0);
+  reset(1, 0); spaciousfs_init(); CHECK(sf_disk_ready == 0); CHECK(writes == 0);
+  CHECK(spaciousfs_format() == 0); CHECK(sf_disk_ready == 1); CHECK(writes > 0); CHECK(load32((intptr_t)disk) == SF_MAGIC);
+  memcpy(before, disk, sizeof(disk)); reset(1, 0); spaciousfs_init(); CHECK(sf_disk_ready == 1); CHECK(reads > 1); CHECK(writes == 0);
   CHECK(memcmp(disk, before, sizeof(disk)) == 0); if (sf_disk_ready) CHECK(load32(sf_inode_addr(0) + SF_IN_TYPE) == SF_TYPE_DIR);
   CHECK(sf_read_block(-1, sf_block_buf) == -1); CHECK(sf_read_block(SF_DEFAULT_TOTAL_BLOCKS, sf_block_buf) == -1);
   CHECK(sf_write_block(-1, sf_block_buf) == -1); CHECK(sf_write_block(SF_DEFAULT_TOTAL_BLOCKS, sf_block_buf) == -1);
-  if (failures) { fprintf(stderr, "FAIL: %d SparkFS fixture assertions\n", failures); return 1; }
+  if (failures) { fprintf(stderr, "FAIL: %d SpaciousFS fixture assertions\n", failures); return 1; }
   puts("PASS: unknown/blank/error NVMe preserved; memory bootstrap, explicit format, valid remount and bounds retained"); return 0;
 }
 '''
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory(prefix="space-sparkfs-") as temp:
+    with tempfile.TemporaryDirectory(prefix="space-spaciousfs-") as temp:
         path = Path(temp)
         (path / "fixture.c").write_text(fixture)
         subprocess.run([os.environ.get("CC", "cc"), "-std=c11", "-O0", "-Werror=implicit-function-declaration",

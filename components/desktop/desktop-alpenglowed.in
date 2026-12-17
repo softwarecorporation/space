@@ -193,7 +193,7 @@ fn alp-render-command-bar() -> void {
     visible-rows = 1
     total = 1
   } else if alp-query-len > 0 && load8(alp-query) == 47 {
-    // SparkFS File Search Mode: "/query"
+    // SpaciousFS File Search Mode: "/query"
     let fq = alp-query + 1
     let f = 0
     while f < files-count && ry + 38 <= max-y {
@@ -206,7 +206,7 @@ fn alp-render-command-bar() -> void {
         }
         desk-fill-rrect(bx + 27, ry + 12, 12, 14, 2, 0x9C9CA0)
         desk-text(bx + 54, ry + 11, nm, 14, UI-TEXT)
-        desk-text-right(bx + bw - 24, ry + 12, desk-cstr-ptr("SparkFS File"), 12, UI-MUTED)
+        desk-text-right(bx + bw - 24, ry + 12, desk-cstr-ptr("SpaciousFS File"), 12, UI-MUTED)
         ry += 40
         visible-rows += 1
       }
@@ -274,7 +274,7 @@ fn alp-render-command-bar() -> void {
   }
   if total == 0 {
     desk-text-center(bx, by + 210, bw, desk-cstr-ptr("No results found"), 18, UI-TEXT)
-    desk-text-center(bx, by + 244, bw, desk-cstr-ptr("Try an app name or / to browse SparkFS"), 14, ALP-TEXT-SEC)
+    desk-text-center(bx, by + 244, bw, desk-cstr-ptr("Try an app name or / to browse SpaciousFS"), 14, ALP-TEXT-SEC)
   }
 
   let fy = by + bh - 52
@@ -352,7 +352,7 @@ fn alp-activate-selected() -> void {
       return
     }
   }
-  // SparkFS file match -> open Files with that item selected
+  // SpaciousFS file match -> open Files with that item selected
   if alp-query-len > 0 && load8(alp-query) == 47 {
     let vis = 0
     let f = 0

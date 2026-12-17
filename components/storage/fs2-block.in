@@ -1,11 +1,11 @@
 package space.kernel
 
-// SparkFS low-level block I/O and allocation bitmap.
+// SpaciousFS low-level block I/O and allocation bitmap.
 
 // --- NVMe block cache (P2) --------------------------------------------------
 // Small fully-associative write-through cache used only on the NVMe path
 // (sf_mem_disk == 0). The memdisk path is already in-RAM, so caching would
-// just waste heap. Allocated lazily in sparkfs_init when the NVMe branch runs.
+// just waste heap. Allocated lazily in spaciousfs_init when the NVMe branch runs.
 const SF-CACHE-ENTRIES = 8
 
 var sf-cache-buf: Int = 0   // SF_CACHE_ENTRIES * SF_BLOCK_SIZE data buffer
@@ -14,7 +14,7 @@ var sf-cache-hits: Int = 0
 var sf-cache-misses: Int = 0
 
 // Page-aligned staging buffer for NVMe block I/O (PRP1 must be page-aligned).
-// Allocated in sparkfs_init when the NVMe path is taken.
+// Allocated in spaciousfs_init when the NVMe path is taken.
 var sf-nvme-buf: Int = 0
 
 fn sf-cache-init() -> void {

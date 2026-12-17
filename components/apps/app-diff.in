@@ -1,6 +1,6 @@
 package space.app
 
-// diff (boot kind 53): line-by-line file comparison over SparkFS as an isolated
+// diff (boot kind 53): line-by-line file comparison over SpaciousFS as an isolated
 // SCI v2 app. Run `runapp diff <fileA> <fileB>`, or `runapp diff` for a
 // built-in self-test.
 

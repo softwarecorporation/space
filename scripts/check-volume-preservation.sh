@@ -15,7 +15,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.dont_write_bytecode = True
-loader = SourceFileLoader("sparkfs_fixture", str(ROOT / "scripts/check-sparkfs-init.sh"))
+loader = SourceFileLoader("spaciousfs_fixture", str(ROOT / "scripts/check-spaciousfs-init.sh"))
 spec = spec_from_loader(loader.name, loader)
 base = module_from_spec(spec)
 loader.exec_module(base)
@@ -75,9 +75,9 @@ static void unknown(int blank, int fail_read) {
 int main(int argc, char **argv) {
   unknown(0, 0); unknown(1, 0); unknown(0, 1);
   reset_volume(0); CHECK(sci_volume_rpc(0, (intptr_t)image) == 0); CHECK(volume_ready == 1); CHECK(invocations == 4); CHECK(writes == 0);
-  /* Prepare an explicitly initialized synthetic backing, using SparkFS's RAM formatter. */
+  /* Prepare an explicitly initialized synthetic backing, using SpaciousFS's RAM formatter. */
   sf_super = sf_bitmap = sf_inodes = sf_block_buf = sf_initialized = sf_disk_ready = sf_mem_disk = 0;
-  sf_cache_buf = sf_cache_meta = sf_nvme_buf = 0; heap_next = 0; sparkfs_init();
+  sf_cache_buf = sf_cache_meta = sf_nvme_buf = 0; heap_next = 0; spaciousfs_init();
   memset(disk, 0, sizeof(disk)); memcpy(disk + 65536 * 512, (void *)(intptr_t)sf_mem_disk, SF_MEM_DISK_SIZE);
   if (argc == 2) { FILE *out = fopen(argv[1], "r+b"); if (!out || fseek(out, 65536 * 512, SEEK_SET) || fwrite(disk + 65536 * 512, 1, SF_MEM_DISK_SIZE, out) != SF_MEM_DISK_SIZE || fclose(out)) return 1; }
   reset_volume(1); CHECK(sci_volume_rpc(0, (intptr_t)image) == 0); CHECK(volume_ready == 1); CHECK(invocations == 4); CHECK(reads == 256); CHECK(writes == 256);

@@ -95,3 +95,8 @@ bash scripts/check-qemu-boot.sh
 - Path copies in FD table for dynamic paths (alloc+cstr_copy on open) — **P4 above**.
 - `sci_load_file` could use VFS fds instead of direct sparkfs (optional).
 - Journal recovery tests, larger mem disk, trim dead `v86-kernel.in` FS from tree or move to `examples/`.
+
+## 2026-12-17: Filesystem name
+
+Space now calls this filesystem [SpaciousFS](../spaciousfs.md). The names
+above record the July design. The version 1 disk layout is unchanged.

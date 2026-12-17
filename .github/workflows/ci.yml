@@ -37,8 +37,8 @@ jobs:
         bash scripts/check-image-formats.sh
         python3 scripts/check-pack-bundle-dylib.py
         bash scripts/check-runtime-honesty.sh
-        bash scripts/check-sparkfs-init.sh
-        bash scripts/check-sparkfs-ops.sh
+        bash scripts/check-spaciousfs-init.sh
+        bash scripts/check-spaciousfs-ops.sh
         bash scripts/check-volume-preservation.sh
         bash scripts/check-process-vfs.sh
         bash scripts/check-personality-abi.sh

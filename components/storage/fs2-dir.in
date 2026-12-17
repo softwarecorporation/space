@@ -1,6 +1,6 @@
 package space.kernel
 
-// SparkFS directory entries: size calculation, lookup, add, and remove.
+// SpaciousFS directory entries: size calculation, lookup, add, and remove.
 
 // --- directory entries ------------------------------------------------------
 

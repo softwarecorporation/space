@@ -72,8 +72,8 @@ fn app-man-entry(cap-info: Int) -> Int {
     p("  sysinfo  show own capability grants")
     p("  grep     search lines in a file: grep <pat> <file>")
     p("  wc       count lines/words/bytes: wc <file>")
-    p("  tree     recursive SparkFS directory tree: tree [path]")
-    p("  diff     compare two SparkFS files: diff <fileA> <fileB>")
+    p("  tree     recursive SpaciousFS directory tree: tree [path]")
+    p("  diff     compare two SpaciousFS files: diff <fileA> <fileB>")
     p("  desktop  graphical desktop shell (orbit | alpenglowed)")
     return 0
   }

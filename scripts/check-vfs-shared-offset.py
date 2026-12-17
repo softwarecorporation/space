@@ -43,11 +43,11 @@ fn strdup(p:Int)->Int{return p;}
 fn volume-rpc-open(path:Int,flags:Int)->Int{return 0;}
 fn sf-lookup-path(path:Int)->Int{return 1;}
 fn fs-write-file(path:Int,buf:Int,count:Int)->Int{return 0;}
-fn vfs-sparkfs-file-size(path:Int)->Int{return 100;}
+fn vfs-spaciousfs-file-size(path:Int)->Int{return 100;}
 fn volume-rpc-pread(path:Int,buf:Int,count:Int,offset:Int)->Int{io-read-calls+=1;io-offset=offset;if io-result>0{store8(buf,91);}return io-result;}
 fn volume-rpc-pwrite(path:Int,buf:Int,count:Int,offset:Int)->Int{io-write-calls+=1;io-offset=offset;return io-result;}
-fn sparkfs-pread(path:Int,buf:Int,count:Int,offset:Int)->Int{io-read-calls+=1;io-offset=offset;if io-result>0{store8(buf,91);}return io-result;}
-fn sparkfs-pwrite(path:Int,buf:Int,count:Int,offset:Int)->Int{io-write-calls+=1;io-offset=offset;return io-result;}
+fn spaciousfs-pread(path:Int,buf:Int,count:Int,offset:Int)->Int{io-read-calls+=1;io-offset=offset;if io-result>0{store8(buf,91);}return io-result;}
+fn spaciousfs-pwrite(path:Int,buf:Int,count:Int,offset:Int)->Int{io-write-calls+=1;io-offset=offset;return io-result;}
 fn com1()->Int{return 0;}
 fn serial-read(port:Int)->Int{return 10;}
 fn serial-put(port:Int,value:Int)->Void{return;}

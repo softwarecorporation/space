@@ -316,7 +316,7 @@ fn editor-save() -> Int {
       rc = 0
     }
   } else {
-    rc = sparkfs-write(editor-name, editor-buf, editor-len)
+    rc = spaciousfs-write(editor-name, editor-buf, editor-len)
   }
   if rc == 0 { editor-dirty = 0 }
   return rc
@@ -332,7 +332,7 @@ fn editor-run(port: Int, name: Int) -> void {
   if volume-ready != 0 {
     editor-len = volume-rpc-read-file(name, editor-buf, EDITOR-BUF-SIZE - 1)
   } else {
-    editor-len = sparkfs-read(name, editor-buf, EDITOR-BUF-SIZE - 1)
+    editor-len = spaciousfs-read(name, editor-buf, EDITOR-BUF-SIZE - 1)
   }
   if editor-len < 0 { editor-len = 0; store8(editor-buf, 0) }
   if volume-ready != 0 {

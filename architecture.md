@@ -488,10 +488,10 @@ Preinstalled apps (boot-image kinds 9–13, 15–19, and 50–53 packed into bot
 | 18 | man | the platform manual, printed as an app | serial |
 | 19 | sysinfo | shows its own capability grants | serial |
 | 49 | desktop | SCI v2 GNOME 47 & Alpenglowed desktop shells with 10 windowed apps (`standard.bin`) | serial+fs |
-| 50 | grep | substring line search in SparkFS files | serial+fs |
+| 50 | grep | substring line search in SpaciousFS files | serial+fs |
 | 51 | wc | line, word, byte, and longest-line counts (`components/text/text-count.in`) | serial+fs |
-| 52 | tree | recursive SparkFS directory tree listing | serial+fs |
-| 53 | diff | line-by-line comparison of two SparkFS files | serial+fs |
+| 52 | tree | recursive SpaciousFS directory tree listing | serial+fs |
+| 53 | diff | line-by-line comparison of two SpaciousFS files | serial+fs |
 
 `scripts/check-image-variants.sh` boots both images and drives every CLI app,
 pinning deterministic outputs (prime count 9592, checksums, counts, diffs,
@@ -538,7 +538,7 @@ Implemented POSIX syscalls:
 | 12      | brk       | program break tracking                 |
 | 39      | getpid    | current_task                           |
 | 57      | fork      | proc_create (simplified)               |
-| 59      | execve    | load SCI/ELF image from volume or sparkfs |
+| 59      | execve    | load SCI/ELF image from volume or spaciousfs |
 | 60      | exit      | halt                                   |
 | 61      | wait4     | proc_wait                              |
 | 62      | kill      | proc_kill                              |
@@ -618,14 +618,14 @@ designed in `docs/compositor-client-split.md`.
 - Storage, network, and POSIX source has moved into `components/`, with
   kernel-side transition wrappers.
 - Storage starts and creates SQ1/CQ1 under QEMU, but its first real I/O command
-  times out; the successful Linux demo uses the memory-backed SparkFS fallback.
+  times out; the successful Linux demo uses the memory-backed SpaciousFS fallback.
 - Network has a passing component RPC/pcap check. POSIX dispatch runs through a
   component service thread.
 - Display/compositor/fb are kernel-linked via `components/display/display.in`.
   Optional SCI display/input still load on full runtime images.
   Volume SCI completes init/write/read RPCs under QEMU.
 - SCI allow and deny paths are proven with per-image grants.
-- The full SparkFS Volume source remains separate from the memory-backed SCI
+- The full SpaciousFS Volume source remains separate from the memory-backed SCI
   component and is not yet routed through POSIX.
 
 ### Repository Layout

@@ -15,7 +15,7 @@ as the regression baseline. When `app-desktop.sci` is packed into `standard.bin`
   - Graphite wallpaper and 38 px window headers with flat minimize, maximize
     and close controls.
   - **Activities Overview** (`Tab` / `F1` / workspace marks) with keyboard
-    (`Up`/`Down`/`Enter`) and pointer search across applications, SparkFS files,
+    (`Up`/`Down`/`Enter`) and pointer search across applications, SpaciousFS files,
     and inline math evaluation (with `No results found` empty state), scaled window
     preview cards with click-to-focus/restore (including minimized windows) and
     close (`x`) buttons, adjacent workspace peeks, a 13-app floating bottom Dash
@@ -28,7 +28,7 @@ as the regression baseline. When `app-desktop.sci` is packed into `standard.bin`
     active workspace. On the right, click the layout to toggle tiling or
     **Search** / **Dismiss** to open or close the launcher.
   - Centered `750x475` command bar with a flat selection highlight,
-    supporting 8-row scrolling across apps/actions and SparkFS `/query`
+    supporting 8-row scrolling across apps/actions and SpaciousFS `/query`
     search, live inline arithmetic evaluation, inline shell (`> cmd`, showing `Run`
     in the action bar), empty-results feedback, and a `<selected> of <total>` footer.
   - 2-column tiled (default) or floating window stage with silver focus border and
@@ -60,14 +60,14 @@ switches between shells.
 
 1. **Terminal**: interactive command shell (`ls`, `cat`, `write`, `rm`, `calc`,
    `mem`, `uptime`, `date`, `tile`, `float`, `open`).
-2. **Files**: preview, create and delete files on SparkFS. Choose Open or
+2. **Files**: preview, create and delete files on SpaciousFS. Choose Open or
    press Enter for Reader or Hex Inspector. For text files under 16 KiB,
    choose Edit beside Open or press Ctrl+E. Narrow windows hide the Edit
    label but keep the shortcut.
 3. **Text Editor**: start in `/notes.txt` or edit a file from Files.
    Click a tab or use Ctrl+N and Ctrl+P to switch documents. Each tab
    keeps its edits, caret and scroll position. An asterisk marks unsaved edits.
-   Press Ctrl+S or click the Ctrl+S hint to save the active file to SparkFS.
+   Press Ctrl+S or click the Ctrl+S hint to save the active file to SpaciousFS.
    Click to place the caret or use arrows, Home and End. Backspace and Delete
    remove one decoded character or join lines. The numbered viewport follows
    the caret in both axes. The status bar shows line, column, words and bytes.
@@ -79,14 +79,14 @@ switches between shells.
 6. **Settings**: live Orbit / Alpenglowed switcher, 5 silver tones, Floating vs
    Auto-Tile layout, keyboard shortcuts, and About Space.
 7. **Clocks**: live CMOS RTC clock and interactive stopwatch.
-8. **Hex Inspector**: live SparkFS binary/text inspector showing 8-byte hex rows
+8. **Hex Inspector**: live SpaciousFS binary/text inspector showing 8-byte hex rows
    (with ASCII/header highlights) and printable ASCII preview alongside a file list.
-9. **Tasks**: interactive SparkFS `/tasks.txt` checklist with completion progress
+9. **Tasks**: interactive SpaciousFS `/tasks.txt` checklist with completion progress
    bar and up to ten rows. Up/Down scrolls the selection. Click a row or
    press Enter with an empty input to toggle it. Enter with text or Add Task
    appends an item and brings it into view.
 10. **Component Graph**: live visual Space architecture diagram mapping `KernelRoot`
-    (`CPL0`) to SparkFS, `app-desktop.sci` (`Kind 49`), `APP-API v1 + libspace`,
+    (`CPL0`) to SpaciousFS, `app-desktop.sci` (`Kind 49`), `APP-API v1 + libspace`,
     and the preinstalled dynamic SCI v2 app surface with live desktop/file counters.
 11. **Reader**: use Up/Down in Files and press Enter or click Open. Reader wraps
     and scrolls a read-only snapshot of up to 4096 bytes; larger files show a partial
@@ -125,8 +125,8 @@ command is a separate 32-bit implementation with its own in-memory storage.
 - `components/desktop/desktop-apps.in`: core 7 interactive windowed applications (Terminal,
   Files, Text Editor, Calculator, System Monitor, Settings, Clocks).
 - `components/desktop/desktop-apps-extra.in`: extended windowed applications (Hex Inspector,
-  SparkFS Tasks, Component Graph).
-- `components/desktop/desktop-reader.in`: bounded SparkFS snapshots and document scrolling.
+  SpaciousFS Tasks, Component Graph).
+- `components/desktop/desktop-reader.in`: bounded SpaciousFS snapshots and document scrolling.
 - `components/desktop/desktop-calendar.in`: month browsing and the shared
   [Crepus day grid](../ui/calendar-day.crepus) for Calendar and Orbit's clock.
 - `components/desktop/desktop-radix.in`: shared unsigned value and input handling for
@@ -150,5 +150,5 @@ python3 scripts/check-desktop-shells.py \
 
 `app-desktop.sci` runs as an isolated SCI v2 dynamic module in a CPL0 identity-clone
 domain (the same execution model as other `runapp` apps documented in `architecture.md`).
-It binds kernel framebuffer/typography/SparkFS exports by name through the SCI v2
+It binds kernel framebuffer/typography/SpaciousFS exports by name through the SCI v2
 dynamic linker at load time.

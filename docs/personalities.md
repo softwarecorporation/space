@@ -3456,7 +3456,7 @@ Source review and acceptance checks: [ravynOS Darwin reference](ravynos-darwin-r
 `darwinmach` executes the [x86_64 client](../fixtures/darwin-mach-client.asm) from a boot-supplied 4 KiB Mach-O. The loader validates the single RX segment against guest VA `0x40000000`, not its physical location. The guest has a private RW/NX stack, runs at CPL3 with IOPL 0, and uses `SYSCALL`. Its entry argument is a task-local send name or zero, **not** Apple's process entry stack. The kernel-linked adapter handles four calls:
 
 - `mach_reply_port` allocates one receive name per activation. Legacy `mach_msg_trap` accepts one combined send/receive with a 28-byte inline echo request and a send-once reply disposition. The adapter checks a capability targeting the Space channel, echoes the payload synchronously, and packs the reply and format-0 trailer. This is not separate sender/receiver scheduling, general right transfer, or MIG.
-- Unix `getattrlist` (220) checks a separate storage-realm grant before lookup. Only the private stack supplies user buffers; the adapter uses the synchronous RAM filesystem. The volume advertises `FULLPATH`; the translator walks existing components, returns a relative `attrreference_t`, and does not claim SparkFS implements Darwin attributes natively. Unix `exit` resumes the caller. BSD errors use carry and positive errno; Mach returns its own errors.
+- Unix `getattrlist` (220) checks a separate storage-realm grant before lookup. Only the private stack supplies user buffers; the adapter uses the synchronous RAM filesystem. The volume advertises `FULLPATH`; the translator walks existing components, returns a relative `attrreference_t`, and does not claim SpaciousFS implements Darwin attributes natively. Unix `exit` resumes the caller. BSD errors use carry and positive errno; Mach returns its own errors.
 
 `scripts/check-foreign-syscalls.sh` runs the same binary in two domains twice. The client checks the granted reply and resolves `/.` to `/`; the other domain tries the same numeric port and filesystem request and checks `MACH_SEND_INVALID_DEST` and `EACCES`. Private stacks are cleared and grants detached after exit. The fixture reuses the two domains, mappings and supervisor-owned service grants; it does not implement general task teardown or preemption. `scripts/check-darwin-attributes.py --in <compiler>` also checks packed results, truncation and a bundle resource against the real translator under QEMU.
 
@@ -3686,12 +3686,12 @@ programs. They demonstrate neither desktop focus nor ordinary Windows or
 Linux application startup.
 
 `linuxfileio`, `darwinfileio`, and `windowsfileio` run read-only file fixtures.
-They seed `foreign-read.txt` on RAM SparkFS and exercise actual Linux
+They seed `foreign-read.txt` on RAM SpaciousFS and exercise actual Linux
 open/read/close syscalls 2/0/3, Darwin Unix-class calls 0x2000005/0x2000003/0x2000006,
 or the three Windows file imports. The return and exit fixtures use `lseek`
 on Linux (8) and Darwin (0x20000c7). Darwin sets carry and returns a positive
 errno on failure, and clears carry on success. The trusted CPL0 runner requires the storage grant
-before checking ownership. SET, CUR and END use the RAM SparkFS cursor;
+before checking ownership. SET, CUR and END use the RAM SpaciousFS cursor;
 an invalid origin or negative result returns `EINVAL` without moving it.
 The fixtures seek to byte 9 and verify the remaining 18 bytes after both
 errors. This does not add file access to the CPL3 console path.
@@ -3711,7 +3711,7 @@ or exit. The fixtures keep kernel fd 3 open, probe its protection, exhaust the
 remaining 12 slots, then exit without closing them. Tests first run without a
 storage grant, then with one, and repeat to verify cleanup and import restoration.
 Linux and Darwin return variants check the same cleanup when the entry returns normally.
-Asynchronous volume RPC and direct NVMe SparkFS are rejected by this runner,
+Asynchronous volume RPC and direct NVMe SpaciousFS are rejected by this runner,
 which disables interrupts. Fixture commands require a fresh descriptor table.
 Existing VFS path copies use the bump allocator; descriptor cleanup does not
 reclaim those allocations. File writes, process isolation and general Windows

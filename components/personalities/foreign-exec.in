@@ -30,7 +30,7 @@ fn foreign-file-open(path: Int, flags: Int) -> Int {
   if done == 0 { return -36 }
   if i == 0 { return -2 }
   // The trusted runner disables interrupts; asynchronous volume RPC must wait
-  // for a process execution contract. Only the synchronous RAM SparkFS path.
+  // for a process execution contract. Only the synchronous RAM SpaciousFS path.
   if volume-ready != 0 || sf-mem-disk == 0 { return -38 }
   if cap-check(foreign-storage-cap, root-realm, cap-storage()) == 0 { return -13 }
   let fd = vfs-open(path, VFS-O-RDONLY)

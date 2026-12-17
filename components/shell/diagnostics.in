@@ -20,7 +20,7 @@ fn diagnostics-fetch(port: Int) -> void {
   serial-write-cstr(port, "  framebuffer ")
   serial-write-dec-wide(port, fb-size / 1048576)
   serial-line(port, " MiB")
-  serial-write-cstr(port, "  storage     sparkfs ")
+  serial-write-cstr(port, "  storage     spaciousfs ")
   if nvme-ready != 0 {
     serial-write-cstr(port, "nvme")
   } else {

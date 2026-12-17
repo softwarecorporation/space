@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 "exec" "python3" "$0" "$@"
-# Host-side SCI boot-image packer + SparkFS/SCI header contract.
+# Host-side SCI boot-image packer + SpaciousFS/SCI header contract.
 # No QEMU / compiler.
 """Validate pack-sci-image.py and on-disk header constants."""
 from pathlib import Path
@@ -100,19 +100,19 @@ def check_bundle_record_limit(pack_py: Path, root: Path) -> None:
 def main() -> int:
     loader = (ROOT / "components/runtime/sci-loader.in").read_text()
     layout = (ROOT / "components/storage/fs2-layout.in").read_text()
-    sparkfs = (ROOT / "docs/sparkfs.md").read_text()
+    spaciousfs = (ROOT / "docs/spaciousfs.md").read_text()
     packer = (ROOT / "scripts/pack-sci-image.py").read_text()
     posix = (ROOT / "components/personalities/posix.in").read_text()
 
-    print("[1/4] SCI / SparkFS constants...")
+    print("[1/4] SCI / SpaciousFS constants...")
     check("sci-loader SCI-MAGIC", const_int(loader, "SCI-MAGIC") == SCI_MAGIC)
     check("sci-loader SCI-MAGIC-V2", const_int(loader, "SCI-MAGIC-V2") == SCI_MAGIC_V2)
     check("posix execve SCI magic", "SCI-MAGIC-V2" in posix or "0x5343490000000002" in posix)
     check("packer SCI magic", "0x5343490000000001" in packer and "0x5343490000000002" in packer)
     check("packer boot-image MAGIC", "0x5350414345424F4F" in packer)
     check("fs2 SF-MAGIC", const_int(layout, "SF-MAGIC") == SF_MAGIC)
-    check("docs sparkfs magic", "0x53504146" in sparkfs)
-    check("docs superblock magic at offset 0", "| 0 | 4 | magic:" in sparkfs)
+    check("docs spaciousfs magic", "0x53504146" in spaciousfs)
+    check("docs superblock magic at offset 0", "| 0 | 4 | magic:" in spaciousfs)
     check("SF-SB-MAGIC offset 0", const_int(layout, "SF-SB-MAGIC") == 0)
     check("SF-SB-VERSION offset 4", const_int(layout, "SF-SB-VERSION") == 4)
     check("SF-SB-BLOCK-SIZE offset 8", const_int(layout, "SF-SB-BLOCK-SIZE") == 8)

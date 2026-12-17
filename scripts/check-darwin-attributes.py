@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Boot the real Darwin dispatcher and a disposable memory SparkFS in QEMU.
+"""Boot the real Darwin dispatcher and a disposable memory SpaciousFS in QEMU.
 
 Compare every output byte, including untouched guards, against independent
 XNU layouts. This is a trusted translator caller, not a foreign SYSCALL test.
@@ -149,7 +149,7 @@ fn attr-test-entry(mb: Int) -> Int {
 with tempfile.TemporaryDirectory(prefix='darwin-attr-') as tmp:
     build = Path(tmp)
     src = build / 'attr.in'
-    # The minimal kernel provides the same RAM SparkFS without the desktop.
+    # The minimal kernel provides the same RAM SpaciousFS without the desktop.
     # Link the real dispatcher and its POSIX, socket and exec dependencies.
     modules = ('kernel/kernel-root-minimal.in', 'components/darwin/darwin.in', 'components/personalities/linux.in',
                'components/network/netstack.in', 'components/network/network.in', 'components/devices/pci.in',

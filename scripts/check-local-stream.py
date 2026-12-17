@@ -138,12 +138,12 @@ var io-calls:Int=0;var fake-vfd:Int=0;var win-last-error:Int=0;
 const SF-ST-SIZE=0;
 fn posix-fd-valid(fd:Int)->Int{return vfs-fd-valid(fd);}
 fn volume-rpc-stat(path:Int,out:Int)->Int{io-calls+=1;return -1;}
-fn sparkfs-stat(path:Int,out:Int)->Int{io-calls+=1;return -1;}
+fn spaciousfs-stat(path:Int,out:Int)->Int{io-calls+=1;return -1;}
 fn fs-stat(path:Int,out:Int)->Int{io-calls+=1;return -1;}
 fn sf-lookup-path(path:Int)->Int{io-calls+=1;return -1;}
-fn vfs-sparkfs-file-size(path:Int)->Int{io-calls+=1;return -1;}
+fn vfs-spaciousfs-file-size(path:Int)->Int{io-calls+=1;return -1;}
 fn volume-rpc-pread(path:Int,out:Int,n:Int,off:Int)->Int{io-calls+=1;return -1;}
-fn sparkfs-pread(path:Int,out:Int,n:Int,off:Int)->Int{io-calls+=1;return -1;}
+fn spaciousfs-pread(path:Int,out:Int,n:Int,off:Int)->Int{io-calls+=1;return -1;}
 fn vfs-open(path:Int,flags:Int)->Int{io-calls+=1;return -1;}
 fn vfs-read(fd:Int,out:Int,n:Int)->Int{io-calls+=1;return -1;}
 fn fs-write-file(path:Int,out:Int,n:Int)->Int{io-calls+=1;return -1;}

@@ -1,14 +1,14 @@
 package space.kernel
 
-// SparkFS public compatibility API.
+// SpaciousFS public compatibility API.
 
 fn fs-init() -> void {
-  sparkfs-init()
+  spaciousfs-init()
   return
 }
 
 fn fs-format() -> Int {
-  return sparkfs-format()
+  return spaciousfs-format()
 }
 
 fn fs-list-volume(path: Int, port: Int) -> void {
@@ -35,7 +35,7 @@ fn fs-list(port: Int) -> void {
     fs-list-volume("/", port)
     return
   }
-  sparkfs-list("/", port)
+  spaciousfs-list("/", port)
   return
 }
 
@@ -44,7 +44,7 @@ fn fs-list-path(path: Int, port: Int) -> void {
     fs-list-volume(path, port)
     return
   }
-  sparkfs-list(path, port)
+  spaciousfs-list(path, port)
   return
 }
 
@@ -52,7 +52,7 @@ fn fs-read-file(name: Int, buf: Int, max: Int) -> Int {
   if volume-ready != 0 {
     return volume-rpc-read-file(name, buf, max)
   }
-  return sparkfs-read(name, buf, max)
+  return spaciousfs-read(name, buf, max)
 }
 
 fn fs-write-file(name: Int, buf: Int, size: Int) -> Int {
@@ -63,42 +63,42 @@ fn fs-write-file(name: Int, buf: Int, size: Int) -> Int {
     }
     return 0
   }
-  return sparkfs-write(name, buf, size)
+  return spaciousfs-write(name, buf, size)
 }
 
 fn fs-delete(name: Int) -> Int {
   if volume-ready != 0 {
     return volume-rpc-delete(name)
   }
-  return sparkfs-delete(name)
+  return spaciousfs-delete(name)
 }
 
 fn fs-mkdir(path: Int) -> Int {
   if volume-ready != 0 {
     return volume-rpc-mkdir(path)
   }
-  return sparkfs-mkdir(path)
+  return spaciousfs-mkdir(path)
 }
 
 fn fs-rmdir(path: Int) -> Int {
   if volume-ready != 0 {
     return volume-rpc-rmdir(path)
   }
-  return sparkfs-rmdir(path)
+  return spaciousfs-rmdir(path)
 }
 
 fn fs-rename(old: Int, new: Int) -> Int {
   if volume-ready != 0 {
     return volume-rpc-rename(old, new)
   }
-  return sparkfs-rename(old, new)
+  return spaciousfs-rename(old, new)
 }
 
 fn fs-stat(path: Int, buf: Int) -> Int {
   if volume-ready != 0 {
     return volume-rpc-stat(path, buf)
   }
-  return sparkfs-stat(path, buf)
+  return spaciousfs-stat(path, buf)
 }
 
 fn fs-open-path(path: Int) -> Int {

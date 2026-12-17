@@ -126,7 +126,7 @@ fn vfs-fd-valid(fd: Int) -> Int {
   return 1
 }
 
-fn vfs-sparkfs-file-size(path: Int) -> Int {
+fn vfs-spaciousfs-file-size(path: Int) -> Int {
   if volume-ready != 0 {
     let st = alloc(64)
     if volume-rpc-stat(path, st) != 0 {
@@ -259,7 +259,7 @@ fn vfs-read(fd: Int, buf: Int, count: Int) -> Int {
   if volume-ready != 0 {
     n = volume-rpc-pread(path, buf, count, offset)
   } else {
-    n = sparkfs-pread(path, buf, count, offset)
+    n = spaciousfs-pread(path, buf, count, offset)
   }
   if n < 0 {
     return -5
@@ -293,7 +293,7 @@ fn vfs-write(fd: Int, buf: Int, count: Int) -> Int {
   if volume-ready != 0 {
     n = volume-rpc-pwrite(path, buf, count, offset)
   } else {
-    n = sparkfs-pwrite(path, buf, count, offset)
+    n = spaciousfs-pwrite(path, buf, count, offset)
   }
   if n < 0 {
     return -5
@@ -312,7 +312,7 @@ fn vfs-lseek(fd: Int, offset: Int, whence: Int) -> Int {
   }
   let base = vfs-fd-table + fd * 32
   let path = load64(base + 0)
-  let file-size = vfs-sparkfs-file-size(path)
+  let file-size = vfs-spaciousfs-file-size(path)
   if file-size < 0 {
     return -5
   }

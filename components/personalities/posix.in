@@ -139,7 +139,7 @@ fn posix-sys-stat(path: Int, statbuf: Int) -> Int {
   if volume-ready != 0 {
     st = volume-rpc-stat(path, sfbuf)
   } else {
-    st = sparkfs-stat(path, sfbuf)
+    st = spaciousfs-stat(path, sfbuf)
   }
   if st != 0 {
     return LINUX-ENOENT
@@ -169,7 +169,7 @@ fn posix-sys-fstat(fd: Int, statbuf: Int) -> Int {
   if volume-ready != 0 {
     st = volume-rpc-stat(fpath, sfbuf)
   } else {
-    st = sparkfs-stat(fpath, sfbuf)
+    st = spaciousfs-stat(fpath, sfbuf)
   }
   if st != 0 {
     return LINUX-EIO
@@ -421,7 +421,7 @@ fn posix-sys-mmap(addr: Int, length: Int, prot: Int, flags: Int, fd: Int, offset
   if fd >= 3 && posix-fd-valid(fd) != 0 {
     let base = vfs-fd-table + fd * 32
     let fpath = load64(base + 0)
-    let file-size = vfs-sparkfs-file-size(fpath)
+    let file-size = vfs-spaciousfs-file-size(fpath)
     let remaining = file-size - offset
     if remaining < 0 {
       remaining = 0
@@ -433,7 +433,7 @@ fn posix-sys-mmap(addr: Int, length: Int, prot: Int, flags: Int, fd: Int, offset
       if volume-ready != 0 {
         volume-rpc-pread(fpath, p, remaining, offset)
       } else {
-        sparkfs-pread(fpath, p, remaining, offset)
+        spaciousfs-pread(fpath, p, remaining, offset)
       }
     }
   }

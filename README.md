@@ -107,7 +107,7 @@ flowchart TD
 
     subgraph LineStorage["Metro Line 3: Storage & VFS (storage-hub.in)"]
         S1["Station 1: NVMe PCIe Driver\n(nvme.in)"]
-        S2["Station 2: SparkFS Engine\n(fs2-layout/block/inode/dir/file.in)"]
+        S2["Station 2: SpaciousFS Engine\n(fs2-layout/block/inode/dir/file.in)"]
         S3["Station 3: VFS & Wallclock\n(vfs.in + services/time.in)"]
         S1 --> S2 --> S3
     end
@@ -197,7 +197,7 @@ graphical desktop shell** (`components/desktop/app-desktop.in`, boot kind `49`, 
 **Settings → Desktop Shell** between **Orbit**
 (Activities Overview search across apps/files/math, window preview focus/close, 4 workspaces,
 13-app Dash, five-column Show Apps grid, calendar & quick-settings popovers) and an **Alpenglowed**
-tiling shell (numbered workspace strip, scrolling command bar with SparkFS `/query` search, inline math,
+tiling shell (numbered workspace strip, scrolling command bar with SpaciousFS `/query` search, inline math,
 and `> cmd` inline shell), together with **13 native windowed apps** (Terminal, Files, Text
 Editor, Calculator, System Monitor, Settings, Clocks, Hex Inspector, Tasks, Component Graph,
 Reader, Base Converter and Calendar).
@@ -208,7 +208,7 @@ shell render Geist Regular, Geist Bold, and fixed-cell Geist Mono from a
 (`assets/fonts/SpaceGeist.ttf`, 634 glyphs); unmapped characters get a fallback box.
 Maintained checks cover shell + full runtime display/input (preempt-stop), SCI v2 desktop
 shells (`scripts/check-desktop-shells.py`), SCI loader (`hello`/`uecho`), execve SCI from FS,
-Linux demo / ELF personality, VFS, SparkFS operations (`scripts/check-sparkfs-ops.sh`), NVMe
+Linux demo / ELF personality, VFS, SpaciousFS operations (`scripts/check-spaciousfs-ops.sh`), NVMe
 volume multi-file + deep soak, UDP/TCP data path, DHCP lease, DNS A for dotted names, and
 personalities (Linux/Windows/Darwin). Components are dynamically linked: SCI v2 images carry
 export/import tables and the loader binds user components against `libspace` and `appapi` at
@@ -287,8 +287,8 @@ bash scripts/build-multicomponent.sh  # SCI component loading demo
 bash scripts/check-sci-contract.sh    # metadata validation
 bash scripts/check-architecture-boundaries.sh  # component authority gate
 bash scripts/check-kernel-contracts.sh         # syscall/domain/net host contracts
-bash scripts/check-image-formats.sh            # SCI packer + SparkFS/SCI headers
-bash scripts/check-runtime-honesty.sh          # TCP/PCI/SparkFS/ELF honesty contracts
+bash scripts/check-image-formats.sh            # SCI packer + SpaciousFS/SCI headers
+bash scripts/check-runtime-honesty.sh          # TCP/PCI/SpaciousFS/ELF honesty contracts
 bash scripts/check-process-vfs.sh              # process table / VFS / DHCP / libc
 bash scripts/check-personality-abi.sh          # Linux/Darwin/Windows syscall ABI
 bash scripts/check-qemu-smoke.sh               # boot to serial shell + hardening
@@ -301,7 +301,7 @@ python3 scripts/check-commandbar.py --in "$HOME/.cargo/bin/in" --out /tmp/space-
 python3 scripts/check-desktop-launcher.py --in "$HOME/.cargo/bin/in"                        # QEMU PS/2 command bar, tiling & pointer gate
 python3 scripts/check-desktop-shells.py --image /tmp/space-images/standard.bin               # SCI v2 Orbit & Alpenglowed desktop shells gate
 python3 scripts/check-display-output-text.py --in "$HOME/.cargo/bin/in"                     # QEMU BGA modes (1080p/720p/768p), scales & Geist TrueType gate
-bash scripts/check-sparkfs-ops.sh     # SparkFS tombstones, inline-to-block & superblock checks
+bash scripts/check-spaciousfs-ops.sh     # SpaciousFS tombstones, inline-to-block & superblock checks
 bash scripts/check-image-variants.sh  # standard + minimal images & all 15 SCI v2 apps
 bash scripts/check-spdp-composite.sh  # SPDP surface-pipeline proof
 bash scripts/check-spdp-protocol.sh    # SPDP wire-format / parser contract
@@ -331,7 +331,7 @@ components/
   core/                     CPU, memory, capabilities, channels and scheduling
   runtime/                  supervision, SCI loading, processes and preemption
   devices/                  PCI, USB, PS/2, serial, speaker and time
-  storage/                  NVMe, volumes, SparkFS and VFS
+  storage/                  NVMe, volumes, SpaciousFS and VFS
   network/                  NIC, stack, DHCP and DNS
   shell/                    serial commands, diagnostics and self-tests
   apps/                     standalone runapp programs
@@ -348,7 +348,7 @@ scripts/
   check-ttf-font.py         TrueType & OpenType font platform verification gate
   pack-ttf-asset.py         SFNT inspector, verifier & asset generator
   check-desktop-shells.py   SCI v2 Orbit & Alpenglowed desktop shells QEMU gate
-  check-sparkfs-ops.sh      SparkFS directory tombstones & inline promotion gate
+  check-spaciousfs-ops.sh      SpaciousFS directory tombstones & inline promotion gate
   check-qemu-boot.sh        full boot verification
   check-desktop-visual.sh   desktop / display visual path
   check-desktop-launcher.py QEMU PS/2 command bar, tiling & pointer checks

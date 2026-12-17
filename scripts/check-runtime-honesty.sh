@@ -2,7 +2,7 @@
 "exec" "python3" "$0" "$@"
 # Host-side honesty gate for remaining kernel-audit surfaces.
 # Asserts current behavior (including known gaps). No QEMU / compiler.
-"""Lock TCP, UDP, PCI, SparkFS, ELF, DNS, channel, and cap-check contracts."""
+"""Lock TCP, UDP, PCI, SpaciousFS, ELF, DNS, channel, and cap-check contracts."""
 from pathlib import Path
 import re
 import sys
@@ -166,7 +166,7 @@ def main() -> int:
         "while n < 1472 && load8(addr + n) != 0" in cstr,
     )
 
-    print("[3/6] PCI BARs and SparkFS disk fields are validated...")
+    print("[3/6] PCI BARs and SpaciousFS disk fields are validated...")
     e1000 = fn_body(pci, "pci-find-and-enable-e1000") or ""
     bar = fn_body(pci, "pci-bar-mmio") or ""
     check(
@@ -196,16 +196,16 @@ def main() -> int:
         "VGA BAR scan uses pci-bar-mmio",
         "class-code == 0x030000" in display and "pci-bar-mmio(0, dev, 0, 0x10, 0x1000)" in display,
     )
-    init = fn_body(fs_file, "sparkfs-init") or ""
+    init = fn_body(fs_file, "spaciousfs-init") or ""
     check(
-        "sparkfs-init sizes bitmap/inode table from on-disk total/ino-count",
+        "spaciousfs-init sizes bitmap/inode table from on-disk total/ino-count",
         "let total = load64(sf-super + SF-SB-TOTAL-BLOCKS)" in init
         and "let ino-count = load32(sf-super + SF-SB-INODE-COUNT)" in init
         and "sf-bitmap = alloc(bitmap-bytes)" in init
         and "sf-inodes = alloc(ino-count * SF-INODE-SIZE)" in init,
     )
     check(
-        "sparkfs-init caps total and ino-count before alloc",
+        "spaciousfs-init caps total and ino-count before alloc",
         "if total < 2 || total > SF-MAX-TOTAL-BLOCKS" in init
         and "if ino-count < 1 || ino-count > SF-MAX-INODE-COUNT" in init,
     )

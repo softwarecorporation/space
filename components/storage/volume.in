@@ -12,7 +12,7 @@ interface VolumeEntry {
   fn volume-entry(cap-info: Int) -> Int
 }
 
-// SparkFS + VFS standalone volume component.
+// SpaciousFS + VFS standalone volume component.
 // This file is the extracted filesystem implementation.  It is intended to
 // run either linked into the kernel image during the transition or, later, in
 // its own domain as a component reached over a cross-domain channel.
@@ -49,7 +49,7 @@ const VOL-OFF-RESP-DATA = 768
 const VOL-PATH-MAX = 256
 const VOL-DATA-MAX = 3328  // 4096 - 768
 
-// SparkFS layout constants and runtime globals.
+// SpaciousFS layout constants and runtime globals.
 
 // --- constants --------------------------------------------------------------
 
@@ -137,12 +137,12 @@ var vol-sf-initialized: Int = 0
 var vol-sf-disk-ready: Int = 0
 var vol-sf-mem-disk: Int = 0
 
-// SparkFS low-level block I/O and allocation bitmap.
+// SpaciousFS low-level block I/O and allocation bitmap.
 
 // --- NVMe block cache (P2) --------------------------------------------------
 // Small fully-associative write-through cache used only on the NVMe path
 // (vol_sf_mem_disk == 0). The memdisk path is already in-RAM, so caching would
-// just waste heap. Allocated lazily in vol_sparkfs_init when the NVMe branch runs.
+// just waste heap. Allocated lazily in vol_spaciousfs_init when the NVMe branch runs.
 const SF-CACHE-ENTRIES = 8
 
 var vol-sf-cache-buf: Int = 0   // SF_CACHE_ENTRIES * SF_BLOCK_SIZE data buffer
@@ -151,7 +151,7 @@ var vol-sf-cache-hits: Int = 0
 var vol-sf-cache-misses: Int = 0
 
 // Page-aligned staging buffer for NVMe block I/O (PRP1 must be page-aligned).
-// Allocated in vol_sparkfs_init when the NVMe path is taken.
+// Allocated in vol_spaciousfs_init when the NVMe path is taken.
 var vol-sf-nvme-buf: Int = 0
 var vol-heap-next: Int = 0
 var vol-heap-end: Int = 0
@@ -390,7 +390,7 @@ fn vol-sf-free-block(bno: Int) -> void {
   return
 }
 
-// SparkFS inode table and per-inode block addressing.
+// SpaciousFS inode table and per-inode block addressing.
 
 // --- inode table ------------------------------------------------------------
 
@@ -473,7 +473,7 @@ fn vol-sf-set-inode-block(ino: Int, fbn: Int, bno: Int) -> Int {
   return 0
 }
 
-// SparkFS directory entries: size calculation, lookup, add, and remove.
+// SpaciousFS directory entries: size calculation, lookup, add, and remove.
 
 // --- directory entries ------------------------------------------------------
 
@@ -613,7 +613,7 @@ fn vol-sf-dir-remove(dir-ino: Int, name: Int) -> Int {
   return 0
 }
 
-// SparkFS path resolution helpers.
+// SpaciousFS path resolution helpers.
 
 // --- path resolution --------------------------------------------------------
 
@@ -716,9 +716,9 @@ fn vol-sf-lookup-parent(path: Int, name-out: Int) -> Int {
   return vol-sf-lookup-path(parent-path)
 }
 
-// SparkFS high-level file operations: init, format, create, read, write, delete, list.
+// SpaciousFS high-level file operations: init, format, create, read, write, delete, list.
 
-fn vol-sparkfs-init() -> void {
+fn vol-spaciousfs-init() -> void {
   if vol-sf-initialized != 0 {
     return
   }
@@ -737,7 +737,7 @@ fn vol-sparkfs-init() -> void {
     let total = load64(vol-sf-super + SF-SB-TOTAL-BLOCKS)
     let ino-count = load32(vol-sf-super + SF-SB-INODE-COUNT)
     if total < 2 || total > SF-MAX-TOTAL-BLOCKS || ino-count < 1 || ino-count > SF-MAX-INODE-COUNT {
-      vol-sparkfs-format-mem-disk()
+      vol-spaciousfs-format-mem-disk()
       vol-vfs-init()
       return
     }
@@ -758,7 +758,7 @@ fn vol-sparkfs-init() -> void {
     vol-vfs-init()
     return
   }
-  vol-sparkfs-format-mem-disk()
+  vol-spaciousfs-format-mem-disk()
   vol-vfs-init()
   return
 }
@@ -839,17 +839,17 @@ fn vol-sf-do-format(total: Int, ino-count: Int) -> void {
   return
 }
 
-fn vol-sparkfs-format() -> void {
+fn vol-spaciousfs-format() -> void {
   vol-sf-do-format(SF-DEFAULT-TOTAL-BLOCKS, SF-DEFAULT-INODE-COUNT)
   return
 }
 
-fn vol-sparkfs-format-mem-disk() -> void {
+fn vol-spaciousfs-format-mem-disk() -> void {
   vol-sf-do-format(256, 256)
   return
 }
 
-fn vol-sparkfs-create(path: Int, is-dir: Int) -> Int {
+fn vol-spaciousfs-create(path: Int, is-dir: Int) -> Int {
   if vol-sf-disk-ready == 0 {
     return -1
   }
@@ -888,7 +888,7 @@ fn vol-sparkfs-create(path: Int, is-dir: Int) -> Int {
   return -1
 }
 
-fn vol-sparkfs-read(path: Int, buf: Int, max: Int) -> Int {
+fn vol-spaciousfs-read(path: Int, buf: Int, max: Int) -> Int {
   if vol-sf-disk-ready == 0 {
     return -1
   }
@@ -938,7 +938,7 @@ fn vol-sparkfs-read(path: Int, buf: Int, max: Int) -> Int {
 }
 
 // Read up to `max` bytes from file `path` starting at `offset`. Returns byte count or -1.
-fn vol-sparkfs-pread(path: Int, buf: Int, max: Int, offset: Int) -> Int {
+fn vol-spaciousfs-pread(path: Int, buf: Int, max: Int, offset: Int) -> Int {
   if vol-sf-disk-ready == 0 {
     return -1
   }
@@ -997,13 +997,13 @@ fn vol-sparkfs-pread(path: Int, buf: Int, max: Int, offset: Int) -> Int {
 }
 
 // Write `count` bytes from `buf` at `offset`. Grows file if needed. Returns count or -1.
-fn vol-sparkfs-pwrite(path: Int, buf: Int, count: Int, offset: Int) -> Int {
+fn vol-spaciousfs-pwrite(path: Int, buf: Int, count: Int, offset: Int) -> Int {
   if vol-sf-disk-ready == 0 {
     return -1
   }
   let ino = vol-sf-lookup-path(path)
   if ino < 0 {
-    ino = vol-sparkfs-create(path, SF-TYPE-FILE)
+    ino = vol-spaciousfs-create(path, SF-TYPE-FILE)
     if ino < 0 {
       return -1
     }
@@ -1023,7 +1023,7 @@ fn vol-sparkfs-pwrite(path: Int, buf: Int, count: Int, offset: Int) -> Int {
       if chunk > SF-BLOCK-SIZE {
         chunk = SF-BLOCK-SIZE
       }
-      let rc = vol-sparkfs-pwrite(path, hole-buf, chunk, pos)
+      let rc = vol-spaciousfs-pwrite(path, hole-buf, chunk, pos)
       if rc < 0 {
         return -1
       }
@@ -1094,13 +1094,13 @@ fn vol-sparkfs-pwrite(path: Int, buf: Int, count: Int, offset: Int) -> Int {
   return count
 }
 
-fn vol-sparkfs-write(path: Int, buf: Int, size: Int) -> Int {
+fn vol-spaciousfs-write(path: Int, buf: Int, size: Int) -> Int {
   if vol-sf-disk-ready == 0 {
     return -1
   }
   let ino = vol-sf-lookup-path(path)
   if ino < 0 {
-    ino = vol-sparkfs-create(path, SF-TYPE-FILE)
+    ino = vol-spaciousfs-create(path, SF-TYPE-FILE)
     if ino < 0 {
       return -1
     }
@@ -1175,7 +1175,7 @@ fn vol-sparkfs-write(path: Int, buf: Int, size: Int) -> Int {
   return 0
 }
 
-fn vol-sparkfs-delete(path: Int) -> Int {
+fn vol-spaciousfs-delete(path: Int) -> Int {
   if vol-sf-disk-ready == 0 {
     return -1
   }
@@ -1219,11 +1219,11 @@ fn vol-sparkfs-delete(path: Int) -> Int {
   return 0
 }
 
-fn vol-sparkfs-mkdir(path: Int) -> Int {
-  return vol-sparkfs-create(path, SF-TYPE-DIR)
+fn vol-spaciousfs-mkdir(path: Int) -> Int {
+  return vol-spaciousfs-create(path, SF-TYPE-DIR)
 }
 
-fn vol-sparkfs-rmdir(path: Int) -> Int {
+fn vol-spaciousfs-rmdir(path: Int) -> Int {
   let ino = vol-sf-lookup-path(path)
   if ino <= 0 {
     return -1
@@ -1232,10 +1232,10 @@ fn vol-sparkfs-rmdir(path: Int) -> Int {
   if load32(addr + SF-IN-TYPE) != SF-TYPE-DIR {
     return -1
   }
-  return vol-sparkfs-delete(path)
+  return vol-spaciousfs-delete(path)
 }
 
-fn vol-sparkfs-rename(old-path: Int, new-path: Int) -> Int {
+fn vol-spaciousfs-rename(old-path: Int, new-path: Int) -> Int {
   if vol-sf-disk-ready == 0 {
     return -1
   }
@@ -1271,7 +1271,7 @@ fn vol-sparkfs-rename(old-path: Int, new-path: Int) -> Int {
   return 0
 }
 
-fn vol-sparkfs-stat(path: Int, stat-buf: Int) -> Int {
+fn vol-spaciousfs-stat(path: Int, stat-buf: Int) -> Int {
   if vol-sf-disk-ready == 0 {
     return -1
   }
@@ -1290,7 +1290,7 @@ fn vol-sparkfs-stat(path: Int, stat-buf: Int) -> Int {
   return 0
 }
 
-fn vol-sparkfs-list(path: Int, port: Int) -> void {
+fn vol-spaciousfs-list(path: Int, port: Int) -> void {
   if vol-sf-disk-ready == 0 {
     serial-write-cstr(port, "  (no disk)")
     serial-nl(port)
@@ -1374,7 +1374,7 @@ fn vol-sf-flush-bitmap() -> void {
   return
 }
 
-fn vol-sparkfs-sync() -> void {
+fn vol-spaciousfs-sync() -> void {
   vol-sf-flush-bitmap()
   vol-sf-write-block(0, vol-sf-super)
   return
@@ -1444,7 +1444,7 @@ fn vol-vfs-fd-valid(fd: Int) -> Int {
   return 1
 }
 
-fn vol-vfs-sparkfs-file-size(path: Int) -> Int {
+fn vol-vfs-spaciousfs-file-size(path: Int) -> Int {
   let ino = vol-sf-lookup-path(path)
   if ino < 0 {
     return -1
@@ -1463,7 +1463,7 @@ fn vol-vfs-open(pathname: Int, flags: Int) -> Int {
   let ino = vol-sf-lookup-path(pathname)
   if ino < 0 {
     if (flags & VOL-VFS-O-CREAT) != 0 {
-      let rc = vol-sparkfs-write(pathname, pathname, 0)
+      let rc = vol-spaciousfs-write(pathname, pathname, 0)
       if rc != 0 {
         return -28
       }
@@ -1522,7 +1522,7 @@ fn vol-vfs-read(fd: Int, buf: Int, count: Int) -> Int {
   let base = vol-vfs-fd-table + fd * 32
   let path = load64(base + 0)
   let offset = load64(base + 8)
-  let n = vol-sparkfs-pread(path, buf, count, offset)
+  let n = vol-spaciousfs-pread(path, buf, count, offset)
   if n < 0 {
     return -5
   }
@@ -1549,7 +1549,7 @@ fn vol-vfs-write(fd: Int, buf: Int, count: Int) -> Int {
   let base = vol-vfs-fd-table + fd * 32
   let path = load64(base + 0)
   let offset = load64(base + 8)
-  let n = vol-sparkfs-pwrite(path, buf, count, offset)
+  let n = vol-spaciousfs-pwrite(path, buf, count, offset)
   if n < 0 {
     return -5
   }
@@ -1566,7 +1566,7 @@ fn vol-vfs-lseek(fd: Int, offset: Int, whence: Int) -> Int {
   }
   let base = vol-vfs-fd-table + fd * 32
   let path = load64(base + 0)
-  let file-size = vol-vfs-sparkfs-file-size(path)
+  let file-size = vol-vfs-spaciousfs-file-size(path)
   if file-size < 0 {
     return -5
   }
@@ -1590,7 +1590,7 @@ fn vol-vfs-lseek(fd: Int, offset: Int, whence: Int) -> Int {
 // --- component entry points -------------------------------------------------
 
 fn volume-init() -> void {
-  vol-sparkfs-init()
+  vol-spaciousfs-init()
   return
 }
 
@@ -1609,7 +1609,7 @@ fn volume-entry(cap-info: Int) -> Int {
   }
   vol-mount-existing = load64(cap-info + 40)
   vol-heap-init(heap, heap-size)
-  vol-sparkfs-init()
+  vol-spaciousfs-init()
   volume-dispatch-once(page)
   store64(page + VOL-OFF-REQ-READY, 0)
   store64(page + VOL-OFF-RESP-READY, 1)
@@ -1631,14 +1631,14 @@ fn volume-dispatch-once(page: Int) -> void {
   store64(page + VOL-OFF-RESULT, 0)
 
   if op == VOLUME-OP-INIT {
-    vol-sparkfs-init()
+    vol-spaciousfs-init()
     return
   }
   if op == VOLUME-OP-OPEN {
     let ino = vol-sf-lookup-path(path0)
     if ino < 0 && (arg0 & 64) != 0 {
       // Create empty file if O_CREAT requested.
-      ino = vol-sparkfs-create(path0, SF-TYPE-FILE)
+      ino = vol-spaciousfs-create(path0, SF-TYPE-FILE)
     }
     if ino < 0 {
       store64(page + VOL-OFF-STATUS, 2)
@@ -1648,37 +1648,37 @@ fn volume-dispatch-once(page: Int) -> void {
     return
   }
   if op == VOLUME-OP-READ {
-    let n = vol-sparkfs-pread(path0, data, arg1, arg0)
+    let n = vol-spaciousfs-pread(path0, data, arg1, arg0)
     store64(page + VOL-OFF-RESULT, n)
     if n < 0 { store64(page + VOL-OFF-STATUS, 5) }
     return
   }
   if op == VOLUME-OP-WRITE {
-    let n = vol-sparkfs-pwrite(path0, data, arg1, arg0)
+    let n = vol-spaciousfs-pwrite(path0, data, arg1, arg0)
     store64(page + VOL-OFF-RESULT, n)
     if n < 0 { store64(page + VOL-OFF-STATUS, 5) }
     return
   }
   if op == VOLUME-OP-STAT {
-    let rc = vol-sparkfs-stat(path0, page + VOL-OFF-RESP-DATA)
+    let rc = vol-spaciousfs-stat(path0, page + VOL-OFF-RESP-DATA)
     store64(page + VOL-OFF-RESULT, rc)
     if rc != 0 { store64(page + VOL-OFF-STATUS, 2) }
     return
   }
   if op == VOLUME-OP-DELETE {
-    store64(page + VOL-OFF-RESULT, vol-sparkfs-delete(path0))
+    store64(page + VOL-OFF-RESULT, vol-spaciousfs-delete(path0))
     return
   }
   if op == VOLUME-OP-MKDIR {
-    store64(page + VOL-OFF-RESULT, vol-sparkfs-mkdir(path0))
+    store64(page + VOL-OFF-RESULT, vol-spaciousfs-mkdir(path0))
     return
   }
   if op == VOLUME-OP-RMDIR {
-    store64(page + VOL-OFF-RESULT, vol-sparkfs-rmdir(path0))
+    store64(page + VOL-OFF-RESULT, vol-spaciousfs-rmdir(path0))
     return
   }
   if op == VOLUME-OP-RENAME {
-    store64(page + VOL-OFF-RESULT, vol-sparkfs-rename(path0, path1))
+    store64(page + VOL-OFF-RESULT, vol-spaciousfs-rename(path0, path1))
     return
   }
   if op == VOLUME-OP-LIST {

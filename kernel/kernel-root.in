@@ -20,7 +20,7 @@ import "../components/core/sched.in"
 // Spoke Subsystem Hubs ("Metro Lines" radiating from the Central Nanokernel Hub):
 // 1. Network Metro Line (e1000, netstack, DHCP, DNS)
 import "../components/net-hub.in"
-// 2. Storage & VFS Metro Line (NVMe, SparkFS fs2-*, filesystem, VFS, time)
+// 2. Storage & VFS Metro Line (NVMe, SpaciousFS fs2-*, filesystem, VFS, time)
 import "../components/storage-hub.in"
 // 3. Runtime & SCI Metro Line (supervisor, preempt, sci-loader, boot-image, process)
 import "../components/runtime-hub.in"

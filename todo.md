@@ -8,7 +8,7 @@ the Linux-personality demo, VFS, time service, network component RPC, and SCI
 allow/deny policy. Display/input SCI load then `preempt-stop` so serial shell
 lives on full runtime images (`check-runtime-components`, volume soak `image: full`).
 Volume multi-file soak across reboot; user SCI `hello`/`uecho`; `exec` loads SCI
-from sparkfs (`check-execve-sci`). Net: UDP; TCP handshake + PSH+ACK data path;
+from spaciousfs (`check-execve-sci`). Net: UDP; TCP handshake + PSH+ACK data path;
 DHCP DORA lease; DNS dotted QNAME A parse (`check-dns`, e.g. example.com).
 TCP window/congestion: MSS negotiation, slow-start, Go-Back-N retransmit
 (`check-tcp`). Darwin/Windows M4 surface. Desktop via kernel `display.in` +

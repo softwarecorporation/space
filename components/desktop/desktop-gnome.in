@@ -301,7 +301,7 @@ fn gnome-render-calendar() -> void {
 
   // Notification 2
   desk-draw-icon(APP-FILES, px + 26, py + 146, 24)
-  desk-text(px + 58, py + 142, desk-cstr-ptr("SparkFS Volume"), 14, 0x00FFFFFF)
+  desk-text(px + 58, py + 142, desk-cstr-ptr("SpaciousFS Volume"), 14, 0x00FFFFFF)
   desk-text(px + 58, py + 163, desk-cstr-ptr("Root volume mounted"), 12, 0x98989C)
   let fc-w = desk-text-dec(px + 58, py + 182, files-count, 12, 0x9C9CA0)
   desk-text(px + 64 + fc-w, py + 182, desk-cstr-ptr("files indexed"), 12, 0x98989C)
@@ -448,7 +448,7 @@ fn gnome-result-name(id: Int) -> Int {
   return files-names + (id - APP-COUNT) * FILES-NAME-LEN
 }
 
-// App roles precede SparkFS entries. Both input paths resolve the displayed row.
+// App roles precede SpaciousFS entries. Both input paths resolve the displayed row.
 fn gnome-result(row: Int) -> Int {
   let id = 0
   while id < APP-COUNT + files-count {

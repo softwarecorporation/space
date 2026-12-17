@@ -1,6 +1,6 @@
 package space.kernel
 
-// SparkFS layout constants and runtime globals.
+// SpaciousFS layout constants and runtime globals.
 
 // --- constants --------------------------------------------------------------
 

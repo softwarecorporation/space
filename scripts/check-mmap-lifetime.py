@@ -40,9 +40,9 @@ fn panic(message:String)->Void{throw 99;}
 // This allocator-only fixture has no valid file descriptors or stream endpoints.
 fn vfs-stream-valid(fd:Int)->Int{return 0;}
 fn posix-fd-valid(fd:Int)->Int{return 0;}
-fn vfs-sparkfs-file-size(p:Int)->Int{return 0;}
+fn vfs-spaciousfs-file-size(p:Int)->Int{return 0;}
 fn volume-rpc-pread(p:Int,b:Int,n:Int,o:Int)->Int{return 0;}
-fn sparkfs-pread(p:Int,b:Int,n:Int,o:Int)->Int{return 0;}
+fn spaciousfs-pread(p:Int,b:Int,n:Int,o:Int)->Int{return 0;}
 '''
 source += '\n'.join(function(memory, name) for name in ['alloc', 'frame-free', 'frame-alloc'])
 source += '\n' + function(posix, 'posix-sys-mmap') + '\n' + function(posix, 'posix-sys-munmap')
