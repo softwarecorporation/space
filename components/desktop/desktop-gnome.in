@@ -222,15 +222,11 @@ fn gnome-render-window(idx: Int) -> void {
   if maxd != 0 { rad = 0 }
 
   let bd-col = 0x0036363A
-  let ttl-col = 0xA6A6AA
-  if focused != 0 {
-    bd-col = 0x004B4B50
-    ttl-col = 0x00FFFFFF
-  }
-  desk-window-header(idx, rad, ttl-col, 100)
+  if focused != 0 { bd-col = 0x004B4B50 }
+  desk-window-header(idx, rad, 96)
 
   // Minimize, maximize/restore and close.
-  let by = wy + UI-HEADER-MD / 2
+  let by = wy + UI-HEADER-SM / 2
   let cx-close = wx + ww - 22
   let cx-max = wx + ww - 52
   let cx-min = wx + ww - 82
@@ -246,7 +242,7 @@ fn gnome-render-window(idx: Int) -> void {
   gnome-close-glyph(cx-close, by)
 
   // Render real app interior
-  app-render(role, wx + 1, wy + UI-HEADER-MD + 1, ww - 2, wh - UI-HEADER-MD - 2)
+  app-render(role, wx + 1, wy + UI-HEADER-SM + 1, ww - 2, wh - UI-HEADER-SM - 2)
 
   // Floating window boundary
   if maxd == 0 {
@@ -871,7 +867,7 @@ fn gnome-handle-click(mx: Int, my: Int) -> void {
   let wy = windows[hit].y
   let ww = windows[hit].width
   let wh = windows[hit].height
-  if my >= wy && my < wy + UI-HEADER-MD {
+  if my >= wy && my < wy + UI-HEADER-SM {
     // Window headerbar buttons
     if mx >= wx + ww - 36 { wm-close(hit); return }
     if mx >= wx + ww - 66 {
@@ -880,6 +876,7 @@ fn gnome-handle-click(mx: Int, my: Int) -> void {
       return
     }
     if mx >= wx + ww - 96 { wm-minimize(hit); return }
+    if windows[hit].role == APP-NOTES && notes-tabs(wx, wy, ww - 96, mx) != 0 { return }
     // Start dragging floating window
     if desk-layout-mode == LAYOUT-FLOATING && windows[hit].placement == 0 {
       wm-drag-win = hit
@@ -888,7 +885,7 @@ fn gnome-handle-click(mx: Int, my: Int) -> void {
     }
     return
   }
-  app-click(windows[hit].role, wx + 1, wy + UI-HEADER-MD + 1, ww - 2, wh - UI-HEADER-MD - 2, mx, my)
+  app-click(windows[hit].role, wx + 1, wy + UI-HEADER-SM + 1, ww - 2, wh - UI-HEADER-SM - 2, mx, my)
   return
 }
 

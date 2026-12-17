@@ -35,9 +35,9 @@ as the regression baseline. When `app-desktop.sci` is packed into `standard.bin`
     tiled retiling when restoring minimized windows.
 
 Both shells center the RTC date and time on the display in a 32 px top bar.
-Window titles center on the full window width, independent of icons and controls.
-The header continues the app background or editor toolbar. Focus changes the
-border and title contrast without recoloring the header.
+Each window has a 32 px header with controls and room to drag. The editor
+puts document tabs there. Other apps show their icon. The border marks focus,
+and app names remain available in search and the overview.
 Frosted surfaces sample the backdrop four times per four pixels and add 1/16
 of the average luminance to the dark tint. For memory, open System Monitor:
 **Kernel heap free** measures unallocated kernel heap, not desktop memory use.
@@ -62,10 +62,13 @@ switches between shells.
    `mem`, `uptime`, `date`, `tile`, `float`, `open`).
 2. **Files**: split-view SparkFS browser with live directory listing, file preview,
    `+ New File`, and `Delete Selected`.
-3. **Text Editor**: click to place the caret in `/notes.txt`, or use arrows,
-   Home and End. Backspace and Delete remove one decoded character or join
-   lines. The numbered viewport follows the caret in both axes. The status
-   bar shows line, column, words and bytes. Ctrl+S or Save writes to SparkFS.
+3. **Text Editor**: start in `/notes.txt` or press Ctrl+E on a text file in
+   Files. Click a tab or use Ctrl+N and Ctrl+P to switch documents. Each tab
+   keeps its edits, caret and scroll position. An asterisk marks unsaved edits.
+   Press Ctrl+S or click the Ctrl+S hint to save the active file to SparkFS.
+   Click to place the caret or use arrows, Home and End. Backspace and Delete
+   remove one decoded character or join lines. The numbered viewport follows
+   the caret in both axes. The status bar shows line, column, words and bytes.
    Empty files stay empty. Binary files and files of 16 KiB or more open
    read-only so saving cannot replace the original with a preview.
 4. **Calculator**: interactive 4x5 keypad + keyboard shunting-yard evaluator + history.

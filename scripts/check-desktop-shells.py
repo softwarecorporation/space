@@ -77,7 +77,7 @@ def check_terminal_header(frame, x, y, width, height):
     assert all(frame.getpixel((x + 50, row)) == background for row in range(y + 2, y + height + 1)), "header seam"
     ink = [col for col in range(x + 100, x + width - 100)
            if any(frame.getpixel((col, row))[0] > 100 for row in range(y + 2, y + height))]
-    assert ink and abs(min(ink) + max(ink) + 1 - (2 * x + width)) <= 4, "terminal title off center"
+    assert not ink, "redundant title in the drag region"
 
 
 def check_top_bar(frame):
@@ -242,7 +242,7 @@ def main():
         img_gnome = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-desktop.png")
         assert img_gnome.size == (1920, 1080), f"unexpected size {img_gnome.size}"
         check_top_bar(img_gnome)
-        check_terminal_header(img_gnome, 90, 96, 760, 38)
+        check_terminal_header(img_gnome, 90, 96, 760, 32)
         print("[2/7] Captured Orbit desktop (1920x1080)")
 
         # Orbit Activities Overview (Ctrl+O)
@@ -273,19 +273,30 @@ def main():
         selected = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-selected.png")
         assert selected.getpixel((960, 212)) == (66, 66, 72), "second result not selected"
         send_and_wait_frame(b"\r", "ov=0 qs=0 cal=0 bar=1 q=0 focus=Text Editor")
-        shot("editor-new")
-        send_and_wait_frame(b"two wrds", "modified=1 bytes=190")
-        click(1029, 304, "focus=Text Editor")  # after the w on line six
-        send_and_wait_frame(b"oX", "modified=1 bytes=192")
+        move(860, 400)
+        new = shot("editor-new")
+        assert new.getpixel((1400, 145)) == (41, 41, 46), "first line should follow the tab strip"
+        send_and_wait_frame(b"Field notes\r\rMorning light on the ridge\rCloud cover low over the valley\r\rtwo wrds", "modified=1 bytes=81")
+        click(1029, 256, "focus=Text Editor")  # after the w on line six
+        move(860, 400)
+        send_and_wait_frame(b"oX", "modified=1 bytes=83")
         key_frame("left", "focus=Text Editor", "editor-left")
-        modified = key_frame("delete", "modified=1 bytes=191", "editor-modified")
+        modified = key_frame("delete", "modified=1 bytes=82", "editor-modified")
         above = key_frame("up", "focus=Text Editor", "editor-up")
-        assert above.getpixel((1400, 300)) != modified.getpixel((1400, 300))
+        assert above.getpixel((1400, 256)) != modified.getpixel((1400, 256))
         key_frame("down", "focus=Text Editor", "editor-down")
         key_frame("end", "focus=Text Editor", "editor-end")
-        send_and_wait_frame(b"\x13", "modified=0 bytes=191")
+        send_and_wait_frame(b"\x0fREADME.md\r", "focus=Files ws=0 placement=0 selected=1")
+        send_and_wait_frame(b"\x05", "modified=0 bytes=89")
+        shot("editor-readme")
+        click(965, 111, "modified=1 bytes=82")
+        send_and_wait_frame(b"\x0e", "modified=0 bytes=89")
+        send_and_wait_frame(b"\x10", "modified=1 bytes=82")
+        move(860, 400)
+        shot("editor-tabs")
+        send_and_wait_frame(b"\x13", "modified=0 bytes=82")
         saved = capture(mon, out_dir / "frame.ppm", out_dir / "editor-saved.png")
-        assert saved.region(1020, 142, 90, 24) != modified.region(1020, 142, 90, 24), "unchanged file tab"
+        assert saved.region(930, 100, 130, 26) != modified.region(930, 100, 130, 26), "unchanged file tab"
         send_and_wait_frame(b"\x0fnotes.txt", "ov=1 qs=0 cal=0 bar=1 q=9")
         capture(mon, out_dir / "frame.ppm", out_dir / "gnome-file.png")
         click(960, 160, "ov=0 qs=0 cal=0 bar=1 q=0 focus=Files")
@@ -382,8 +393,8 @@ def main():
         click(460, 345, "focus=Settings")
         click(1050, 400, "desktop-sci: switched mode=alpenglowed")
         wait_for(serial, buf, "m=1 ov=0 qs=0 cal=0 bar=1", timeout=15.0)
-        time.sleep(0.15)
-        img_alp = capture(mon, out_dir / "frame.ppm", out_dir / "alpenglowed-bar.png")
+        # A second repaint can still be drawing the tiles. Wait for the search caret.
+        img_alp = shot("alpenglowed-bar", lambda f: f.getpixel((605, 305))[0] > 180)
         assert img_alp.getpixel((960, 500)) != img_gnome.getpixel((960, 500)), "Alpenglowed did not repaint"
         check_top_bar(img_alp)
         print("[6/7] Switched live to Alpenglowed & captured Command Bar")
@@ -444,7 +455,7 @@ def main():
         wait_for(serial, buf, "space> ", timeout=10.0)
         buf[0] = ""
         serial.sendall(b"runapp wc notes.txt\n")
-        wait_for(serial, buf, "wc: notes.txt lines=5 words=34 bytes=191 longest-line-bytes=51", timeout=10.0)
+        wait_for(serial, buf, "wc: notes.txt lines=5 words=15 bytes=82 longest-line-bytes=31", timeout=10.0)
         wait_for(serial, buf, "runapp: app-wc returned 0x0000000000000000", timeout=10.0)
         wait_for(serial, buf, "space> ", timeout=10.0)
         buf[0] = ""
@@ -474,11 +485,11 @@ def main():
         click(750, 130, "focus=Reader ws=0 placement=0 read=89")
         shot("reader-readme")
         send_and_wait_frame(b"\x0fnotes.txt\r", "focus=Files ws=0 placement=0 selected=3")
-        send_and_wait_frame(b"\r", "focus=Reader ws=0 placement=0 read=191")
+        send_and_wait_frame(b"\r", "focus=Reader ws=0 placement=0 read=82")
         shot("reader-notes")
-        send_and_wait_frame(b"\x06", "read=191 scroll=0")
-        key_frame("down", "read=191 scroll=1", "reader-scrolled")
-        key_frame("up", "read=191 scroll=0", "reader-top")
+        send_and_wait_frame(b"\x06", "read=82 scroll=0")
+        key_frame("down", "read=82 scroll=1", "reader-scrolled")
+        key_frame("up", "read=82 scroll=0", "reader-top")
         send_and_wait_frame(b"\x06\x0fREADME.md\r", "focus=Files ws=0 placement=0 selected=1")
         key_frame("up", "selected=0", "files-binary")
         send_and_wait_frame(b"\r", "focus=Hex Inspector")
@@ -531,10 +542,11 @@ def main():
         send_and_wait_frame(b"seven\reight\rnine\rten\r", "focus=Tasks")
         full = shot("tasks-full")
         previous = key_frame("up", "focus=Tasks", "tasks-previous")
-        assert previous.region(951, 379, 100, 2) != full.region(951, 379, 100, 2)
+        assert previous.region(951, 373, 100, 2) != full.region(951, 373, 100, 2)
         send_and_wait_frame(b"\r", "focus=Tasks")
-        click(1050, 207, "focus=Tasks")  # gap after the first visible row
-        click(1050, 187, "focus=Tasks")  # scrolled to the fifth task
+        click(1050, 201, "focus=Tasks")  # gap after the first visible row
+        click(1050, 223, "focus=Tasks")  # seven rows fit; the fifth task is second
+        key_frame("up", "focus=Tasks", "tasks-first-visible")
         key_frame("up", "focus=Tasks", "tasks-scroll-up")
         click(900, 780, "focus=Component Graph")
         graph = shot("gnome-extra-graph")
@@ -546,6 +558,7 @@ def main():
         serial.sendall(b"cat tasks.txt\n")
         wait_for(serial, buf, "space> ", timeout=10)
         assert "[ ] Boot Space OS\n" in buf[0].replace("\r", "") and "[ ] ship-qa" in buf[0], buf[0]
+        assert "[ ] Try inline shell" in buf[0], buf[0]
         assert "[x] nine" in buf[0] and "[ ] ten" in buf[0] and "[x] Choose a desktop shell" in buf[0], buf[0]
         print("[7/7] Exercised all 13 apps and verified saved tasks through SparkFS")
 

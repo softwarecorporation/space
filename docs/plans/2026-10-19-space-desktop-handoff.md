@@ -251,3 +251,12 @@ window table now follows the app count. With QEMU's clock fixed at December
 checks Thursday February 29 and the blank Friday cell, then restores today.
 It exercises 13 apps across sessions. A fully occupied tiled workspace
 remains unverified.
+
+## Document tabs, 2026-12-17
+
+The [shell contract](../desktop-shells.md) now reserves one 32 px row for
+window controls and either document tabs or an app icon. This supersedes
+the centered title check above. The desktop shell gate edits `notes.txt`,
+opens `README.md` from Files, switches back by pointer and keyboard, then
+checks the saved text through `cat`, `wc` and Reader. Switching beyond the
+first visible group of tabs remains unverified.

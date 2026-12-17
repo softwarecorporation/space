@@ -116,10 +116,7 @@ fn alp-render-window(idx: Int) -> void {
 
   let bd = ALP-BORDER
   if focused != 0 { bd = UI-ACTIVE }
-  let ttl-col = ALP-TEXT-SEC
-  if focused != 0 { ttl-col = UI-TEXT }
-  desk-window-header(idx, 10, ttl-col, 36)
-  desk-draw-icon(role, wx + 10, wy + 7, 18)
+  desk-window-header(idx, 10, 32)
 
   desk-text-center(wx + ww - 28, wy + 8, 20, desk-cstr-ptr("×"), 15, ALP-TEXT-SEC)
 
@@ -451,6 +448,7 @@ fn alp-handle-click(mx: Int, my: Int) -> void {
   let wh = windows[hit].height
   if my >= wy && my < wy + UI-HEADER-SM {
     if mx >= wx + ww - 32 { wm-close(hit); return }
+    if windows[hit].role == APP-NOTES && notes-tabs(wx, wy, ww - 32, mx) != 0 { return }
     if desk-layout-mode == LAYOUT-FLOATING {
       wm-drag-win = hit
       wm-drag-ox = mx - wx

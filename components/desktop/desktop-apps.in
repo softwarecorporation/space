@@ -10,7 +10,7 @@ import "desktop-editor.in"
 // ============================================================================
 // 1. Terminal       — interactive shell with SparkFS ls/cat/write/rm, calc, shell switcher
 // 2. Files          — Adwaita split-view SparkFS browser with preview, + New, Delete
-// 3. Text Editor    — multi-line editor backed by SparkFS /notes.txt (Ctrl+S / Save)
+// 3. Text Editor    — SparkFS documents in tabs (Ctrl+S)
 // 4. Calculator     — interactive 4x5 keypad + keyboard shunting-yard engine + history
 // 5. System Monitor — live tick sparkline, real mem-heap-free() gauge, active windows
 // 6. Settings       — live Orbit / Alpenglowed shell switcher, accent colors, layout, About
@@ -244,7 +244,7 @@ fn apps-init() -> void {
   }
   files-scan-root()
 
-  notes-load()
+  notes-open(desk-cstr-ptr("notes.txt"))
 
   calc-buf = desk-alloc(64)
   calc-res-str = desk-alloc(64)
@@ -1261,6 +1261,11 @@ fn app-click(role: Int, cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) ->
 
 fn app-key(role: Int, ch: Int) -> void {
   if role == APP-FILES && files-count > 0 {
+    if ch == 5 && files-binary == 0 && load32(files-types + files-sel * 4) != DSF-TYPE-DIR {
+      notes-open(files-names + files-sel * FILES-NAME-LEN)
+      wm-open-app(APP-NOTES)
+      return
+    }
     if ch == 10 || ch == 13 { files-open-selected(); return }
     if ch == 128 && files-sel > 0 { files-sel -= 1 }
     else if ch == 131 && files-sel + 1 < files-count { files-sel += 1 }

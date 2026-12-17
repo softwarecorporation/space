@@ -458,9 +458,9 @@ fn app-desktop-entry(cap-info: Int) -> Int {
           }
           if windows[wm-focused].role == APP-NOTES {
             api-write(COM1, " modified=")
-            api-write-dec(COM1, notes-dirty)
+            api-write-dec(COM1, documents[tab].dirty)
             api-write(COM1, " bytes=")
-            api-write-dec(COM1, notes-len)
+            api-write-dec(COM1, documents[tab].len)
           }
         }
         api-write(COM1, " split=")

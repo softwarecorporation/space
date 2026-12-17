@@ -177,11 +177,6 @@ fn desk-topbar-h() -> Int {
   return UI-HEADER-SM
 }
 
-fn desk-titlebar-h() -> Int {
-  if desk-shell-mode == SHELL-ALPENGLOWED { return UI-HEADER-SM }
-  return UI-HEADER-MD
-}
-
 // --- direct BGA/PCI linear framebuffer discovery ----------------------------
 
 fn desk-vbe-read(idx: Int) -> Int {
@@ -529,15 +524,16 @@ fn view-text(x: Int, cy: Int, right: Int, s: Int, px: Int, color: Int) -> void {
   return
 }
 
-fn desk-window-header(idx: Int, radius: Int, color: Int, inset: Int) -> void {
+fn desk-window-header(idx: Int, radius: Int, controls: Int) -> void {
   let win = windows[idx]
   let bg = app-bg()
   if win.role == APP-TERMINAL { bg = terminal-bg() }
-  if win.role == APP-NOTES { bg = app-sidebar-bg() }
-  let h = desk-titlebar-h()
-  desk-fill-rrect-top(win.x, win.y, win.width, h + 1, radius, bg)
-  if desk-text-w(win.title, 15) <= win.width - inset * 2 {
-    desk-text-center(win.x, win.y + (h - 15) / 2, win.width, win.title, 15, color)
+  if win.role == APP-NOTES { bg = UI-SURFACE }
+  desk-fill-rrect-top(win.x, win.y, win.width, UI-HEADER-SM + 1, radius, bg)
+  if win.role == APP-NOTES {
+    notes-tabs(win.x, win.y, win.width - controls, -1)
+  } else {
+    desk-draw-icon(win.role, win.x + 10, win.y + 7, 18)
   }
   return
 }
