@@ -1002,6 +1002,16 @@ fn app-render-sysmon(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
 // 6. Settings App (Live Shell Switcher: Orbit <-> Alpenglowed + Appearance)
 // ============================================================================
 
+fn shell-card-top(ch: Int) -> Int {
+  if ch < 312 { return 54 }
+  return 78
+}
+
+fn layout-button-top(ch: Int) -> Int {
+  if ch < 280 { return 206 }
+  return shell-card-top(ch) + 138 + 52
+}
+
 fn app-render-settings(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   let sb-w = 196
   desk-glass(cx, cy, sb-w, ch, 0, UI-SURFACE)
@@ -1056,11 +1066,10 @@ fn app-render-settings(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   if settings-tab == 1 {
     // Desktop Shell Selector Cards (Orbit vs Alpenglowed)
     desk-text(mx, cy + 22, desk-cstr-ptr("Desktop Environment"), 20, app-fg())
-    if ch >= 232 { desk-text(mx, cy + 48, desk-cstr-ptr("Switch desktops without closing your windows."), 13, app-muted()) }
+    if ch >= 312 { desk-text(mx, cy + 48, desk-cstr-ptr("Switch desktops without closing your windows."), 13, app-muted()) }
 
     let card-w = (mw - 18) / 2
-    let card-y = cy + 78
-    if ch < 232 { card-y = cy + 54 }
+    let card-y = cy + shell-card-top(ch)
     let card-h = 138
 
     // Orbit card
@@ -1094,20 +1103,20 @@ fn app-render-settings(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
     desk-text(ax + 14, card-y + 92, desk-cstr-ptr("Alpenglowed"), 15, app-fg())
     desk-text(ax + 14, card-y + 112, desk-cstr-ptr("Search and two-column tiling"), 12, app-muted())
 
-    if ch < 312 { return }
     // Window Layout Toggle
-    let ly = card-y + card-h + 24
-    desk-text(mx, ly, desk-cstr-ptr("Window Layout"), 15, app-fg())
+    let ly = cy + layout-button-top(ch)
+    if ly + 36 > cy + ch { return }
+    if ch >= 280 { desk-text(mx, ly - 28, desk-cstr-ptr("Window Layout"), 15, app-fg()) }
     let b1-col = app-card-bg()
     let b2-col = app-card-bg()
     if desk-layout-mode == LAYOUT-FLOATING { b1-col = desk-accent() }
     else { b2-col = desk-accent() }
-    desk-fill-rrect(mx, ly + 28, 160, 36, 9, b1-col)
-    desk-stroke-rrect(mx, ly + 28, 160, 36, 9, app-border())
-    desk-text-center(mx, ly + 38, 160, desk-cstr-ptr("Floating"), 14, desk-ink(b1-col))
-    desk-fill-rrect(mx + 174, ly + 28, 180, 36, 9, b2-col)
-    desk-stroke-rrect(mx + 174, ly + 28, 180, 36, 9, app-border())
-    desk-text-center(mx + 174, ly + 38, 180, desk-cstr-ptr("Auto-Tile (2-Col)"), 14, desk-ink(b2-col))
+    desk-fill-rrect(mx, ly, 160, 36, 9, b1-col)
+    desk-stroke-rrect(mx, ly, 160, 36, 9, app-border())
+    desk-text-center(mx, ly + 10, 160, desk-cstr-ptr("Floating"), 14, desk-ink(b1-col))
+    desk-fill-rrect(mx + 174, ly, 180, 36, 9, b2-col)
+    desk-stroke-rrect(mx + 174, ly, 180, 36, 9, app-border())
+    desk-text-center(mx + 174, ly + 10, 180, desk-cstr-ptr("Auto-Tile (2-Col)"), 14, desk-ink(b2-col))
     return
   }
 
@@ -1184,8 +1193,7 @@ fn app-click-settings(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> v
   }
   if settings-tab == 1 {
     let card-w = (mw - 18) / 2
-    let card-y = cy + 78
-    if ch < 232 { card-y = cy + 54 }
+    let card-y = cy + shell-card-top(ch)
     let card-h = 138
     if my >= card-y && my < card-y + card-h {
       if mx >= rx && mx < rx + card-w {
@@ -1197,8 +1205,8 @@ fn app-click-settings(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> v
         return
       }
     }
-    if ch < 312 { return }
-    let ly = card-y + card-h + 52
+    let ly = cy + layout-button-top(ch)
+    if ly + 36 > cy + ch { return }
     if my >= ly && my < ly + 36 {
       if mx >= rx && mx < rx + 160 {
         desk-layout-mode = LAYOUT-FLOATING
@@ -1220,6 +1228,16 @@ fn app-click-settings(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> v
 // 7. Clocks & Stopwatch App
 // ============================================================================
 
+fn clock-card-width(cw: Int, ch: Int) -> Int {
+  if ch < 376 && cw >= 626 { return (cw - 48 - 18) / 2 }
+  return cw - 48
+}
+
+fn stopwatch-top(cw: Int, ch: Int) -> Int {
+  if clock-card-width(cw, ch) < cw - 48 { return (ch - 164) / 2 }
+  return 190
+}
+
 fn app-render-clock(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   desk-rtc-refresh()
   desk-fill(cx, cy, cw, ch, app-bg())
@@ -1232,17 +1250,25 @@ fn app-render-clock(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   p = desk-put2(clock-big-buf, p, rtc-sec)
   store8(clock-big-buf + p, 0)
 
-  desk-fill-rrect(cx + 24, cy + 22, cw - 48, 150, 14, app-card-bg())
-  desk-stroke-rrect(cx + 24, cy + 22, cw - 48, 150, 14, app-border())
-  desk-text-center(cx + 24, cy + 40, cw - 48, desk-cstr-ptr("UTC SYSTEM CLOCK"), 12, app-muted())
-  desk-text-center(cx + 24, cy + 66, cw - 48, clock-big-buf, 46, app-fg())
-  desk-text-center(cx + 24, cy + 130, cw - 48, desk-date-buf, 16, desk-accent())
+  let card-w = clock-card-width(cw, ch)
+  let sx = cx + cw - 24 - card-w
+  let sy = cy + stopwatch-top(cw, ch)
+  let ty = cy + 22
+  let th = 150
+  if card-w < cw - 48 {
+    ty = sy
+    th = 164
+  }
+  desk-fill-rrect(cx + 24, ty, card-w, th, 14, app-card-bg())
+  desk-stroke-rrect(cx + 24, ty, card-w, th, 14, app-border())
+  desk-text-center(cx + 24, ty + 18, card-w, desk-cstr-ptr("UTC SYSTEM CLOCK"), 12, app-muted())
+  desk-text-center(cx + 24, ty + 44, card-w, clock-big-buf, 46, app-fg())
+  desk-text-center(cx + 24, ty + th - 42, card-w, desk-date-buf, 16, desk-accent())
 
   // Stopwatch card
-  let sy = cy + 190
-  desk-fill-rrect(cx + 24, sy, cw - 48, 164, 14, app-card-bg())
-  desk-stroke-rrect(cx + 24, sy, cw - 48, 164, 14, app-border())
-  desk-text-center(cx + 24, sy + 16, cw - 48, desk-cstr-ptr("STOPWATCH"), 12, app-muted())
+  desk-fill-rrect(sx, sy, card-w, 164, 14, app-card-bg())
+  desk-stroke-rrect(sx, sy, card-w, 164, 14, app-border())
+  desk-text-center(sx, sy + 16, card-w, desk-cstr-ptr("STOPWATCH"), 12, app-muted())
   let elapsed = sw-accum
   if sw-running != 0 {
     elapsed += ticks-now() - sw-start-tick
@@ -1255,9 +1281,9 @@ fn app-render-clock(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   store8(term-scratch + sp, 46); sp += 1
   sp = desk-put2(term-scratch, sp, s-cs)
   store8(term-scratch + sp, 0)
-  desk-text-center(cx + 24, sy + 44, cw - 48, term-scratch, 34, app-fg())
+  desk-text-center(sx, sy + 44, card-w, term-scratch, 34, app-fg())
 
-  let bx = cx + cw / 2 - 124
+  let bx = sx + card-w / 2 - 124
   let by = sy + 106
   desk-fill-rrect(bx, by, 116, 36, 18, desk-accent())
   let slbl = desk-cstr-ptr("Start")
@@ -1270,8 +1296,9 @@ fn app-render-clock(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
 }
 
 fn app-click-clock(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> void {
-  let bx = cx + cw / 2 - 124
-  let by = cy + 296
+  let card-w = clock-card-width(cw, ch)
+  let bx = cx + cw - 24 - card-w + card-w / 2 - 124
+  let by = cy + stopwatch-top(cw, ch) + 106
   if my >= by && my < by + 36 {
     if mx >= bx && mx < bx + 116 {
       if sw-running == 0 {
