@@ -1079,7 +1079,8 @@ fn volume-copy-path(dst: Int, src: Int) -> void {
     store8(dst + i, load8(src + i))
     i = i + 1
   }
-  store8(dst + i, 0)
+  // Keep an overlong path unterminated so Volume rejects the entire field.
+  store8(dst + i, load8(src + i))
   return
 }
 
