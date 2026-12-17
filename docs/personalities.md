@@ -3103,8 +3103,16 @@ stack. Immediate-offset `LDR`, `STR`, `LDRB` and `STRB` check the full span;
 on a text-only launch, only the stack is writable. A static Mach-O can also
 supply one separate 4 KiB RW/NX `__DATA` segment: its `__data` bytes are
 copied from the file and the remaining bytes (including optional `__bss`)
-are cleared on each launch. Only `__text` can be fetched. The [QEMU check](../scripts/check-darwin-armv6-memory.py)
-also executes Sudoku's first five A32 instructions in a static fixture. It
+are cleared on each launch. Only `__text` can be fetched.
+
+The [QEMU check](../scripts/check-darwin-armv6-memory.py) exercises `AND`,
+`EOR` and `ORR` with both rotated immediates and registers shifted by an
+immediate `LSL` count. The fixtures combine `0xa5` and `0x3c` in the high
+or low byte and exit 36, 153 and 189 respectively. These instructions reject
+conditional execution, flag updates, PC destinations, register-specified
+shift counts and shifts other than `LSL`.
+
+The check also executes Sudoku's first five A32 instructions in a static fixture. It
 supplies its own argument count and checks that the post-index load, shifted
 index and aligned stack select the expected words. This exercises the CPU
 instructions, not the dynamic loader or the release's startup stack.

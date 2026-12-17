@@ -102,6 +102,18 @@ boot('exit42', original, 'interpreted ARM exit 42')
 fixture('compiled', compile_text('-ffreestanding', '-O1', root / 'fixtures/darwin-armv6-stack.c'),
         'interpreted ARM exit 69')
 
+# Read back the high byte so the exit status observes the rotated immediate.
+for op, result in [('and', 0x24), ('eor', 0x99), ('orr', 0xbd)]:
+    fixture(f'{op}-immediate', asm(f'''
+        mov r1, #0xa5000000
+        {op} r1, r1, #0x3c000000
+        str r1, [sp, #-4]
+        ldrb r0, [sp, #-1]'''), f'interpreted ARM exit {result}')
+    fixture(f'{op}-lsl', asm(f'''
+        mov r1, #0xa5
+        mov r2, #15
+        {op} r0, r1, r2, lsl #2'''), f'interpreted ARM exit {result}')
+
 # Set up our own argc and sentinels; the static loader has no iOS startup
 # stack. After the five entry operations the indexed address must select 89
 # and the aligned SP must select 7 (not the argc word).
@@ -214,6 +226,11 @@ for label, instr in [('pre-alias', '.long 0xe5a11004'),  # str r1,[r1,#4]!
                      ('shift-register', 'add r0, sp, r1, lsl r2'),
                      ('right-shift', 'add r0, sp, r1, lsr #2'),
                      ('flag-setting', 'bics r0, r0, #7'),
+                     ('and-flags', 'ands r0, r1, #7'),
+                     ('eor-shift-register', 'eor r0, r1, r2, lsl r3'),
+                     ('orr-right-shift', 'orr r0, r1, r2, lsr #2'),
+                     ('and-conditional', 'andne r0, r1, r2'),
+                     ('orr-pc', '.long 0xe381f001'),  # orr pc,r1,#1
                      ('bic-register', 'bic r0, r0, r1'),
                      ('register-offset', 'ldr r0, [sp, r1]'),
                      ('byte-load-pc', '.long 0xe5ddf000'), ('store-pc', 'str pc, [sp, #-4]')]:

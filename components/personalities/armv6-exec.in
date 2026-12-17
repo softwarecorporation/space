@@ -137,8 +137,11 @@ fn armv6-run(text: Int, base: Int, size: Int, regs: Int, stack: Int, stack-base:
         value = armv6-operand(regs, insn & 15, pc) << ((insn >> 7) & 31)
       }
       let lhs = armv6-operand(regs, rn, pc)
-      if opcode == 2 { value = lhs - value }
+      if opcode == 0 { value = lhs & value }
+      else if opcode == 1 { value = lhs ^ value }
+      else if opcode == 2 { value = lhs - value }
       else if opcode == 4 { value = lhs + value }
+      else if opcode == 12 { value = lhs | value }
       else if opcode == 14 { value = lhs & (value ^ 0xFFFFFFFF) }
       else if opcode != 13 || rn != 0 { return -1 }
       store32(dest, value)
