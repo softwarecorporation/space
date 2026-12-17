@@ -1,0 +1,4 @@
+package space.app
+
+// Native View IR from ui/calendar-label.crepus via scripts/crepus_view.py.
+const VIEW-CALENDAR-LABEL = "{\"version\":7,\"root\":[{\"kind\":\"text\",\"content\":\"\",\"bind\":\"title\",\"style\":{\"classes\":[\"text-center\",\"text-[13px]\",\"text-[#a1a1aa]\"],\"fontSize\":13.0,\"textAlign\":\"center\",\"foregroundColor\":\"#a1a1aa\"}}]}"

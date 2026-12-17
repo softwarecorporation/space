@@ -1,0 +1,59 @@
+package space.app
+
+import "calendar-day.generated.in"
+import "calendar-label.generated.in"
+import "calendar-control.generated.in"
+
+// Month zero follows the RTC. Browsing never changes the clock or its popover.
+var calendar-month: Int = 0
+
+fn calendar-current() -> Int {
+  if calendar-month != 0 { return calendar-month }
+  return rtc-year * 12 + rtc-month - 1
+}
+
+fn calendar-step(delta: Int) -> void {
+  let next = calendar-current() + delta
+  if delta == 0 { calendar-month = 0 }
+  else if next >= 12 && next < 120000 { calendar-month = next }
+  desk-dirty = 1
+  return
+}
+
+fn calendar-grid(x: Int, y: Int, w: Int, h: Int, year: Int, month: Int) -> void {
+  let col = w / 7
+  let row = h / 7
+  if row < 18 || col < 32 { return }
+  let left = x + (w - 7 * col) / 2
+  for i in 0..7 {
+    view-paint(VIEW-CALENDAR-LABEL, left + i * col, y, col, row, desk-dow-short(i), 0, 0)
+  }
+  let first = desk-day-of-week(year, month, 1)
+  let days = desk-days-in-month(year, month)
+  let day = 1
+  while day <= days {
+    let slot = first + day - 1
+    let today = 0
+    if year == rtc-year && month == rtc-month && day == rtc-day { today = 1 }
+    desk-fmt-dec(desk-num-buf, day)
+    view-paint(VIEW-CALENDAR-DAY, left + (slot % 7) * col + 2, y + (slot / 7 + 1) * row + 1, col - 4, row - 2, desk-num-buf, 0, today)
+    day += 1
+  }
+  return
+}
+
+fn app-render-calendar(x: Int, y: Int, w: Int, h: Int) -> void {
+  desk-fill(x, y, w, h, app-bg())
+  if h < 44 { return }
+  let year = calendar-current() / 12
+  let month = calendar-current() % 12 + 1
+  desk-cstr-copy(desk-num-buf, desk-month-short(month), 4)
+  store8(desk-num-buf + 3, 32)
+  desk-fmt-dec(desk-num-buf + 4, year)
+  view-paint(VIEW-CALENDAR-DAY, x + 16, y + 8, 82, 32, desk-num-buf, 0, 0)
+  view-paint(VIEW-CALENDAR-CONTROL, x + w - 184, y + 8, 40, 32, desk-cstr-ptr("<"), 0, 0)
+  view-paint(VIEW-CALENDAR-CONTROL, x + w - 138, y + 8, 76, 32, desk-cstr-ptr("Today"), 0, 0)
+  view-paint(VIEW-CALENDAR-CONTROL, x + w - 56, y + 8, 40, 32, desk-cstr-ptr(">"), 0, 0)
+  calendar-grid(x + 14, y + 48, w - 28, h - 60, year, month)
+  return
+}

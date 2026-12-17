@@ -18,7 +18,7 @@ as the regression baseline. When `app-desktop.sci` is packed into `standard.bin`
     (`Up`/`Down`/`Enter`) and pointer search across applications, SparkFS files,
     and inline math evaluation (with `No results found` empty state), scaled window
     preview cards with click-to-focus/restore (including minimized windows) and
-    close (`x`) buttons, adjacent workspace peeks, a 12-app floating bottom Dash
+    close (`x`) buttons, adjacent workspace peeks, a 13-app floating bottom Dash
     with running-app indicators and hover tooltips, and a five-column Show Apps grid.
   - **Date & Notifications Calendar Popover** and **Quick Settings Popover** with
     layout toggling, accent tone cycling, and appearance presets.
@@ -85,6 +85,10 @@ switches between shells.
     Click a row or use Up/Down to enter decimal, hexadecimal or binary digits.
     Backspace removes one digit in the selected base. Space clears the value.
     Inputs above 4,294,967,295 leave the last valid value intact.
+13. **Calendar**: open from search, `open calendar` in Terminal, or the Calendar
+    button under Orbit's clock. Browse months with Left/Right or the arrow
+    buttons. Enter or Today returns to the current month. Browsing leaves
+    the clock popover on today's date.
 
 ### Isolated CLI / Filesystem SCI v2 Apps (`runapp <app>`)
 
@@ -96,10 +100,10 @@ switches between shells.
 - `components/desktop/desktop-chrome.in`: direct BGA/PCI framebuffer primitives, rounded
   rectangles, frosted surfaces, Geist Regular/Bold/Mono typography via the
   kernel-linked `font-ttf.in` / `SpaceGeist.ttf` TrueType renderer, geometric
-  app icons for all 12 apps, CMOS RTC clock/calendar math, and integer expression
+  app icons for all 13 apps, CMOS RTC clock/calendar math, and integer expression
   engine.
-- `components/desktop/desktop-wm.in`: both shells share 12 Inauguration
-  `DesktopWindow` records for geometry, stacking order, focus and workspace
+- `components/desktop/desktop-wm.in`: both shells share one Inauguration
+  `DesktopWindow` slot per app for geometry, stacking order, focus and workspace
   membership. Minimizing preserves the record. Closing releases the slot,
   and creating a window replaces the whole record before assigning focus.
 - `components/desktop/desktop-apps.in`: core 7 interactive windowed applications (Terminal,
@@ -107,6 +111,8 @@ switches between shells.
 - `components/desktop/desktop-apps-extra.in`: extended windowed applications (Hex Inspector,
   SparkFS Tasks, Component Graph).
 - `components/desktop/desktop-reader.in`: bounded SparkFS snapshots and document scrolling.
+- `components/desktop/desktop-calendar.in`: month browsing and the shared
+  [Crepus day grid](../ui/calendar-day.crepus) for Calendar and Orbit's clock.
 - `components/desktop/desktop-radix.in`: shared unsigned value and input handling for
   [conversion rows](../ui/radix-row.crepus) and [keyboard hints](../ui/radix-hint.crepus).
 - `components/desktop/desktop-gnome.in`: Orbit chrome, Overview, Dash, and popovers.

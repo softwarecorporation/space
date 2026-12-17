@@ -1,0 +1,4 @@
+package space.app
+
+// Native View IR from ui/calendar-day.crepus via scripts/crepus_view.py.
+const VIEW-CALENDAR-DAY = "{\"version\":7,\"root\":[{\"kind\":\"if\",\"condition\":\"selected\",\"thenChildren\":[{\"kind\":\"stack\",\"axis\":\"row\",\"alignItems\":\"center\",\"justifyContent\":\"center\",\"style\":{\"classes\":[\"flex\",\"flex-row\",\"items-center\",\"justify-center\",\"rounded-[6px]\",\"bg-[#e4e4e7]\"],\"backgroundColor\":\"#e4e4e7\",\"cornerRadius\":6.0,\"flexDirection\":\"row\"},\"children\":[{\"kind\":\"text\",\"content\":\"\",\"bind\":\"title\",\"style\":{\"classes\":[\"text-[14px]\",\"text-[#0e0e10]\"],\"fontSize\":14.0,\"foregroundColor\":\"#0e0e10\"}}]}],\"elseChildren\":[{\"kind\":\"text\",\"content\":\"\",\"bind\":\"title\",\"style\":{\"classes\":[\"text-center\",\"text-[14px]\",\"text-[#f4f4f5]\"],\"fontSize\":14.0,\"textAlign\":\"center\",\"foregroundColor\":\"#f4f4f5\"}}]}]}"

@@ -2,6 +2,7 @@ package space.app
 
 import "appearance-preset.generated.in"
 import "desktop-radix.in"
+import "desktop-calendar.in"
 
 // ============================================================================
 // Space SCI Native Desktop App Surface (7 Real Interactive Apps)
@@ -465,7 +466,8 @@ fn term-exec-cmd(cmd: Int) -> void {
     if desk-cstr-eq(target, desk-cstr-ptr("tasks")) != 0 { wm-open-app(APP-TASKS); return }
     if desk-cstr-eq(target, desk-cstr-ptr("graph")) != 0 { wm-open-app(APP-GRAPH); return }
     if desk-cstr-eq(target, desk-cstr-ptr("base")) != 0 { wm-open-app(APP-RADIX); return }
-    term-push-line(desk-cstr-ptr("open: files|notes|calc|sysmon|settings|clock|hex|tasks|graph|base"))
+    if desk-cstr-eq(target, desk-cstr-ptr("calendar")) != 0 { wm-open-app(APP-CALENDAR); return }
+    term-push-line(desk-cstr-ptr("open: files|notes|calc|sysmon|settings|clock|hex|tasks|graph|base|calendar"))
     return
   }
   term-push-line(desk-cstr-ptr("unknown command (try: help)"))
@@ -1368,6 +1370,7 @@ fn app-render(role: Int, cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   if role == APP-HEX { app-render-hex(cx, cy, cw, ch); return }
   if role == APP-TASKS { app-render-tasks(cx, cy, cw, ch); return }
   if role == APP-RADIX { radix-layout(cx, cy, cw, ch, 0, 0, false); return }
+  if role == APP-CALENDAR { app-render-calendar(cx, cy, cw, ch); return }
   app-render-graph(cx, cy, cw, ch)
   return
 }
@@ -1381,6 +1384,11 @@ fn app-click(role: Int, cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) ->
   if role == APP-HEX { app-click-hex(cx, cy, cw, ch, mx, my); return }
   if role == APP-TASKS { app-click-tasks(cx, cy, cw, ch, mx, my); return }
   if role == APP-RADIX { radix-layout(cx, cy, cw, ch, mx, my, true); return }
+  if role == APP-CALENDAR && ch >= 44 {
+    if view-contains(cx + cw - 184, cy + 8, 40, 32, mx, my) != 0 { calendar-step(-1) }
+    if view-contains(cx + cw - 138, cy + 8, 76, 32, mx, my) != 0 { calendar-step(0) }
+    if view-contains(cx + cw - 56, cy + 8, 40, 32, mx, my) != 0 { calendar-step(1) }
+  }
   return
 }
 
@@ -1405,5 +1413,10 @@ fn app-key(role: Int, ch: Int) -> void {
   if role == APP-CALC { app-key-calc(ch); return }
   if role == APP-TASKS { app-key-tasks(ch); return }
   if role == APP-RADIX { radix-key(ch); return }
+  if role == APP-CALENDAR {
+    if ch == 129 { calendar-step(-1) }
+    if ch == 130 { calendar-step(1) }
+    if ch == 10 || ch == 13 { calendar-step(0) }
+  }
   return
 }

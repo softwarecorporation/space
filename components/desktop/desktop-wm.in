@@ -7,7 +7,7 @@ package space.app
 // windows, maximize/minimize, 4 workspaces, and two-column tiling shared
 // across GNOME and Alpenglowed desktop shells.
 
-const WM-MAX-WINS = 12
+const WM-MAX-WINS = APP-COUNT
 
 struct DesktopWindow {
   Int active
@@ -293,6 +293,10 @@ fn wm-open-app(role: Int) -> Int {
   if role == APP-HEX { return wm-create(APP-HEX, desk-cstr-ptr("Hex Inspector"), 140 + off, top + 24 + off, 880, 520) }
   if role == APP-TASKS { return wm-create(APP-TASKS, desk-cstr-ptr("Tasks"), 540 + off, top + 30 + off, 640, 500) }
   if role == APP-RADIX { return wm-create(role, desk-app-name(role), 600, 340, 540, 256) }
+  if role == APP-CALENDAR {
+    calendar-month = 0
+    return wm-create(role, desk-app-name(role), 680, 240, 560, 452)
+  }
   if role == APP-READER {
     reader-load()
     return wm-create(role, desk-app-name(role), 420 + off, top + 46 + off, 760, 520)

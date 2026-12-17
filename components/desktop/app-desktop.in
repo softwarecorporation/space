@@ -13,7 +13,7 @@ package space.app
 //      centered 750x475 command bar with inline math calculator, inline shell,
 //      SparkFS file search and 2-column tiled stage.
 //   3. Terminal, Files, Text Editor, Calculator, System Monitor, Settings,
-//      Clocks, Hex Inspector, Tasks, Component Graph, Reader and Base Converter.
+//      Clocks, Hex Inspector, Tasks, Component Graph, Reader, Base Converter and Calendar.
 //
 // Launch from the Space shell:
 //   desktop orbit          (or runapp desktop orbit)
@@ -442,6 +442,10 @@ fn app-desktop-entry(cap-info: Int) -> Int {
             api-write-dec(COM1, radix-base(radix-row))
             api-write(COM1, " value=")
             api-write-dec(COM1, radix-value)
+          }
+          if windows[wm-focused].role == APP-CALENDAR {
+            api-write(COM1, " month=")
+            api-write-dec(COM1, calendar-current() / 12 * 100 + calendar-current() % 12 + 1)
           }
           if windows[wm-focused].role == APP-READER {
             api-write(COM1, " read=")

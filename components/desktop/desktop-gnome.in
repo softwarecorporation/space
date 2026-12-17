@@ -316,36 +316,8 @@ fn gnome-render-calendar() -> void {
   desk-text(cx, py + 18, desk-dow-short(rtc-dow), 14, 0x98989C)
   desk-text(cx, py + 38, desk-date-buf, 20, 0x00FFFFFF)
 
-  // Weekday headers S M T W T F S
-  let gy = py + 82
-  let col-w = cw / 7
-  let hdrs = desk-cstr-ptr("S M T W T F S")
-  let d = 0
-  while d < 7 {
-    store8(desk-num-buf, load8(hdrs + d * 2))
-    store8(desk-num-buf + 1, 0)
-    desk-text-center(cx + d * col-w, gy, col-w, desk-num-buf, 12, 0x98989C)
-    d += 1
-  }
-
-  let first-dow = desk-day-of-week(rtc-year, rtc-month, 1)
-  let dim = desk-days-in-month(rtc-year, rtc-month)
-  let day = 1
-  while day <= dim {
-    let slot = first-dow + day - 1
-    let r = slot / 7
-    let c = slot % 7
-    let dx = cx + c * col-w
-    let dy = gy + 26 + r * 34
-    if day == rtc-day {
-      desk-fill-circle(dx + col-w / 2, dy + 11, 14, desk-accent())
-    }
-    let n = desk-fmt-dec(desk-num-buf, day)
-    let fg = 0xDCDCE0
-    if day == rtc-day { fg = UI-INK }
-    desk-text-center(dx, dy + 4, col-w, desk-num-buf, 13, fg)
-    day += 1
-  }
+  view-paint(VIEW-CALENDAR-CONTROL, cx + cw - 86, py + 26, 86, 32, desk-cstr-ptr("Calendar"), 0, 0)
+  calendar-grid(cx, py + 72, cw, 252, rtc-year, rtc-month)
   return
 }
 
@@ -790,6 +762,12 @@ fn gnome-handle-click(mx: Int, my: Int) -> void {
     let ph = 344
     let px = (desk-fb-w - pw) / 2
     let py = 40
+    if view-contains(px + pw - 104, py + 26, 86, 32, mx, my) != 0 {
+      gnome-cal-open = 0
+      wm-open-app(APP-CALENDAR)
+      desk-dirty = 1
+      return
+    }
     if mx < px || mx >= px + pw || my < py || my >= py + ph {
       gnome-cal-open = 0
       desk-dirty = 1
@@ -977,15 +955,14 @@ fn gnome-handle-key(ch: Int) -> Int {
     return 1
   }
 
+  if gnome-cal-open != 0 || gnome-qs-open != 0 { return 1 }
   // Forward to focused app
   if wm-focused >= 0 {
-    if gnome-cal-open == 0 && gnome-qs-open == 0 {
-      if ch == 150 { wm-place(wm-focused, WM-FULL); return 1 }
-      if ch == 151 { wm-place(wm-focused, WM-FREE); return 1 }
-      if desk-layout-mode == LAYOUT-FLOATING {
-        if ch == 152 { wm-place(wm-focused, WM-LEFT); return 1 }
-        if ch == 153 { wm-place(wm-focused, WM-RIGHT); return 1 }
-      }
+    if ch == 150 { wm-place(wm-focused, WM-FULL); return 1 }
+    if ch == 151 { wm-place(wm-focused, WM-FREE); return 1 }
+    if desk-layout-mode == LAYOUT-FLOATING {
+      if ch == 152 { wm-place(wm-focused, WM-LEFT); return 1 }
+      if ch == 153 { wm-place(wm-focused, WM-RIGHT); return 1 }
     }
     app-key(windows[wm-focused].role, ch)
     return 1

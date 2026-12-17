@@ -159,7 +159,7 @@ def main():
         args.qemu,
         "-kernel", args.image,
         "-m", "512M",
-        "-rtc", "base=utc",
+        "-rtc", "base=2023-12-15T12:00:00",
         "-vga", "std",
         "-display", "none",
         "-no-reboot",
@@ -381,7 +381,7 @@ def main():
         print("[6/7] Switched live to Alpenglowed & captured Command Bar")
 
         # Alpenglowed command bar scrolling past 8 visible rows + empty state
-        key_frame("up", "selection=13 ws=0", "alpenglowed-last")
+        key_frame("up", "selection=14 ws=0", "alpenglowed-last")
         key_frame("down", "selection=0 ws=0", "alpenglowed-first")
         for index in range(1, 9):
             buf[0] = ""
@@ -486,6 +486,19 @@ def main():
         send_and_wait_frame(b"1", "base=16 value=4294967295 ")
         shot("base-overflow", lambda f: f.region(950, 550, 170, 33) != maximum.region(950, 550, 170, 33))
         key_frame("spc", "base=16 value=0 ", "base-clear")
+        send_and_wait_frame(b"\x0c", "cal=1")
+        send_and_wait_frame(b"f\x1b", "base=16 value=0 ")
+        click(960, 16, "cal=1")
+        click(1210, 80, "focus=Calendar ws=0 placement=0 month=202312")
+        december = shot("calendar-today")
+        click(1200, 300, "month=202401")
+        leap = key_frame("right", "month=202402", "calendar-leap")
+        # Feb 29, 2024 is Thursday in week five. Friday must be blank.
+        assert any(leap.getpixel((x, y))[0] > 100 for x in range(1018, 1050) for y in range(590, 615))
+        assert all(leap.getpixel((x, y))[0] < 100 for x in range(1093, 1125) for y in range(590, 615))
+        key_frame("left", "month=202401", "calendar-january")
+        click(1140, 304, "month=202312")
+        assert shot("calendar-reset").region(700, 327, 520, 350) == december.region(700, 327, 520, 350)
         serial.sendall(b"\x11")
         wait_for(serial, buf, "desktop-sci: exited", timeout=10.0)
         wait_for(serial, buf, "space> ", timeout=10.0)
@@ -513,7 +526,7 @@ def main():
         serial.sendall(b"cat tasks.txt\n")
         wait_for(serial, buf, "space> ", timeout=10)
         assert "[ ] Boot Space OS\n" in buf[0].replace("\r", "") and "[ ] ship-qa" in buf[0], buf[0]
-        print("[7/7] Exercised all 12 apps and verified saved tasks through SparkFS")
+        print("[7/7] Exercised all 13 apps and verified saved tasks through SparkFS")
 
         # Open Settings from a filtered bar. Reselecting the active desktop must
         # leave Settings visible, and switching away and back starts a fresh query.
@@ -534,7 +547,7 @@ def main():
 
         serial.close()
         mon.close()
-        print(f"PASS: Orbit + Alpenglowed + 12 apps verified ({out_dir})")
+        print(f"PASS: Orbit + Alpenglowed + 13 apps verified ({out_dir})")
     finally:
         proc.terminate()
         try:

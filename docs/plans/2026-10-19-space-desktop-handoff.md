@@ -242,3 +242,12 @@ gate measures Terminal title centering and checks the header seam in both
 layouts. Base Converter uses the SCI View IR driver for its rows and footer.
 The gate exercises 12 apps across sessions. It does not verify all 12 open
 at once or the converter in a densely stacked tile.
+
+## Calendar, 2026-12-17
+
+Calendar and the Orbit popover share Crepus weekday and day views. The
+window table now follows the app count. With QEMU's clock fixed at December
+15, 2023, the shell gate opens Calendar from the clock, crosses New Year,
+checks Thursday February 29 and the blank Friday cell, then restores today.
+It exercises 13 apps across sessions. A fully occupied tiled workspace
+remains unverified.
