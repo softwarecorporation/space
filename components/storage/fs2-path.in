@@ -21,20 +21,22 @@ fn sf-last-slash(path: Int) -> Int {
   return last
 }
 
-// Copy a NUL-terminated string from path into dst.
-fn sf-copy-name(dst: Int, path: Int) -> void {
+// Copy one component. A v1 entry has only 24 bytes after its header.
+fn sf-copy-name(dst: Int, path: Int) -> Int {
   let i = 0
-  while i < SF-NAME-MAX {
+  while true {
     let c = load8(path + i)
-    store8(dst + i, c)
-    if c == 0 {
-      i = SF-NAME-MAX
-    } else {
-      i = i + 1
+    if c == 0 || c == 47 {
+      store8(dst + i, 0)
+      return i
     }
+    if i >= SF-DIR-ENTRY-SIZE - SF-DIR-ENTRY-HEAD {
+      return -1
+    }
+    store8(dst + i, c)
+    i = i + 1
   }
-  store8(dst + SF-NAME-MAX, 0)
-  return
+  return -1
 }
 
 // Resolve a path to an inode. Returns inode or -1.
@@ -46,48 +48,26 @@ fn sf-lookup-path(path: Int) -> Int {
   if load8(path) == 47 && load8(path + 1) == 0 {
     return ino
   }
-  let name-buf = alloc(SF-NAME-MAX + 1)
-  store8(name-buf + SF-NAME-MAX, 0)
+  let name-buf = alloc(SF-DIR-ENTRY-SIZE - SF-DIR-ENTRY-HEAD + 1)
+  let tmp = alloc(4)
   let i = 0
-  if load8(path) == 47 {
-    i = 1
-  }
   while true {
-    let j = 0
-    let seg-len = 0
-    while j < SF-NAME-MAX {
-      let c = load8(path + i + j)
-      if c == 0 || c == 47 {
-        store8(name-buf + j, 0)
-        j = SF-NAME-MAX
-      } else {
-        store8(name-buf + j, c)
-        seg-len = seg-len + 1
-        j = j + 1
-      }
+    while load8(path + i) == 47 {
+      i = i + 1
     }
+    let seg-len = sf-copy-name(name-buf, path + i)
     if seg-len == 0 {
       return ino
     }
-    // An overlong segment must not resolve through its truncated prefix:
-    // reject instead of matching a shorter existing entry.
-    let next = load8(path + i + seg-len)
-    if next != 0 && next != 47 {
+    if seg-len < 0 {
       return -1
     }
-    let tmp = alloc(4)
     let off = sf-dir-find(ino, name-buf, tmp)
     if off < 0 {
       return -1
     }
     ino = load32(tmp)
-    while load8(path + i) != 0 && load8(path + i) != 47 {
-      i = i + 1
-    }
-    if load8(path + i) == 0 {
-      return ino
-    }
-    i = i + 1
+    i = i + seg-len
   }
   return -1
 }
@@ -177,17 +157,18 @@ fn sf-normalize-path(cwd: Int, path: Int, out: Int) -> Int {
 // Resolve parent directory and final name. Returns parent inode, or -1.
 fn sf-lookup-parent(path: Int, name-out: Int) -> Int {
   let slash = sf-last-slash(path)
-  if slash < 0 {
-    sf-copy-name(name-out, path)
+  if sf-copy-name(name-out, path + slash + 1) <= 0 {
+    return -1
+  }
+  if slash <= 0 {
     return 0
   }
-  let parent-path = alloc(SF-NAME-MAX + 1)
+  let parent-path = alloc(slash + 1)
   let i = 0
   while i < slash {
     store8(parent-path + i, load8(path + i))
     i = i + 1
   }
   store8(parent-path + i, 0)
-  sf-copy-name(name-out, path + slash + 1)
   return sf-lookup-path(parent-path)
 }

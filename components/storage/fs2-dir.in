@@ -6,39 +6,50 @@ package space.kernel
 
 const SF-DIR-ENTRY-SIZE = 32
 
+// Validate a complete entry name before using it for comparison or insertion.
+fn sf-dir-name-len(name: Int) -> Int {
+  let len = 0
+  while load8(name + len) != 0 {
+    if len >= SF-DIR-ENTRY-SIZE - SF-DIR-ENTRY-HEAD {
+      return -1
+    }
+    len = len + 1
+  }
+  return len
+}
+
 // Find `name` in directory `dir_ino`. Returns entry offset within directory data, or -1.
 fn sf-dir-find(dir-ino: Int, name: Int, out-ino: Int) -> Int {
+  let len = sf-dir-name-len(name)
+  if len <= 0 || dir-ino < 0 || dir-ino >= load32(sf-super + SF-SB-INODE-COUNT) {
+    return -1
+  }
   let addr = sf-inode-addr(dir-ino)
+  if load32(addr + SF-IN-TYPE) != SF-TYPE-DIR {
+    return -1
+  }
   let size = load64(addr + SF-IN-SIZE)
   let fbn = 0
   while fbn * SF-BLOCK-SIZE < size {
     let bno = sf-inode-block(dir-ino, fbn)
     if bno > 0 {
-      sf-read-block(bno, sf-block-buf)
+      if sf-read-block(bno, sf-block-buf) != 0 {
+        return -1
+      }
       let off = 0
       while off < SF-BLOCK-SIZE {
         let eino = load32(sf-block-buf + off)
-        if eino != 0 {
-          let name-len = load8(sf-block-buf + off + 4)
-          let is-match = 1
+        if eino > 0 && eino < load32(sf-super + SF-SB-INODE-COUNT) && load8(sf-block-buf + off + 4) == len {
           let i = 0
-          while i < name-len {
-            let a = load8(name + i)
-            if a == 0 {
-              is-match = 0
+          while i < len {
+            if load8(name + i) != load8(sf-block-buf + off + SF-DIR-ENTRY-HEAD + i) {
               break
-            }
-            let b = load8(sf-block-buf + off + SF-DIR-ENTRY-HEAD + i)
-            if a != b {
-              is-match = 0
             }
             i = i + 1
           }
-          if is-match != 0 {
-            if load8(name + name-len) == 0 {
-              store32(out-ino, eino)
-              return fbn * SF-BLOCK-SIZE + off
-            }
+          if i == len {
+            store32(out-ino, eino)
+            return fbn * SF-BLOCK-SIZE + off
           }
         }
         off = off + SF-DIR-ENTRY-SIZE
@@ -54,7 +65,14 @@ fn sf-dir-find(dir-ino: Int, name: Int, out-ino: Int) -> Int {
 
 // Add an entry to directory `dir_ino`. Returns 0 on success.
 fn sf-dir-add(dir-ino: Int, name: Int, entry-ino: Int, entry-type: Int) -> Int {
+  let new-len = sf-dir-name-len(name)
+  if new-len <= 0 || dir-ino < 0 || dir-ino >= load32(sf-super + SF-SB-INODE-COUNT) {
+    return -1
+  }
   let addr = sf-inode-addr(dir-ino)
+  if load32(addr + SF-IN-TYPE) != SF-TYPE-DIR {
+    return -1
+  }
   let size = load64(addr + SF-IN-SIZE)
   let fbn = 0
   while true {
@@ -67,27 +85,21 @@ fn sf-dir-add(dir-ino: Int, name: Int, entry-ino: Int, entry-type: Int) -> Int {
       if bno < 0 {
         return -1
       }
-      sf-set-inode-block(dir-ino, fbn, bno)
+      if sf-set-inode-block(dir-ino, fbn, bno) != 0 {
+        sf-free-block(bno)
+        return -1
+      }
       store64(addr + SF-IN-SIZE, size + SF-BLOCK-SIZE)
       sf-zero-block(sf-block-buf)
     } else {
-      sf-read-block(bno, sf-block-buf)
+      if bno < 0 || sf-read-block(bno, sf-block-buf) != 0 {
+        return -1
+      }
     }
     let off = 0
     while off < SF-BLOCK-SIZE {
       let eino = load32(sf-block-buf + off)
-      let name-len = load8(sf-block-buf + off + 4)
       if eino == 0 {
-        let new-len = 0
-        let k = 0
-        while k < SF-DIR-ENTRY-SIZE - SF-DIR-ENTRY-HEAD {
-          if load8(name + k) == 0 {
-            k = SF-DIR-ENTRY-SIZE - SF-DIR-ENTRY-HEAD
-          } else {
-            new-len = new-len + 1
-            k = k + 1
-          }
-        }
         let esz = SF-DIR-ENTRY-SIZE
         if off + esz <= SF-BLOCK-SIZE {
           store32(sf-block-buf + off, entry-ino)
@@ -98,13 +110,14 @@ fn sf-dir-add(dir-ino: Int, name: Int, entry-ino: Int, entry-type: Int) -> Int {
             store8(sf-block-buf + off + SF-DIR-ENTRY-HEAD + i, load8(name + i))
             i = i + 1
           }
-          sf-write-block(bno, sf-block-buf)
+          if sf-write-block(bno, sf-block-buf) != 0 {
+            return -1
+          }
           let new-size = load64(addr + SF-IN-SIZE)
           if new-size < fbn * SF-BLOCK-SIZE + off + esz {
             store64(addr + SF-IN-SIZE, fbn * SF-BLOCK-SIZE + off + esz)
           }
-          sf-write-inode(dir-ino)
-          return 0
+          return sf-write-inode(dir-ino)
         }
         break
       }

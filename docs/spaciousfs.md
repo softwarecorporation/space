@@ -9,7 +9,7 @@ need no conversion or reformatting.
 - Hierarchical directories with path lookup.
 - 256-byte inodes with metadata (size, mode, timestamps, type).
 - 4 KiB blocks with direct and single-indirect addressing.
-- Long filenames (up to 255 bytes) stored in directory entries.
+- Directory entries with names of 1 to 24 bytes.
 - Block allocation bitmap with free-space tracking.
 - Metadata journaling for format, create, write, delete, and rename.
 - Compatible with the NVMe and memdisk block path. The disk is accessed as
@@ -109,17 +109,18 @@ use the double-indirect field.
 
 ### Directory entry
 
-Directory entries live in data blocks. Each entry is 8-byte aligned.
+Each data block holds 128 fixed 32-byte entries. Both the kernel and Volume
+reject longer components instead of treating the first 24 bytes as a name.
 
 | Field | Size | Notes |
 |-------|------|-------|
 | inode | 4 | inode number |
 | name_len | 1 | length of name |
 | type | 1 | 1=file, 2=dir |
-| name | name_len | not null-terminated |
-| padding | 0..7 | align total to 8 bytes |
+| reserved | 2 | not part of the name |
+| name | 24 | use the first `name_len` bytes, no terminator required |
 
-The last entry in a directory block has `inode = 0` and `name_len = 0`.
+An inode of zero marks an unused slot. Live entries can follow it.
 
 ### Journal
 
@@ -165,6 +166,13 @@ fn spaciousfs-stat(path: Int, stat-buf: Int) -> Int
 The [filesystem facade](../components/storage/filesystem.in) routes reads
 and writes to the Volume service when ready, otherwise directly to
 [SpaciousFS](../components/storage/fs2-file.in).
+
+Direct `spaciousfs-write` replaces the entire file, including an empty file,
+and releases obsolete data and indirect blocks. `spaciousfs-pwrite` preserves
+the suffix on a short overwrite and zero-fills gaps. Direct growth checks free
+space before modifying existing bytes. Writes still happen in place, so an I/O
+failure can leave a partial update. Volume RPC still uses positional chunks
+and does not provide the same replacement semantics.
 
 Run `bash scripts/check-spaciousfs-init.sh` for media preservation and
 `bash scripts/check-spaciousfs-ops.sh` for file operations and remounts.

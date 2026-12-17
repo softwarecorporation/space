@@ -95,14 +95,14 @@ for src, names in (
     )),
     (inode, (
         "sf-inode-addr", "sf-inode-is-inline", "sf-read-inode", "sf-write-inode",
-        "sf-inode-block", "sf-set-inode-block",
+        "sf-inode-block", "sf-set-inode-block", "sf-trim-blocks",
     )),
-    (dir_src, ("sf-dir-find", "sf-dir-add", "sf-dir-is-empty", "sf-dir-remove")),
+    (dir_src, ("sf-dir-name-len", "sf-dir-find", "sf-dir-add", "sf-dir-is-empty", "sf-dir-remove")),
     (path_src, ("sf-last-slash", "sf-copy-name", "sf-lookup-path", "sf-normalize-path", "sf-lookup-parent")),
     (file_src, (
         "spaciousfs-init", "sf-do-format", "spaciousfs-format", "spaciousfs-format-mem-disk",
         "spaciousfs-create", "spaciousfs-read", "spaciousfs-pread", "sf-promote-inline",
-        "spaciousfs-pwrite", "spaciousfs-write", "spaciousfs-delete", "spaciousfs-mkdir",
+        "sf-write-range", "spaciousfs-pwrite", "spaciousfs-write", "spaciousfs-delete", "spaciousfs-mkdir",
         "spaciousfs-rmdir", "spaciousfs-rename", "spaciousfs-stat", "spaciousfs-list",
         "sf-flush-bitmap", "spaciousfs-sync",
     )),
@@ -124,7 +124,8 @@ c_source = r'''
 #define CHECK(test) do { if (!(test)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #test); failures++; } } while (0)
 static unsigned char heap[8 * 1024 * 1024], disk[32 * 1024 * 1024];
 static size_t heap_next;
-static int failures;
+static int failures, fail_write;
+static int64_t fail_read_lba = -1;
 static int64_t nvme_ready, ticks = 100;
 static char serial_out[16384];
 static size_t serial_len;
@@ -138,8 +139,8 @@ static void store32(int64_t p, int64_t v) { uint32_t b = (uint32_t)v; memcpy((vo
 static void store64(int64_t p, int64_t v) { memcpy((void *)(intptr_t)p, &v, 8); }
 static void mem_fill64(int64_t dst, int64_t val, int64_t count) { for (int64_t i = 0; i < count; i++) store64(dst + i * 8, val); }
 static void mem_copy64(int64_t dst, int64_t src, int64_t count) { memcpy((void *)(intptr_t)dst, (const void *)(intptr_t)src, (size_t)count * 8); }
-static int64_t nvme_read(int64_t lba, int64_t count, int64_t buf) { if (lba < 0 || count != 8 || (size_t)((lba + count) * 512) > sizeof(disk)) abort(); memcpy((void *)(intptr_t)buf, disk + lba * 512, (size_t)(count * 512)); return 0; }
-static int64_t nvme_write(int64_t lba, int64_t count, int64_t buf) { if (lba < 0 || count != 8 || (size_t)((lba + count) * 512) > sizeof(disk)) abort(); memcpy(disk + lba * 512, (void *)(intptr_t)buf, (size_t)(count * 512)); return 0; }
+static int64_t nvme_read(int64_t lba, int64_t count, int64_t buf) { if (lba == fail_read_lba) return -1; if (lba < 0 || count != 8 || (size_t)((lba + count) * 512) > sizeof(disk)) abort(); memcpy((void *)(intptr_t)buf, disk + lba * 512, (size_t)(count * 512)); return 0; }
+static int64_t nvme_write(int64_t lba, int64_t count, int64_t buf) { if (fail_write) return -1; if (lba < 0 || count != 8 || (size_t)((lba + count) * 512) > sizeof(disk)) abort(); memcpy(disk + lba * 512, (void *)(intptr_t)buf, (size_t)(count * 512)); return 0; }
 static void serial_put(int64_t port, int64_t ch) { (void)port; if (serial_len + 1 < sizeof(serial_out)) { serial_out[serial_len++] = (char)ch; serial_out[serial_len] = 0; } }
 static void serial_write_cstr(int64_t port, const char *s) { while (*s) serial_put(port, (unsigned char)*s++); }
 static void serial_nl(int64_t port) { serial_put(port, '\n'); }
@@ -155,6 +156,18 @@ static void reset_ram(int present) {
   nvme_ready = present;
 }
 static int64_t cstr(const char *s) { return (int64_t)(intptr_t)s; }
+static int used_data(void) {
+  int used = 0;
+  for (int64_t b = load64(sf_super + SF_SB_DATA_START); b < load64(sf_super + SF_SB_TOTAL_BLOCKS); b++)
+    used += sf_block_used(b);
+  return used;
+}
+static void remount(void) {
+  spaciousfs_sync();
+  reset_ram(1);
+  spaciousfs_init();
+  CHECK(sf_disk_ready == 1);
+}
 
 int main(void) {
   static unsigned char wbuf[12288], rbuf[12288];
@@ -243,8 +256,131 @@ int main(void) {
   CHECK(memcmp(rbuf, "2222", 4) == 0);
   CHECK(sf_lookup_path(cstr("/box")) < 0);
 
+  // V1 stores 24 name bytes. A longer component must never alias that prefix.
+  #define FULL "abcdefghijklmnopqrstuvwx"
+  #define NESTED "/" FULL "/" FULL
+  CHECK(spaciousfs_create(cstr(FULL "y"), SF_TYPE_FILE) == -1);
+  CHECK(sf_lookup_path(cstr("/" FULL)) == -1);
+  int64_t dir = spaciousfs_mkdir(cstr("/" FULL));
+  CHECK(dir > 0);
+  CHECK(spaciousfs_create(cstr("/" FULL "y/file"), SF_TYPE_FILE) == -1);
+  CHECK(spaciousfs_create(cstr(NESTED "y"), SF_TYPE_FILE) == -1);
+  CHECK(sf_lookup_path(cstr(NESTED)) == -1);
+  int64_t file = spaciousfs_create(cstr("/source"), SF_TYPE_FILE);
+  CHECK(file > 0);
+  CHECK(spaciousfs_rename(cstr("/source"), cstr(NESTED "y")) == -1);
+  CHECK(sf_lookup_path(cstr("/source")) == file);
+  CHECK(spaciousfs_rename(cstr("/source"), cstr(NESTED)) == 0);
+  CHECK(sf_lookup_path(cstr(NESTED)) == file);
+  CHECK(sf_lookup_path(cstr("/" FULL "y/" FULL)) == -1);
+  CHECK(sf_lookup_path(cstr(NESTED "y")) == -1);
+  CHECK(spaciousfs_create(cstr(NESTED "y"), SF_TYPE_FILE) == -1);
+  CHECK(spaciousfs_rename(cstr(NESTED "y"), cstr("/other")) == -1);
+  CHECK(spaciousfs_delete(cstr(NESTED "y")) == -1);
+  CHECK(sf_dir_add(dir, cstr(FULL "y"), file, SF_TYPE_FILE) == -1);
+
+  // A corrupt length must not extend the name into the next entry's inode.
+  int64_t names_block = sf_inode_block(dir, 0);
+  sf_read_block(names_block, sf_block_buf);
+  CHECK(load8(sf_block_buf + 4) == 24);
+  store8(sf_block_buf + 4, 25);
+  store8(sf_block_buf + SF_DIR_ENTRY_SIZE, 'y');
+  sf_write_block(names_block, sf_block_buf);
+  CHECK(sf_dir_find(dir, cstr(FULL "y"), (intptr_t)st) == -1);
+  CHECK(sf_lookup_path(cstr(NESTED)) == -1);
+  serial_len = 0;
+  spaciousfs_list(cstr("/" FULL), 0);
+  CHECK(serial_len == 0);
+  sf_read_block(names_block, sf_block_buf);
+  store8(sf_block_buf + 4, 24);
+  store32(sf_block_buf + SF_DIR_ENTRY_SIZE, load32(sf_super + SF_SB_INODE_COUNT));
+  store8(sf_block_buf + SF_DIR_ENTRY_SIZE + 4, 1);
+  store8(sf_block_buf + SF_DIR_ENTRY_SIZE + SF_DIR_ENTRY_HEAD, 'x');
+  sf_write_block(names_block, sf_block_buf);
+  serial_len = 0;
+  spaciousfs_list(cstr("/" FULL), 0);
+  CHECK(strstr(serial_out, FULL) != NULL && strstr(serial_out, "  x  size=") == NULL);
+  sf_read_block(names_block, sf_block_buf);
+  store32(sf_block_buf + SF_DIR_ENTRY_SIZE, 0);
+  sf_write_block(names_block, sf_block_buf);
+  CHECK(sf_lookup_path(cstr(NESTED)) == file);
+  CHECK(spaciousfs_delete(cstr(NESTED)) == 0);
+  CHECK(sf_lookup_path(cstr(NESTED)) == -1);
+  CHECK(spaciousfs_rmdir(cstr("/" FULL)) == 0);
+  #undef NESTED
+  #undef FULL
+
+  // Replacement shrinks the mapping, including a retained indirect table.
+  static unsigned char large[16 * 4096], readback[sizeof(large)];
+  memset(large, 0x5a, sizeof(large));
+  int64_t path = cstr("/replace"), src = (intptr_t)large, dst = (intptr_t)readback;
+  int64_t direct = SF_INODE_DIRECT * SF_BLOCK_SIZE;
+  int64_t limit = direct + SF_INODE_INDIRECT_COUNT * SF_BLOCK_SIZE;
+  int baseline = used_data();
+  CHECK(spaciousfs_write(path, src, -1) == -1);
+  CHECK(spaciousfs_write(path, src, limit + 1) == -1);
+  CHECK(spaciousfs_pwrite(path, src, 1, limit) == -1);
+  CHECK(spaciousfs_pwrite(path, src, INT64_MAX, 1) == -1);
+  CHECK(sf_lookup_path(path) == -1);
+  CHECK(spaciousfs_write(path, src, sizeof(large)) == 0);
+  CHECK(used_data() == baseline + 17);
+  CHECK(spaciousfs_write(path, src, direct + 1) == 0);
+  remount();
+  CHECK(used_data() == baseline + SF_INODE_DIRECT + 2);
+  CHECK(sf_inode_block(sf_lookup_path(path), SF_INODE_DIRECT + 1) == 0);
+  CHECK(spaciousfs_read(path, dst, sizeof(readback)) == direct + 1);
+  CHECK(memcmp(large, readback, direct + 1) == 0);
+  CHECK(spaciousfs_write(path, src, 4100) == 0);
+  CHECK(used_data() == baseline + 2);
+  CHECK(spaciousfs_pwrite(path, cstr("A"), 1, 0) == 1);
+  CHECK(spaciousfs_pwrite(path, 0, 0, 9000) == 0);
+  remount();
+  CHECK(spaciousfs_read(path, dst, sizeof(readback)) == 4100);
+  CHECK(readback[0] == 'A' && memcmp(large + 1, readback + 1, 4099) == 0);
+  CHECK(load64(sf_inode_addr(sf_lookup_path(path)) + SF_IN_INDIRECT) == 0);
+  CHECK(sf_inode_block(sf_lookup_path(path), 2) == 0);
+  CHECK(spaciousfs_pwrite(path, cstr("B"), 1, 9000) == 1);
+  CHECK(spaciousfs_read(path, dst, sizeof(readback)) == 9001);
+  for (int i = 4100; i < 9000; i++) CHECK(readback[i] == 0);
+  CHECK(readback[9000] == 'B');
+  CHECK(spaciousfs_write(path, cstr("ok"), 2) == 0);
+  CHECK(used_data() == baseline);
+  CHECK(spaciousfs_read(path, dst, sizeof(readback)) == 2 && memcmp(readback, "ok", 2) == 0);
+  CHECK(spaciousfs_write(path, src, sizeof(large)) == 0);
+  CHECK(spaciousfs_write(path, 0, 0) == 0);
+  remount();
+  CHECK(used_data() == baseline);
+  CHECK(spaciousfs_read(path, dst, sizeof(readback)) == 0);
+
+  // One spare block cannot cover both the next data block and its table.
+  memset(disk, 0, sizeof(disk));
+  reset_ram(1);
+  spaciousfs_init();
+  CHECK(sf_do_format(2, 256) == -1);
+  CHECK(sf_do_format(34, 256) == 0);
+  CHECK(spaciousfs_write(path, src, direct) == 0);
+  memset(large, 0xaa, sizeof(large));
+  CHECK(spaciousfs_write(path, src, direct + 1) == -1);
+  remount();
+  CHECK(used_data() == 1 + SF_INODE_DIRECT);
+  CHECK(spaciousfs_read(path, dst, sizeof(readback)) == direct);
+  memset(large, 0x5a, sizeof(large));
+  CHECK(memcmp(readback, large, direct) == 0);
+  fail_write = 1;
+  CHECK(spaciousfs_pwrite(path, cstr("X"), 1, 0) == -1);
+  CHECK(sf_disk_ready == 0);
+  fail_write = 0;
+  fail_read_lba = load64(sf_super + SF_SB_BITMAP_START) * SF_SECTORS_PER_BLOCK;
+  reset_ram(1);
+  spaciousfs_init();
+  CHECK(sf_disk_ready == 0);
+  fail_read_lba = load64(sf_super + SF_SB_INODE_TABLE_START) * SF_SECTORS_PER_BLOCK;
+  reset_ram(1);
+  spaciousfs_init();
+  CHECK(sf_disk_ready == 0);
+
   if (failures) { fprintf(stderr, "FAIL: %d SpaciousFS ops assertions\n", failures); return 1; }
-  puts("PASS: SpaciousFS inline/multi-block CRUD, pread/pwrite, tombstone list, rename/rmdir, and NVMe remount verified");
+  puts("PASS: SpaciousFS CRUD, positional writes, shrink/reclaim, ENOSPC, listing, rename/rmdir and NVMe remount verified");
   return 0;
 }
 '''

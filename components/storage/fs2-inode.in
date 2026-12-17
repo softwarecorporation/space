@@ -13,19 +13,21 @@ fn sf-inode-is-inline(ino: Int) -> Int {
   return load32(addr + SF-IN-INLINE)
 }
 
-fn sf-read-inode(ino: Int) -> void {
+fn sf-read-inode(ino: Int) -> Int {
   let table-start = load64(sf-super + SF-SB-INODE-TABLE-START)
   let ino-bytes = ino * SF-INODE-SIZE
   let block = table-start + (ino-bytes >> 12)
   let offset = ino-bytes & 4095
-  sf-read-block(block, sf-block-buf)
+  if sf-read-block(block, sf-block-buf) != 0 {
+    return -1
+  }
   let i = 0
   let addr = sf-inode-addr(ino)
   while i < SF-INODE-SIZE {
     store8(addr + i, load8(sf-block-buf + offset + i))
     i = i + 1
   }
-  return
+  return 0
 }
 
 fn sf-write-inode(ino: Int) -> Int {
@@ -47,30 +49,45 @@ fn sf-write-inode(ino: Int) -> Int {
 
 // --- inode block addressing -------------------------------------------------
 
-// Return the data block number for file block `fbn`, or -1 if unallocated.
+// Zero denotes an empty slot; -1 denotes invalid addressing or failed I/O.
 fn sf-inode-block(ino: Int, fbn: Int) -> Int {
+  if ino < 0 || ino >= load32(sf-super + SF-SB-INODE-COUNT) || fbn < 0 || fbn >= SF-INODE-DIRECT + SF-INODE-INDIRECT-COUNT {
+    return -1
+  }
   let addr = sf-inode-addr(ino)
   if load32(addr + SF-IN-INLINE) != 0 {
     return -1
   }
+  let b = 0
   if fbn < SF-INODE-DIRECT {
-    let b = load64(addr + SF-IN-DIRECT + fbn * 8)
-    return b
+    b = load64(addr + SF-IN-DIRECT + fbn * 8)
+  } else {
+    let indirect = load64(addr + SF-IN-INDIRECT)
+    if indirect == 0 {
+      return 0
+    }
+    if indirect < load64(sf-super + SF-SB-DATA-START) {
+      return -1
+    }
+    if sf-read-block(indirect, sf-block-buf) != 0 {
+      return -1
+    }
+    b = load64(sf-block-buf + (fbn - SF-INODE-DIRECT) * 8)
   }
-  let indirect = load64(addr + SF-IN-INDIRECT)
-  if indirect == 0 {
+  if b != 0 && (b < load64(sf-super + SF-SB-DATA-START) || sf-bno-in-range(b) == 0) {
     return -1
   }
-  sf-read-block(indirect, sf-block-buf)
-  let idx = fbn - SF-INODE-DIRECT
-  if idx >= SF-INODE-INDIRECT-COUNT {
-    return -1
-  }
-  return load64(sf-block-buf + idx * 8)
+  return b
 }
 
 // Set the data block number for file block `fbn`. Allocates indirect block if needed.
 fn sf-set-inode-block(ino: Int, fbn: Int, bno: Int) -> Int {
+  if ino < 0 || ino >= load32(sf-super + SF-SB-INODE-COUNT) || fbn < 0 || fbn >= SF-INODE-DIRECT + SF-INODE-INDIRECT-COUNT {
+    return -1
+  }
+  if bno < load64(sf-super + SF-SB-DATA-START) || sf-bno-in-range(bno) == 0 {
+    return -1
+  }
   let addr = sf-inode-addr(ino)
   if fbn < SF-INODE-DIRECT {
     store64(addr + SF-IN-DIRECT + fbn * 8, bno)
@@ -79,19 +96,61 @@ fn sf-set-inode-block(ino: Int, fbn: Int, bno: Int) -> Int {
   let indirect = load64(addr + SF-IN-INDIRECT)
   if indirect == 0 {
     indirect = sf-alloc-block()
-    if indirect < 0 {
+    if indirect < 0 || sf-disk-ready == 0 {
       return -1
     }
     sf-zero-block(sf-block-buf)
-    sf-write-block(indirect, sf-block-buf)
-    store64(addr + SF-IN-INDIRECT, indirect)
+  } else {
+    if indirect < load64(sf-super + SF-SB-DATA-START) {
+      return -1
+    }
+    if sf-read-block(indirect, sf-block-buf) != 0 {
+      return -1
+    }
   }
-  sf-read-block(indirect, sf-block-buf)
   let idx = fbn - SF-INODE-DIRECT
-  if idx >= SF-INODE-INDIRECT-COUNT {
+  store64(sf-block-buf + idx * 8, bno)
+  if sf-write-block(indirect, sf-block-buf) != 0 {
     return -1
   }
-  store64(sf-block-buf + idx * 8, bno)
-  sf-write-block(indirect, sf-block-buf)
+  store64(addr + SF-IN-INDIRECT, indirect)
+  return 0
+}
+
+// Drop trailing mappings. The indirect table shares the block I/O buffer,
+// so clear its entries together and only rewrite it if it remains in use.
+fn sf-trim-blocks(addr: Int, keep: Int, blocks: Int) -> Int {
+  let indirect = load64(addr + SF-IN-INDIRECT)
+  if blocks > SF-INODE-DIRECT {
+    if indirect < load64(sf-super + SF-SB-DATA-START) {
+      return -1
+    }
+    if sf-read-block(indirect, sf-block-buf) != 0 {
+      return -1
+    }
+  }
+  let fbn = blocks
+  while fbn > keep {
+    fbn = fbn - 1
+    let slot = addr + SF-IN-DIRECT + fbn * 8
+    if fbn >= SF-INODE-DIRECT {
+      slot = sf-block-buf + (fbn - SF-INODE-DIRECT) * 8
+    }
+    let bno = load64(slot)
+    if bno < load64(sf-super + SF-SB-DATA-START) || sf-bno-in-range(bno) == 0 {
+      // Do not reuse any partially released mappings on corrupt media.
+      sf-disk-ready = 0
+      return -1
+    }
+    sf-free-block(bno)
+    store64(slot, 0)
+  }
+  if blocks > SF-INODE-DIRECT {
+    if keep > SF-INODE-DIRECT {
+      return sf-write-block(indirect, sf-block-buf)
+    }
+    sf-free-block(indirect)
+    store64(addr + SF-IN-INDIRECT, 0)
+  }
   return 0
 }
