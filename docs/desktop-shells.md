@@ -73,7 +73,9 @@ switches between shells.
 8. **Hex Inspector**: live SparkFS binary/text inspector showing 8-byte hex rows
    (with ASCII/header highlights) and printable ASCII preview alongside a file list.
 9. **Tasks**: interactive SparkFS `/tasks.txt` checklist with completion progress
-   bar, click-to-toggle rows, and keyboard task entry (`Enter` / `Add Task`).
+   bar and up to ten rows. Up/Down scrolls the selection. Click a row or
+   press Enter with an empty input to toggle it. Enter with text or Add Task
+   appends an item and brings it into view.
 10. **Component Graph**: live visual Space architecture diagram mapping `KernelRoot`
     (`CPL0`) to SparkFS, `app-desktop.sci` (`Kind 49`), `APP-API v1 + libspace`,
     and the preinstalled dynamic SCI v2 app surface with live desktop/file counters.

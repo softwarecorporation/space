@@ -1,0 +1,12 @@
+if {selected}
+  div flex flex-row items-center justify-between px-4 gap-3 rounded-[6px] bg-[#141417]
+    span text-[14px] text-[#a1a1aa]
+      "{title}"
+    span text-[13px] text-[#a1a1aa]
+      "{detail}"
+else
+  div flex flex-row items-center justify-between px-4 gap-3 rounded-[6px] bg-[#2e2e30]
+    span text-[14px] text-[#f4f4f5]
+      "{title}"
+    span text-[13px] text-[#e4e4e7]
+      "{detail}"

@@ -516,6 +516,14 @@ def main():
         assert toggled.region(960, 175, 24, 24) != extra.region(960, 175, 24, 24)
         send_and_wait_frame(b"ship-qa\r", "focus=Tasks")
         shot("gnome-extra-tasks-added", lambda f: f.region(990, 380, 180, 30) != toggled.region(990, 380, 180, 30))
+        send_and_wait_frame(b"seven\reight\rnine\rten\r", "focus=Tasks")
+        full = shot("tasks-full")
+        previous = key_frame("up", "focus=Tasks", "tasks-previous")
+        assert previous.region(951, 379, 100, 2) != full.region(951, 379, 100, 2)
+        send_and_wait_frame(b"\r", "focus=Tasks")
+        click(1050, 207, "focus=Tasks")  # gap after the first visible row
+        click(1050, 187, "focus=Tasks")  # scrolled to the fifth task
+        key_frame("up", "focus=Tasks", "tasks-scroll-up")
         click(900, 780, "focus=Component Graph")
         graph = shot("gnome-extra-graph")
         assert len({graph.getpixel((x, y)) for x in range(200, 1700, 8) for y in range(600, 1000, 8)}) >= 8
@@ -526,6 +534,7 @@ def main():
         serial.sendall(b"cat tasks.txt\n")
         wait_for(serial, buf, "space> ", timeout=10)
         assert "[ ] Boot Space OS\n" in buf[0].replace("\r", "") and "[ ] ship-qa" in buf[0], buf[0]
+        assert "[x] nine" in buf[0] and "[ ] ten" in buf[0] and "[x] Choose a desktop shell" in buf[0], buf[0]
         print("[7/7] Exercised all 13 apps and verified saved tasks through SparkFS")
 
         # Open Settings from a filtered bar. Reselecting the active desktop must
