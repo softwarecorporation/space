@@ -3110,14 +3110,16 @@ The [QEMU check](../scripts/check-darwin-armv6-memory.py) exercises `AND`,
 immediate `LSL` count. The fixtures combine `0xa5` and `0x3c` in the high
 or low byte and exit 36, 153 and 189 respectively.
 
-`AND`, `EOR`, `ORR`, `MOV`, `ADD` and `SUB` accept register operands with
+`AND`, `EOR`, `ORR`, `BIC`, `MOV`, `MVN`, `ADD`, `SUB` and `RSB` accept
+rotated immediates or register operands with
 immediate `LSL` (0–31), `LSR` or `ASR` (1–32), and `ROR` (1–31). An encoded
 zero means 32 for `LSR` and `ASR`. Shifting `0xa5000001` right by one gives
 a high byte of `0x52` with `LSR` and `0xd2` with `ASR`, which copies bit 31.
 Rotating `0x25000001` right by one yields a high byte of `0x92`. Static
 Mach-O fixtures also check counts 31 and 32 and both signs. The interpreter
 rejects conditional execution, flag updates, PC destinations, register-specified
-counts and `RRX` for these instructions. `BIC` remains immediate-only.
+counts and `RRX` for these instructions. `RSB` subtracts the first source
+from the shifted operand, so `rsb r0, r1, #0` negates `r1` modulo 2³².
 
 Unconditional `BX` accepts aligned A32 targets within executable text. A
 fixture calls a leaf with `BL` and returns with `BX LR`. `B`, `BL` and `BX`

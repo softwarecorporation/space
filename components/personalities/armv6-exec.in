@@ -142,7 +142,7 @@ fn armv6-run(text: Int, base: Int, size: Int, regs: Int, stack: Int, stack-base:
         value = armv6-ror(imm, rot)
       } else {
         let shift = insn & 0x60
-        if (insn & 0x10) != 0 || opcode == 14 { return -1 }
+        if (insn & 0x10) != 0 { return -1 }
         let rm = armv6-operand(regs, insn & 15, pc)
         let count = (insn >> 7) & 31
         if shift == 0 {
@@ -163,9 +163,11 @@ fn armv6-run(text: Int, base: Int, size: Int, regs: Int, stack: Int, stack-base:
       if opcode == 0 { value = lhs & value }
       else if opcode == 1 { value = lhs ^ value }
       else if opcode == 2 { value = lhs - value }
+      else if opcode == 3 { value = value - lhs }
       else if opcode == 4 { value = lhs + value }
       else if opcode == 12 { value = lhs | value }
       else if opcode == 14 { value = lhs & (value ^ 0xFFFFFFFF) }
+      else if opcode == 15 && rn == 0 { value = value ^ 0xFFFFFFFF }
       else if opcode != 13 || rn != 0 { return -1 }
       store32(dest, value)
     }

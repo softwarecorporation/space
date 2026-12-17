@@ -133,6 +133,12 @@ for label, instr, result in [
         ('asr-positive', 'mov r0, r1, asr #28', 6),
         ('ror-31', 'mov r0, r2, ror #31', 0x0f),
         ('orr-ror', 'orr r0, r1, r2, ror #28', 0x7f),
+        ('bic-register', 'bic r0, r1, r2', 0x30),
+        ('bic-shift', 'bic r0, r1, r2, lsl #2', 0x21),
+        ('mvn-shift', 'mvn r0, r2, lsr #24', 0x5a),
+        ('mvn-immediate', 'mvn r0, #0x40000000\n        mov r0, r0, lsr #24', 0xbf),
+        ('rsb-negate', 'rsb r0, r1, #0', 0xcb),
+        ('rsb-shift', 'rsb r0, r1, r2, lsl #4', 0x3b),
         ('and-asr', 'and r0, r1, r2, asr #28', 0x30),
         ('eor-asr', 'eor r0, r1, r2, asr #28', 0xcf),
         ('orr-lsr', 'orr r0, r1, r2, lsr #28', 0x3f)]:
@@ -266,7 +272,9 @@ for label, instr in [('pre-alias', '.long 0xe5a11004'),  # str r1,[r1,#4]!
                      ('bx-conditional', 'bxne lr'),
                      ('and-conditional', 'andne r0, r1, r2'),
                      ('orr-pc', '.long 0xe381f001'),  # orr pc,r1,#1
-                     ('bic-register', 'bic r0, r0, r1'),
+                     ('bic-register-count', 'bic r0, r1, r2, lsl r3'),
+                     ('mvn-reserved-rn', '.long 0xe1e10002'),
+                     ('rsb-flags', 'rsbs r0, r1, #0'),
                      ('register-offset', 'ldr r0, [sp, r1]'),
                      ('byte-load-pc', '.long 0xe5ddf000'), ('store-pc', 'str pc, [sp, #-4]')]:
     fixture(label, asm(instr), 'unsupported ARM instruction')
