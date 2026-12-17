@@ -136,13 +136,12 @@ def capture(mon_sock, ppm_path, png_path):
     mon_cmd(mon_sock, f"screendump {ppm_path}")
     for _ in range(40):
         if ppm_path.exists() and ppm_path.stat().st_size > 1000:
-            break
+            w, h, rgb = load_ppm(ppm_path)
+            if len(rgb) == w * h * 3:
+                save_png(png_path, w, h, rgb)
+                return Frame(w, h, rgb)
         time.sleep(0.1)
-    if not ppm_path.exists():
-        raise RuntimeError(f"screendump did not produce {ppm_path}")
-    w, h, rgb = load_ppm(ppm_path)
-    save_png(png_path, w, h, rgb)
-    return Frame(w, h, rgb)
+    raise RuntimeError(f"screendump did not finish {ppm_path}")
 
 
 def main():
@@ -526,9 +525,9 @@ def main():
         send_and_wait_frame(b"165", "base=10 value=165 ")
         decimal = shot("base-decimal")
         click(745, 460, "base=16 value=165 ")
-        send_and_wait_frame(b" a5", "base=16 value=165 ")
-        hexa = shot("base-hex")
-        assert hexa.region(885, 498, 230, 40) == decimal.region(885, 498, 230, 40)
+        send_and_wait_frame(b" ", "base=16 value=0 ")
+        send_and_wait_frame(b"a5", "base=16 value=165 ")
+        shot("base-hex", lambda f: f.region(885, 498, 230, 40) == decimal.region(885, 498, 230, 40))
         key_frame("down", "base=2 value=165 ", "base-binary")
         send_and_wait_frame(b"\x0821", "base=2 value=165 ")
         key_frame("up", "base=16 value=165 ", "base-return")
