@@ -3686,8 +3686,9 @@ Linux application startup.
 `linuxfileio`, `darwinfileio`, and `windowsfileio` run read-only file fixtures.
 They seed `foreign-read.txt` on RAM SparkFS and exercise actual Linux
 open/read/close syscalls 2/0/3, Darwin Unix-class calls 0x2000005/0x2000003/0x2000006,
-or the three Windows file imports. Both Linux variants also use `lseek` (8)
-on their own descriptors. The trusted CPL0 runner requires the storage grant
+or the three Windows file imports. The return and exit fixtures use `lseek`
+on Linux (8) and Darwin (0x20000c7). Darwin sets carry and returns a positive
+errno on failure, and clears carry on success. The trusted CPL0 runner requires the storage grant
 before checking ownership. SET, CUR and END use the RAM SparkFS cursor;
 an invalid origin or negative result returns `EINVAL` without moving it.
 The fixtures seek to byte 9 and verify the remaining 18 bytes after both

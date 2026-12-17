@@ -14,6 +14,7 @@ image:
 %define OPEN 0x2000005
 %define READ 0x2000003
 %define CLOSE 0x2000006
+%define LSEEK 0x20000c7          ; Unix class, SYS_lseek = 199
 %define WRITE 0x2000004
 %define EXIT 0x2000001
 %else
@@ -29,16 +30,17 @@ image:
 %define OPEN 2
 %define READ 0
 %define CLOSE 3
+%define LSEEK 8
 %define WRITE 1
 %define EXIT 60
+%endif
 %macro seek 3
-    mov eax, 8                    ; Linux lseek(fd, offset, whence)
+    mov eax, LSEEK
     mov rdi, %1
     mov rsi, %2
     mov edx, %3
     syscall
 %endmacro
-%endif
 %assign FAIL_STAGE 100
 %macro expect_error 1
 %assign FAIL_STAGE FAIL_STAGE + 1
@@ -85,7 +87,12 @@ entry:
     syscall
     expect_error 14
     open_readonly missing
-%ifndef FOREIGN_DARWIN
+%assign FAIL_STAGE FAIL_STAGE + 1
+    mov r13d, FAIL_STAGE
+%ifdef FOREIGN_DARWIN
+    jnc fail                      ; either EACCES or ENOENT must set carry
+    neg rax                       ; compare against the Linux errors below
+%endif
     cmp rax, -13                  ; no grant: both open and seek must fail with EACCES
     jne .granted
     seek 3, 1, 0
@@ -95,8 +102,8 @@ entry:
     syscall
     ud2
 .granted:
-%endif
-    expect_error 2
+    cmp rax, -2
+    jne fail
 %ifdef USE_OPENAT
     mov eax, 257
     mov edi, 3                    ; not an owned directory
@@ -141,10 +148,8 @@ entry:
     mov edi, 3
     syscall
     expect_error 9
-%ifndef FOREIGN_DARWIN
     seek 3, 1, 0                  ; host fd is live but not ours
     expect_error 9
-%endif
     open_readonly path
     expect_ok
     mov rbx, rax
@@ -188,7 +193,7 @@ entry:
     expect_ok
     test rax, rax
     jnz fail
-%ifndef FOREIGN_DARWIN
+    stc                           ; Darwin success must clear incoming carry
     seek rbx, -1, 2              ; SEEK_END
     expect_ok
     cmp rax, 26
@@ -218,7 +223,6 @@ entry:
     mov ecx, 18
     repe cmpsb
     jne fail
-%endif
     mov eax, CLOSE
     mov rdi, rbx
     syscall
@@ -229,10 +233,8 @@ entry:
     mov rdi, rbx
     syscall
     expect_error 9
-%ifndef FOREIGN_DARWIN
     seek rbx, 0, 0               ; closed fd
     expect_error 9
-%endif
     mov eax, WRITE
     mov edi, 1
     lea rsi, [rel buffer]

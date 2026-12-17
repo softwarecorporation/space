@@ -195,7 +195,7 @@ fn foreign-syscall-dispatch(frame: Int) -> Int {
   if (foreign-mode == 1 && num == 0) || (foreign-mode == 2 && num == 0x2000003) {
     rc = foreign-file-read(fd, buf, len)
   }
-  if foreign-mode == 1 && num == LINUX-SYS-LSEEK {
+  if (foreign-mode == 1 && num == LINUX-SYS-LSEEK) || (foreign-mode == 2 && num == 0x2000000 + DARWIN-SYS-LSEEK) {
     // Without a storage grant even probing the host descriptor table is denied.
     if cap-check(foreign-storage-cap, root-realm, cap-storage()) == 0 {
       rc = -13
@@ -281,7 +281,7 @@ fn foreign-fileio-demo(port: Int, mode: Int) -> void {
   } else {
     denied = foreign-exec(image + entry, image, 4096, mode, -1)
   }
-  if (mode == 1 && denied != 43) || (mode == 2 && denied != 102) || (mode == 3 && denied != 99) {
+  if (mode != 3 && denied != 43) || (mode == 3 && denied != 99) {
     vfs-close(host)
     serial-write-cstr(port, "foreign: file I/O capability denial FAILED\n")
     return
