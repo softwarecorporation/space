@@ -704,18 +704,25 @@ fn vol-spaciousfs-init() -> void {
   vol-name-a = alloc(SF-NAME-MAX + 1)
   vol-name-b = alloc(SF-NAME-MAX + 1)
   vol-tmp4 = alloc(4)
-  vol-sf-disk-ready = 1
-  if vol-mount-existing != 0 && load32(vol-sf-mem-disk + SF-SB-MAGIC) == SF-MAGIC {
+  if vol-mount-existing != 0 {
     mem-copy64(vol-sf-super, vol-sf-mem-disk, SF-BLOCK-SIZE / 8)
     let total = load64(vol-sf-super + SF-SB-TOTAL-BLOCKS)
     let ino-count = load32(vol-sf-super + SF-SB-INODE-COUNT)
-    if total < 2 || total > SF-MAX-TOTAL-BLOCKS || ino-count < 1 || ino-count > SF-MAX-INODE-COUNT {
-      vol-spaciousfs-format-mem-disk()
-      vol-vfs-init()
+    if load32(vol-sf-super + SF-SB-MAGIC) != SF-MAGIC || load32(vol-sf-super + SF-SB-VERSION) != SF-VERSION || load32(vol-sf-super + SF-SB-BLOCK-SIZE) != SF-BLOCK-SIZE {
+      return
+    }
+    if total != SF-MEM-DISK-BLOCKS || ino-count != SF-DEFAULT-INODE-COUNT {
       return
     }
     let bitmap-bytes = (total + 7) / 8
     let bitmap-start = load64(vol-sf-super + SF-SB-BITMAP-START)
+    let table = 2 + SF-DEFAULT-JOURNAL-BLOCKS
+    if bitmap-start != 1 || load64(vol-sf-super + SF-SB-JOURNAL-START) != 2 || load64(vol-sf-super + SF-SB-INODE-TABLE-START) != table {
+      return
+    }
+    if load64(vol-sf-super + SF-SB-DATA-START) != table + ino-count * SF-INODE-SIZE / SF-BLOCK-SIZE || load32(vol-sf-super + SF-SB-ROOT-INODE) != 0 {
+      return
+    }
     vol-sf-bitmap = alloc(bitmap-bytes)
     let i = 0
     while i < bitmap-bytes {
@@ -728,6 +735,10 @@ fn vol-spaciousfs-init() -> void {
       vol-sf-read-inode(ino)
       ino = ino + 1
     }
+    if vol-sf-is-dir(0) == 0 {
+      return
+    }
+    vol-sf-disk-ready = 1
     vol-vfs-init()
     return
   }
@@ -1192,7 +1203,6 @@ fn vol-spaciousfs-delete(path: Int) -> Int {
     j = j + 1
   }
   vol-sf-write-inode(ino)
-  vol-sf-flush-bitmap()
   return 0
 }
 
@@ -1589,7 +1599,14 @@ fn volume-entry(cap-info: Int) -> Int {
   vol-mount-existing = load64(cap-info + 40)
   vol-heap-init(heap, heap-size)
   vol-spaciousfs-init()
+  if vol-sf-disk-ready == 0 {
+    return -1
+  }
   volume-dispatch-once(page)
+  let op = load64(page + VOL-OFF-OPCODE)
+  if op == VOLUME-OP-OPEN || op == VOLUME-OP-WRITE || op == VOLUME-OP-DELETE || op == VOLUME-OP-MKDIR || op == VOLUME-OP-RMDIR || op == VOLUME-OP-RENAME {
+    vol-sf-flush-bitmap()
+  }
   store64(page + VOL-OFF-REQ-READY, 0)
   store64(page + VOL-OFF-RESP-READY, 1)
   // Busy-wait / cooperative pause while no request is pending.

@@ -28,7 +28,7 @@ VOLUME_BASE=0x60000000
 IMAGE_KIND="full"
 
 mkdir -p "$BUILD_DIR"
-echo "[0/2] Building full runtime image (kernel + display/input/volume)..."
+echo "[0/3] Building full runtime image (kernel + display/input/volume)..."
 BUILD_DIR="$BUILD_DIR" "$SCRIPT_DIR/build-runtime-components.sh" >/dev/null
 
 rm -f "$SERIAL_A" "$SERIAL_B" "$FIFO_A" "$FIFO_B" "$NVME_IMG"
@@ -102,7 +102,7 @@ start_boot() {
   exec 3>"$fifo"
 }
 
-echo "[1/2] Boot A: volume bind + multi-file shell write/read..."
+echo "[1/3] Boot A: volume bind + multi-file shell write/read..."
 start_boot "$SERIAL_A" "$FIFO_A"
 if ! wait_marker "$SERIAL_A" "$QPID" "interactive shell"; then
   if [ "$IMAGE_KIND" = "full" ]; then
@@ -135,13 +135,25 @@ for m in "  written" "alpha" "bravo" "volume: filesystem op via Volume RPC"; do
 done
 stop_qemu "$QPID" "$FIFO_A"
 
+python3 - "$NVME_IMG" <<'PY'
+import struct, sys
+with open(sys.argv[1], 'rb') as disk:
+    disk.seek(65536 * 512)
+    volume = disk.read(1048576)
+bitmap = struct.unpack_from('<Q', volume, 24)[0] * 4096
+table = struct.unpack_from('<Q', volume, 40)[0] * 4096
+root_block = struct.unpack_from('<Q', volume, table + 64)[0]
+assert 20 <= root_block < 256
+assert volume[bitmap + root_block // 8] & (1 << (root_block % 8)), 'root block marked free after flush'
+PY
+
 for m in "volume: loading NVMe backing" "volume: component init/write/read passed" \
          "volume: client bound" "volume: filesystem op via Volume RPC" \
          "  written" "alpha" "bravo"; do
   grep -qF "$m" "$SERIAL_A" || { echo "FAIL: boot A missing $m" >&2; exit 1; }
 done
 
-echo "[2/2] Boot B: remount NVMe, cat both files..."
+echo "[2/3] Boot B: remount NVMe, cat both files..."
 start_boot "$SERIAL_B" "$FIFO_B"
 if ! wait_marker "$SERIAL_B" "$QPID" "interactive shell"; then
   echo "FAIL: boot B shell missing" >&2
@@ -170,7 +182,24 @@ for m in "volume: persistent mount passed" "alpha" "bravo"; do
   grep -qF "$m" "$SERIAL_B" || { echo "FAIL: boot B missing $m" >&2; exit 1; }
 done
 
-echo "PASS: volume-ready multi-file shell soak (write a/b, reboot, cat both)"
+echo "[3/3] Boot C: reject a damaged volume without formatting it..."
+NVME_IMG="$BUILD_DIR/damaged.img"
+cp "$BUILD_DIR/nvme.img" "$NVME_IMG"
+# Zero the inode count, leaving the magic intact.
+printf '\000\000\000\000' | dd of="$NVME_IMG" bs=1 seek=$((65536 * 512 + 20)) conv=notrunc 2>/dev/null
+before=$(cksum <"$NVME_IMG")
+start_boot "$BUILD_DIR/serial-c.log" "$FIFO_A"
+if ! wait_marker "$BUILD_DIR/serial-c.log" "$QPID" "interactive shell"; then
+  stop_qemu "$QPID" "$FIFO_A"
+  exit 1
+fi
+stop_qemu "$QPID" "$FIFO_A"
+grep -qF 'volume: NVMe backing loaded' "$BUILD_DIR/serial-c.log"
+if grep -qF 'volume: client bound' "$BUILD_DIR/serial-c.log" || [ "$(cksum <"$NVME_IMG")" != "$before" ]; then
+  echo 'FAIL: damaged volume was mounted or changed' >&2
+  exit 1
+fi
+echo "PASS: volume-ready multi-file shell soak and damaged backing preservation"
 echo "  path: shell write/cat → filesystem.in volume-ready → Volume RPC → NVMe LBA backing"
 echo "  image: $IMAGE_KIND"
 if [ "$IMAGE_KIND" = "full" ]; then
