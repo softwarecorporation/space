@@ -1,6 +1,9 @@
 # Space browser demo (v86)
 
-`website/` is an Alpenglow-style [moonshine](https://github.com/softwarecorporation/moonshine) site: ghostty-web serial console + [v86](https://github.com/copy/v86) with a 32-bit multiboot image built from this repo. Bun serves React 19 rendered through `@tschk/moonshine-react`; `bun run build` emits a static `dist/`.
+`website/` renders two static pages with Bun, React 19 and [moonshine](https://github.com/softwarecorporation/moonshine).
+
+- `/` shows four 1920×1080 QEMU captures from Space `6d75976c`. The [x86_64 desktop](desktop-shells.md) has 13 windowed apps inside one desktop component. The standard image's 15 `runapp` entries include that component. [SpaciousFS](spaciousfs.md) supports offline encrypted, compressed archives on the host, not those features on live volumes.
+- `/console/` alone loads ghostty-web and [v86](https://github.com/copy/v86). It boots a separate i386 kernel with a serial shell and a temporary in-memory filesystem. It has no desktop or SpaciousFS. The guest's bundled `DATA-ABOUT` text still describes an older desktop; use the desktop contract for current names and counts.
 
 ## Build
 
@@ -42,23 +45,17 @@ The website script reuses an existing release binary, so rebuild after changing
 compiler revisions. A published compiler release without this fix still refuses
 the image. Space retains its protected-mode trampoline and existing kernel.
 
-### Mobile navigation
-
-The header has two destinations: the Space releases page and `tsc.hk`.
-At 390×844 both fit on one line, from x164 to x376, with no clipping or overlap.
-Keep the existing links rather than adding a mobile page switcher. Recheck this
-decision if the site gains more destinations.
-
 ## Layout
 
 ```
-src/App.tsx       page markup
+src/App.tsx       desktop overview and links to original captures
+src/Console.tsx   serial console mount points
 src/styles.ts     global CSS
 src/document.ts   route artifact + document assembly
 src/shell.js      browser entry (bundled to dist/shell.js)
 src/build.ts      static build → dist/
 src/server.ts     Bun dev/preview server
-public/           static assets (fonts, v86 kernel + runtime)
+public/           static assets (desktop captures, fonts, v86 kernel + runtime)
 ```
 
 ## Architecture
@@ -72,15 +69,20 @@ public/           static assets (fonts, v86 kernel + runtime)
 
 ## Deploy
 
-The site is configured for Cloudflare Pages via Wrangler:
+Cloudflare Pages serves `space.tsc.hk` from the direct-upload project `space`
+(`space-2i5.pages.dev`, production branch `main`). A Git push does not publish
+the site. Before release, check the account, custom domain and current production
+deployment ID in Pages. Record that ID for rollback. After approval, upload the
+tested `website/dist/` without rebuilding it:
 
 ```bash
 cd website
-bun run deploy
+CLOUDFLARE_ACCOUNT_ID="${CLOUDFLARE_ACCOUNT_ID_UNDIVISIBLE:?}" bunx wrangler pages deploy dist --project-name space --branch main --commit-hash "$(git rev-parse HEAD)"
 ```
 
-- Project name: `space`
-- Domain: `https://space.tsc.hk`
+Repeat the browser checks below on production. If they fail, open the project's
+Deployments tab, select the recorded production deployment, choose **Rollback to
+this deployment**, and verify the restored site.
 
 ## Verification
 
@@ -90,5 +92,7 @@ bun run deploy
 - Kernel state gate: from the repository root, `python3 scripts/check-v86-shell.py`
   boots the built website image in QEMU and checks persistent command history.
   It does not compile or substitute another image.
-- Browser test: `bun run dev`, then open the local URL and wait for the serial banner
+- Browser test: check `/` at desktop and narrow widths, open a full-size capture,
+  then follow **Try the 32-bit shell**. Wait for the serial prompt, type `echo space`,
+  check for `space` on its own line and return via the Space link.
 - Live site: `https://space.tsc.hk`
