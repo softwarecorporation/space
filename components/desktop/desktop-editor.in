@@ -9,6 +9,9 @@ struct EditorDocument {
   Int name
   Int buf
   Int len
+  Int original
+  Int inode
+  Int created
   Int dirty
   Int status
   Int readonly
@@ -19,10 +22,12 @@ struct EditorDocument {
 }
 
 var documents: [EditorDocument] = array-repeat(EditorDocument {
+  original: 0, inode: 0, created: 0,
   name: 0, buf: 0, len: 0, dirty: 0, status: 0, readonly: 0, caret: 0, top: 0, left: 0, goal: -1
 }, FILES-MAX)
 var tab: Int = 0
 var tab-count: Int = 0
+var notes-check: Int = 0
 
 fn notes-open(name: Int) -> void {
   let i = 0
@@ -34,21 +39,35 @@ fn notes-open(name: Int) -> void {
   let buf = desk-alloc(NOTES-MAX + 1)
   let path = desk-alloc(FILES-NAME-LEN)
   desk-cstr-copy(path, name, FILES-NAME-LEN)
+  let inode = sf-lookup-path(path)
+  let created = 0
+  let size = -1
+  if inode >= 0 {
+    let addr = sf-inode-addr(inode)
+    created = load64(addr + DSF-IN-CTIME)
+    size = load64(addr + DSF-IN-SIZE)
+  }
   let len = fs-read-file(path, buf, NOTES-MAX)
   let status = desk-alloc(16)
   store8(status, 0)
   let readonly = 0
   if len < 0 {
     len = 0
-    if tab-count != 0 { readonly = 1; desk-cstr-copy(status, desk-cstr-ptr("Read failed"), 16) }
-  } else if len == NOTES-MAX || reader-is-binary(buf, len) != 0 {
+    if inode >= 0 || tab-count != 0 { readonly = 1; desk-cstr-copy(status, desk-cstr-ptr("Read failed"), 16) }
+  } else if len != size || len == NOTES-MAX || reader-is-binary(buf, len) != 0 {
     readonly = 1
     desk-cstr-copy(status, desk-cstr-ptr("Read only"), 16)
   }
   store8(buf + len, 0)
+  let original = 0
+  if readonly == 0 {
+    original = desk-alloc(NOTES-MAX)
+    desk-cstr-copy(original, buf, NOTES-MAX)
+  }
   tab = tab-count
   documents[tab] = EditorDocument {
     name: path, buf: buf, len: len, dirty: 0, status: status, readonly: readonly,
+    original: original, inode: inode, created: created,
     caret: 0, top: 0, left: 0, goal: -1
   }
   tab-count += 1
@@ -89,17 +108,48 @@ fn notes-tabs(x: Int, y: Int, width: Int, mx: Int) -> Int {
   return 0
 }
 
+fn notes-matches(name: Int, inode: Int, expected: Int) -> Int {
+  if inode < 0 { return 0 }
+  let len = desk-cstr-len(expected, NOTES-MAX)
+  if load64(sf-inode-addr(inode) + DSF-IN-SIZE) != len { return 0 }
+  if fs-read-file(name, notes-check, NOTES-MAX) != len { return 0 }
+  let i = 0
+  while i < len {
+    if load8(notes-check + i) != load8(expected + i) { return 0 }
+    i += 1
+  }
+  return 1
+}
+
+fn notes-unchanged() -> Int {
+  let doc = documents[tab]
+  let inode = sf-lookup-path(doc.name)
+  if inode != doc.inode { return 0 }
+  // Only the initial notes.txt tab can start without a backing file.
+  if inode < 0 { return 1 }
+  if load64(sf-inode-addr(inode) + DSF-IN-CTIME) != doc.created { return 0 }
+  return notes-matches(doc.name, inode, doc.original)
+}
+
 fn notes-save() -> void {
   let doc = documents[tab]
-  if doc.readonly != 0 { return }
-  if fs-write-file(doc.name, doc.buf, doc.len) >= 0 {
+  if doc.readonly != 0 || doc.dirty == 0 { return }
+  desk-dirty = 1
+  if notes-unchanged() == 0 {
+    desk-cstr-copy(doc.status, desk-cstr-ptr("File changed"), 16)
+    return
+  }
+  desk-cstr-copy(doc.status, desk-cstr-ptr("Save failed"), 16)
+  if fs-write-file(doc.name, doc.buf, doc.len) < 0 { return }
+  let inode = sf-lookup-path(doc.name)
+  if notes-matches(doc.name, inode, doc.buf) != 0 {
+    documents[tab].inode = inode
+    documents[tab].created = load64(sf-inode-addr(inode) + DSF-IN-CTIME)
+    desk-cstr-copy(doc.original, doc.buf, NOTES-MAX)
     documents[tab].dirty = 0
     store8(doc.status, 0)
     files-scan-root()
-  } else {
-    desk-cstr-copy(doc.status, desk-cstr-ptr("Save failed"), 16)
   }
-  desk-dirty = 1
   return
 }
 

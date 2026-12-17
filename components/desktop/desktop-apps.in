@@ -31,6 +31,7 @@ const DSF-DIR-HEAD = 8
 const DSF-DIR-SIZE = 32
 const DSF-IN-TYPE = 0
 const DSF-IN-SIZE = 16
+const DSF-IN-CTIME = 32
 const DSF-TYPE-DIR = 2
 
 // --- Terminal state ---
@@ -247,6 +248,7 @@ fn apps-init() -> void {
   }
   files-scan-root()
 
+  notes-check = desk-alloc(NOTES-MAX)
   notes-open(desk-cstr-ptr("notes.txt"))
 
   calc-buf = desk-alloc(64)
@@ -681,15 +683,19 @@ fn app-click-files(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> void
   // "+ New File" button
   if mx >= cx + 12 && mx < cx + sb-w - 12 && my >= by && my < by + 32 {
     let nb = term-scratch
-    let p = desk-cstr-copy(nb, desk-cstr-ptr("file-"), 16)
-    p += desk-fmt-dec(nb + p, files-new-seq)
-    desk-cstr-copy(nb + p, desk-cstr-ptr(".txt"), 8)
-    files-new-seq += 1
-    let body = desk-cstr-ptr("Created from Space Files app.\n")
-    fs-write-file(nb, body, desk-cstr-len(body, 64))
-    files-scan-root()
-    desk-dirty = 1
-    return
+    while true {
+      let p = desk-cstr-copy(nb, desk-cstr-ptr("file-"), 16)
+      p += desk-fmt-dec(nb + p, files-new-seq)
+      desk-cstr-copy(nb + p, desk-cstr-ptr(".txt"), 8)
+      files-new-seq += 1
+      if sf-lookup-path(nb) < 0 {
+        let body = desk-cstr-ptr("Created from Space Files app.\n")
+        fs-write-file(nb, body, desk-cstr-len(body, 64))
+        files-scan-root()
+        desk-dirty = 1
+        return
+      }
+    }
   }
   // "Delete Selected" button
   if mx >= cx + 12 && mx < cx + sb-w - 12 && my >= by + 40 && my < by + 70 {
