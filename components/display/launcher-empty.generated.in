@@ -1,4 +1,4 @@
 package space.display
 
-// Native View IR from ui/launcher-empty.crepus via scripts/crepus_view.py.
+// Native View IR from ui/shell/launcher/launcher-empty.crepus via scripts/crepus_view.py.
 const VIEW-LAUNCHER-EMPTY = "{\"version\":7,\"root\":[{\"kind\":\"text\",\"content\":\"\",\"bind\":\"title\",\"style\":{\"classes\":[\"text-center\",\"text-[16px]\",\"text-[#f4f4f5]\"],\"fontSize\":16.0,\"textAlign\":\"center\",\"foregroundColor\":\"#f4f4f5\"}}]}"

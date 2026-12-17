@@ -1,4 +1,4 @@
 package space.display
 
-// Native View IR from ui/launcher-search.crepus via scripts/crepus_view.py.
+// Native View IR from ui/shell/launcher/launcher-search.crepus via scripts/crepus_view.py.
 const VIEW-LAUNCHER-SEARCH = "{\"version\":7,\"root\":[{\"kind\":\"input\",\"placeholder\":\"Search windows and commands…\",\"bind\":\"query\",\"multiline\":false,\"secure\":false,\"style\":{\"inputType\":\"search\",\"classes\":[\"text-[16px]\",\"text-[#f4f4f5]\"],\"fontSize\":16.0,\"foregroundColor\":\"#f4f4f5\"}}]}"

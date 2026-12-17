@@ -131,9 +131,9 @@ command is a separate 32-bit implementation with its own in-memory storage.
   SpaciousFS Tasks, Component Graph).
 - `components/desktop/desktop-reader.in`: bounded SpaciousFS snapshots and document scrolling.
 - `components/desktop/desktop-calendar.in`: month browsing and the shared
-  [Crepus day grid](../ui/calendar-day.crepus) for Calendar and Orbit's clock.
+  [Crepus day grid](../ui/apps/calendar/calendar-day.crepus) for Calendar and Orbit's clock.
 - `components/desktop/desktop-radix.in`: shared unsigned value and input handling for
-  [conversion rows](../ui/radix-row.crepus) and [keyboard hints](../ui/radix-hint.crepus).
+  [conversion rows](../ui/apps/radix/radix-row.crepus) and [keyboard hints](../ui/apps/radix/radix-hint.crepus).
 - `components/desktop/desktop-gnome.in`: Orbit chrome, Overview, Dash, and popovers.
 - `components/desktop/desktop-alpenglowed.in`: numbered workspace strip, command bar, and
   tiled stage.

@@ -1,4 +1,4 @@
 package space.app
 
-// Native View IR from ui/radix-hint.crepus via scripts/crepus_view.py.
+// Native View IR from ui/apps/radix/radix-hint.crepus via scripts/crepus_view.py.
 const VIEW-RADIX-HINT = "{\"version\":7,\"root\":[{\"kind\":\"stack\",\"axis\":\"row\",\"spacing\":12.0,\"alignItems\":\"center\",\"justifyContent\":\"between\",\"style\":{\"classes\":[\"flex\",\"flex-row\",\"items-center\",\"justify-between\",\"gap-3\"],\"flexDirection\":\"row\"},\"children\":[{\"kind\":\"text\",\"content\":\"\",\"bind\":\"title\",\"style\":{\"classes\":[\"text-[13px]\",\"text-[#a1a1aa]\"],\"fontSize\":13.0,\"foregroundColor\":\"#a1a1aa\"}},{\"kind\":\"text\",\"content\":\"\",\"bind\":\"detail\",\"style\":{\"classes\":[\"text-[13px]\",\"text-[#e4e4e7]\"],\"fontSize\":13.0,\"foregroundColor\":\"#e4e4e7\"}}]}]}"

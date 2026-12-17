@@ -180,10 +180,10 @@ tested CPL3/MPU gates, or arbitrary foreign app compatibility claim is implied.
 
 ## 2026-12-16: Live native View IR
 
-Edit `ui/launcher-row.crepus`, then run `python3 scripts/crepus_view.py` with
+Edit `ui/shell/launcher/launcher-row.crepus`, then run `python3 scripts/crepus_view.py` with
 the CI-pinned Crepuscularity 0.16.5 CLI. Commit the template and its generated
 data together. `python3 scripts/crepus_view.py --check` compares fresh native
-IR with the embedded constants. `ui/desktop.crepus` remains a preview fixture.
+IR with the embedded constants. `ui/preview/desktop.crepus` remains a preview fixture.
 
 `components/crepus-view.in` reads compact View IR v7 directly in the surface
 owner. The build accepts a single centered button with an `open` action and a
@@ -201,16 +201,16 @@ Verify selected and filtered labels, keyboard and pointer focus and dismissal.
 The rest of the Classic desktop still uses native drawing. Further migration
 needs additional native node and layout support, not generated screen routines.
 
-The Classic launcher also renders `ui/launcher-footer.crepus` through the same
+The Classic launcher also renders `ui/shell/launcher/launcher-footer.crepus` through the same
 driver. The selected result determines whether Enter focuses a window or runs
 a command. An empty search result offers editing and dismissal instead. The
 launcher gate checks all three states and exercises focus and tiling.
 
-`ui/launcher-empty.crepus` now centers the empty message in the results area.
+`ui/shell/launcher/launcher-empty.crepus` now centers the empty message in the results area.
 The QEMU launcher check measures the visible text bounds after an unmatched
 query and Enter.
 
-`ui/launcher-search.crepus` supplies the input, placeholder and text style.
+`ui/shell/launcher/launcher-search.crepus` supplies the input, placeholder and text style.
 Classic keeps the 32-byte query and passes its visible suffix to the driver.
 The launcher gate clears a failed query and checks that the placeholder and
 caret return. `scripts/check-display-output-text.py` exercises a wide query
@@ -229,7 +229,7 @@ the 12-slot table.
 ## Orbit appearance, 2026-12-16
 
 Launch the floating desktop with `desktop orbit`. Terminal opens with a
-Space ASCII wordmark. Settings renders `ui/appearance-preset.crepus` through
+Space ASCII wordmark. Settings renders `ui/apps/settings/appearance-preset.crepus` through
 the shared View IR driver with SCI-local text and fill functions. Both shells
 use the same session state. Wallpaper rasterization and the existing accent
 swatches still use native drawing. The desktop shell gate checks selection,
@@ -266,6 +266,6 @@ The packager checks each action against its template. The desktop gate
 clicks Edit in both shells and checks that a binary selection removes the
 action and leaves Enter routed to Hex Inspector.
 
-Files and the editor share `ui/keycap.crepus`. The shell gate checks Ctrl
+Files and the editor share `ui/shared/keycap.crepus`. The shell gate checks Ctrl
 press and release, moving between Edit and Open, and the save shortcut
 disappearing after a write. Other apps still use plain shortcut labels.

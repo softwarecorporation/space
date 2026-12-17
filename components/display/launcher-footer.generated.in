@@ -1,4 +1,4 @@
 package space.display
 
-// Native View IR from ui/launcher-footer.crepus via scripts/crepus_view.py.
+// Native View IR from ui/shell/launcher/launcher-footer.crepus via scripts/crepus_view.py.
 const VIEW-LAUNCHER-FOOTER = "{\"version\":7,\"root\":[{\"kind\":\"stack\",\"axis\":\"row\",\"spacing\":12.0,\"alignItems\":\"center\",\"justifyContent\":\"between\",\"style\":{\"classes\":[\"flex\",\"flex-row\",\"items-center\",\"justify-between\",\"px-5\",\"gap-3\"],\"paddingHorizontal\":20.0,\"flexDirection\":\"row\"},\"children\":[{\"kind\":\"text\",\"content\":\"\",\"bind\":\"title\",\"style\":{\"classes\":[\"text-[13px]\",\"text-[#a1a1aa]\"],\"fontSize\":13.0,\"foregroundColor\":\"#a1a1aa\"}},{\"kind\":\"text\",\"content\":\"\",\"bind\":\"detail\",\"style\":{\"classes\":[\"text-[13px]\",\"text-[#f4f4f5]\"],\"fontSize\":13.0,\"foregroundColor\":\"#f4f4f5\"}}]}]}"

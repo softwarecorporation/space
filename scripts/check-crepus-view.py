@@ -69,7 +69,7 @@ def check_reader(compiler, ir):
     paint(row, 30, 32, 90, [(19, 39, 37, 18, 10, 0xabcdef)])
 
     # Exercise the actual packed UTF-8 literal, including the two JSON quoting layers.
-    search_path = crepus_view.ROOT / 'ui/launcher-search.crepus'
+    search_path = crepus_view.ROOT / 'ui/shell/launcher/launcher-search.crepus'
     packed = crepus_view.embed(search_path, 'space.display').decode()
     data = json.loads(packed.split(' = ', 1)[1])
     search = store(data)
@@ -151,7 +151,7 @@ fn main()->Int{{
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--in', dest='compiler', required=True)
 args = parser.parse_args()
-template = crepus_view.ROOT / 'ui/launcher-row.crepus'
+template = crepus_view.ROOT / 'ui/shell/launcher/launcher-row.crepus'
 ir = json.loads(subprocess.check_output(['crepus', 'native', 'ir', template]))
 if ir.get('version') != 7:
     sys.exit(f"expected native View IR v7, got {ir.get('version')!r}")

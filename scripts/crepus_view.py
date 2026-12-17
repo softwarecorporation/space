@@ -9,11 +9,18 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 OWNERS = {
-    'display': ('space.display', ('launcher-row', 'launcher-empty', 'launcher-footer', 'launcher-search')),
-    'desktop': ('space.app', ('appearance-preset', 'files-open', 'files-edit', 'files-row', 'gnome-result', 'alp-result',
-                              'calendar-day', 'calendar-label', 'calendar-control', 'radix-row', 'radix-hint', 'task-row',
-                              'editor-tab', 'editor-status', 'keycap',
-                              'reader-header', 'reader-status', 'reader-message')),
+    'display': ('space.display', (
+        'shell/launcher/launcher-row', 'shell/launcher/launcher-empty',
+        'shell/launcher/launcher-footer', 'shell/launcher/launcher-search',
+    )),
+    'desktop': ('space.app', (
+        'apps/settings/appearance-preset', 'apps/files/files-open', 'apps/files/files-edit',
+        'apps/files/files-row', 'gnome-result', 'alp-result',
+        'apps/calendar/calendar-day', 'apps/calendar/calendar-label', 'apps/calendar/calendar-control',
+        'apps/radix/radix-row', 'apps/radix/radix-hint', 'apps/tasks/task-row',
+        'apps/editor/editor-tab', 'apps/editor/editor-status', 'shared/keycap',
+        'reader-header', 'reader-status', 'reader-message',
+    )),
 }
 
 
@@ -105,7 +112,7 @@ def embed(path, package):
     require((node['kind'] == 'input') == (path.stem == 'launcher-search'), 'input does not match host bindings')
     data = json.dumps(ir, separators=(',', ':'), ensure_ascii=False)
     require('\\' not in data and len(data.encode()) <= 8192, 'expected compact IR without escaped strings, at most 8192 bytes')
-    return (f'package {package}\n\n// Native View IR from ui/{path.name} via scripts/crepus_view.py.\n'
+    return (f'package {package}\n\n// Native View IR from {path.relative_to(ROOT)} via scripts/crepus_view.py.\n'
             f'const VIEW-{path.stem.upper()} = {json.dumps(data, ensure_ascii=False)}\n').encode()
 
 
@@ -119,7 +126,7 @@ def main():
     for owner, (package, names) in OWNERS.items():
         for name in names:
             src = ROOT / 'ui' / f'{name}.crepus'
-            dest = ROOT / 'components' / owner / f'{name}.generated.in'
+            dest = ROOT / 'components' / owner / f'{src.stem}.generated.in'
             if args.templates and src not in requested:
                 continue
             if not args.templates and not src.exists() and not dest.exists():
