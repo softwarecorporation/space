@@ -188,7 +188,7 @@ fn app-key-notes(ch: Int) -> void {
     documents[tab].caret = doc.caret + 1
   }
   documents[tab].dirty = 1
-  desk-cstr-copy(doc.status, desk-cstr-ptr("Ctrl+S"), 16)
+  store8(doc.status, 0)
   return
 }
 
@@ -269,6 +269,13 @@ fn app-render-notes(x: Int, y: Int, w: Int, h: Int) -> void {
     n += desk-cstr-copy(info + n, desk-cstr-ptr("     "), 6)
     desk-cstr-copy(info + n, doc.status, 16)
   }
-  view-paint(VIEW-EDITOR-STATUS, x, y + h - 24, w, 24, desk-num-buf, info, 0)
+  let footer = y + h - 24
+  let width = w
+  if doc.dirty != 0 {
+    width -= 72
+    view-paint(VIEW-EDITOR-STATUS, x + width, footer, 72, 24, desk-cstr-ptr(""), desk-cstr-ptr(""), 0)
+    ctrl-shortcut(APP-NOTES, x + width, footer + 2, desk-cstr-ptr("S"), shortcut-hover(APP-NOTES, x + w - 88, footer, 88, 24))
+  }
+  view-paint(VIEW-EDITOR-STATUS, x, footer, width, 24, desk-num-buf, info, 0)
   return
 }

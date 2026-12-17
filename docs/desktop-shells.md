@@ -67,7 +67,10 @@ switches between shells.
 3. **Text Editor**: start in `/notes.txt` or edit a file from Files.
    Click a tab or use Ctrl+N and Ctrl+P to switch documents. Each tab
    keeps its edits, caret and scroll position. An asterisk marks unsaved edits.
-   Press Ctrl+S or click the Ctrl+S hint to save the active file to SpaciousFS.
+   Press Ctrl+S or click its keycaps to save the active file to SpaciousFS.
+   The keycaps disappear after a successful save. In Files and the editor,
+   hovering highlights the whole shortcut. Holding Ctrl highlights just that
+   key in the focused window.
    Click to place the caret or use arrows, Home and End. Backspace and Delete
    remove one decoded character or join lines. The numbered viewport follows
    the caret in both axes. The status bar shows line, column, words and bytes.
@@ -108,7 +111,7 @@ switches between shells.
 
 `runapp notes` and the windowed editor share bounded insert and erase operations
 in `components/text/text-edit.in`. The serial app also has Ctrl+F search and
-a Ctrl+E command prompt. Both edit one file. The browser demo's `vro <file>`
+a Ctrl+E command prompt. It edits one file at a time. The browser demo's `vro <file>`
 command is a separate 32-bit implementation with its own in-memory storage.
 
 ## Module Ownership

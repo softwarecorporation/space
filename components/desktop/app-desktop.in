@@ -170,8 +170,11 @@ fn desk-ps2-decode(sc: Int) -> Int {
   }
   if sc == 0x2A || sc == 0x36 { kbd-shift = 1; return -1 }
   if sc == 0xAA || sc == 0xB6 { kbd-shift = 0; return -1 }
-  if sc == 0x1D { kbd-ctrl = 1; return -1 }
-  if sc == 0x9D { kbd-ctrl = 0; return -1 }
+  if sc == 0x1D || sc == 0x9D {
+    if sc == 0x1D { kbd-ctrl = 1 } else { kbd-ctrl = 0 }
+    desk-dirty = 1
+    return -1
+  }
   if (sc & 0x80) != 0 { return -1 } // Key release
 
   if sc == 0x01 { return 27 }  // Escape

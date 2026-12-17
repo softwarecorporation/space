@@ -265,3 +265,7 @@ Files now binds separate Crepus `edit` and `open` buttons in the path bar.
 The packager checks each action against its template. The desktop gate
 clicks Edit in both shells and checks that a binary selection removes the
 action and leaves Enter routed to Hex Inspector.
+
+Files and the editor share `ui/keycap.crepus`. The shell gate checks Ctrl
+press and release, moving between Edit and Open, and the save shortcut
+disappearing after a write. Other apps still use plain shortcut labels.

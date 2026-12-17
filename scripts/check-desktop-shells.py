@@ -290,6 +290,19 @@ def main():
         preview = shot("files-edit")
         # README has three lines. The last two wrap, leaving Settings on row five.
         assert any(preview.getpixel((x, y))[0] > 150 for x in range(798, 880) for y in range(681, 701)), "clipped preview"
+        idle, lit = (65, 65, 71), (228, 228, 231)
+        ctrl, letter, enter = (815, 495), (850, 495), (934, 495)
+        assert all(preview.getpixel(pt) == idle for pt in (ctrl, letter, enter))
+        mon_cmd(mon, "sendkey ctrl 2000")
+        held = shot("files-ctrl", lambda f: f.getpixel(ctrl) == lit)
+        assert held.getpixel(letter) == idle
+        shot("files-release", lambda f: f.getpixel(ctrl) == idle)
+        move(890, 502)
+        opened = shot("files-open-hover", lambda f: f.getpixel(enter) == lit)
+        assert opened.getpixel(ctrl) == idle
+        move(780, 502)
+        edit = shot("files-edit-hover", lambda f: f.getpixel(letter) == lit)
+        assert edit.getpixel(ctrl) == lit and edit.getpixel(enter) == idle
         click(820, 502, "modified=0 bytes=89")
         click(965, 111, "modified=1 bytes=82")
         send_and_wait_frame(b"\x0fREADME.md\r", "focus=Files ws=0 placement=0 selected=1")
@@ -299,9 +312,13 @@ def main():
         send_and_wait_frame(b"\x0e", "modified=0 bytes=89")
         send_and_wait_frame(b"\x10", "modified=1 bytes=82")
         move(860, 400)
-        shot("editor-tabs")
+        assert shot("editor-tabs").getpixel((1614, 546)) == idle
+        move(1650, 552)
+        shot("editor-save-hover", lambda f: f.getpixel((1614, 546)) == lit)
+        move(860, 400)
         send_and_wait_frame(b"\x13", "modified=0 bytes=82")
         saved = capture(mon, out_dir / "frame.ppm", out_dir / "editor-saved.png")
+        assert saved.getpixel((1614, 546)) not in (idle, lit)
         assert saved.region(930, 100, 130, 26) != modified.region(930, 100, 130, 26), "unchanged file tab"
         send_and_wait_frame(b"\x0fnotes.txt", "ov=1 qs=0 cal=0 bar=1 q=9")
         capture(mon, out_dir / "frame.ppm", out_dir / "gnome-file.png")

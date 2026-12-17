@@ -1,6 +1,7 @@
 package space.app
 
 import "appearance-preset.generated.in"
+import "keycap.generated.in"
 import "files-open.generated.in"
 import "files-edit.generated.in"
 import "desktop-radix.in"
@@ -531,14 +532,37 @@ fn files-edit-selected() -> void {
   return
 }
 
+fn shortcut-hover(role: Int, x: Int, y: Int, w: Int, h: Int) -> Int {
+  if view-contains(x, y, w, h, ptr-x, ptr-y) == 0 { return 0 }
+  if desk-shell-mode == SHELL-GNOME {
+    if gnome-overview != 0 || gnome-qs-open != 0 || gnome-cal-open != 0 { return 0 }
+  } else if alp-bar-open != 0 { return 0 }
+  let hit = wm-hit-test(ptr-x, ptr-y)
+  if hit < 0 || windows[hit].role != role { return 0 }
+  return 1
+}
+
+fn ctrl-shortcut(role: Int, x: Int, y: Int, key: Int, hover: Int) -> void {
+  let held = hover
+  if kbd-ctrl != 0 && wm-focused >= 0 && windows[wm-focused].role == role { held = 1 }
+  view-paint(VIEW-KEYCAP, x, y, 32, 20, desk-cstr-ptr("Ctrl"), 0, held)
+  view-paint(VIEW-KEYCAP, x + 35, y, 20, 20, key, 0, hover)
+  return
+}
+
 fn files-actions(x: Int, y: Int, w: Int, mx: Int, my: Int) -> void {
   if w < 320 || files-count == 0 { return }
   let open-x = x + w - 208
   let edit-x = open-x - 108
   let edit = w >= 416 && files-can-edit() != 0
   if mx < 0 {
-    view-paint(VIEW-FILES-OPEN, open-x, y, 108, 26, desk-cstr-ptr("Open  Enter"), 0, 0)
-    if edit { view-paint(VIEW-FILES-EDIT, edit-x, y, 108, 26, desk-cstr-ptr("Edit  Ctrl+E"), 0, 0) }
+    view-paint(VIEW-FILES-OPEN, open-x, y, 54, 26, desk-cstr-ptr("Open"), 0, 0)
+    let hover = shortcut-hover(APP-FILES, open-x, y, 108, 26)
+    view-paint(VIEW-KEYCAP, open-x + 52, y + 3, 44, 20, desk-cstr-ptr("Enter"), 0, hover)
+    if edit {
+      view-paint(VIEW-FILES-EDIT, edit-x, y, 44, 26, desk-cstr-ptr("Edit"), 0, 0)
+      ctrl-shortcut(APP-FILES, edit-x + 42, y + 3, desk-cstr-ptr("E"), shortcut-hover(APP-FILES, edit-x, y, 108, 26))
+    }
   } else if view-hit(VIEW-FILES-OPEN, open-x, y, 108, 26, mx, my, "open") != 0 {
     files-open-selected()
   } else if edit && view-hit(VIEW-FILES-EDIT, edit-x, y, 108, 26, mx, my, "edit") != 0 {
