@@ -63,7 +63,8 @@ switches between shells.
 2. **Files**: preview, create and delete files on SpaciousFS. Choose Open or
    press Enter for Reader or Hex Inspector. For text files under 16 KiB,
    choose Edit beside Open or press Ctrl+E. Narrow windows hide the Edit
-   label but keep the shortcut.
+   label but keep the shortcut. When rows extend beyond the tile, the path
+   bar shows the visible range (for example, `2-4 of 4`). Use Up and Down to scroll.
 3. **Text Editor**: start in `/notes.txt` or edit a file from Files.
    Click a tab or use Ctrl+N and Ctrl+P to switch documents. Each tab
    keeps its edits, caret and scroll position. An asterisk marks unsaved edits.

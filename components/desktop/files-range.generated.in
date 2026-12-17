@@ -1,0 +1,4 @@
+package space.app
+
+// Native View IR from ui/apps/files/files-range.crepus via scripts/crepus_view.py.
+const VIEW-FILES-RANGE = "{\"version\":7,\"root\":[{\"kind\":\"text\",\"content\":\"\",\"bind\":\"title\",\"style\":{\"classes\":[\"text-right\",\"text-[13px]\",\"text-[#a1a1aa]\"],\"fontSize\":13.0,\"textAlign\":\"trailing\",\"foregroundColor\":\"#a1a1aa\"}}]}"

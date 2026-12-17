@@ -15,7 +15,7 @@ OWNERS = {
     )),
     'desktop': ('space.app', (
         'apps/settings/appearance-preset', 'apps/files/files-open', 'apps/files/files-edit',
-        'apps/files/files-row', 'gnome-result', 'alp-result',
+        'apps/files/files-range', 'gnome-result', 'alp-result',
         'apps/calendar/calendar-day', 'apps/calendar/calendar-label', 'apps/calendar/calendar-control',
         'apps/radix/base-converter', 'apps/tasks/task-row',
         'apps/editor/editor-tab', 'apps/editor/editor-status', 'shared/keycap',

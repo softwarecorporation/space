@@ -476,6 +476,12 @@ def check_shells(args, short_tiles):
         send_and_wait_frame(b"\x1b", "m=1 ov=0 qs=0 cal=0 bar=0")
         tiled = capture(mon, out_dir / "frame.ppm", out_dir / "alpenglowed-tiled.png")
         check_terminal_header(tiled, 14, 46, 939, 32)
+        # Three visible rows out of four. Moving off the last item scrolls
+        # back to the first page without changing the directory count.
+        click(1220, 232, "focus=Files ws=0 placement=0 selected=3")
+        first_page = key_frame("up", "selected=2", "files-first-page")
+        last_page = key_frame("down", "selected=3", "files-last-page")
+        assert first_page.region(1794, 96, 84, 24) != last_page.region(1794, 96, 84, 24), "missing visible file range"
         click(1628, 108, "modified=0 bytes=82")
         shot("alpenglowed-edit")
         wide = key_frame("meta_l-right", "split=60", "alpenglowed-wide")

@@ -4,6 +4,7 @@ import "appearance-preset.generated.in"
 import "keycap.generated.in"
 import "files-open.generated.in"
 import "files-edit.generated.in"
+import "files-range.generated.in"
 import "desktop-radix.in"
 import "desktop-calendar.in"
 import "desktop-editor.in"
@@ -514,8 +515,12 @@ fn app-key-terminal(ch: Int) -> void {
 // 2. Files App (Libadwaita Split-View SpaciousFS Browser)
 // ============================================================================
 
-fn files-first-row(ch: Int) -> Int {
-  let rows = (ch - 67) / 40
+fn files-visible-rows(ch: Int) -> Int {
+  if ch < 107 { return 0 }
+  return (ch - 67) / 40
+}
+
+fn files-first-row(rows: Int) -> Int {
   if rows > 0 && files-sel >= rows { return files-sel - rows + 1 }
   return 0
 }
@@ -606,13 +611,29 @@ fn app-render-files(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   desk-fill-rrect(mx, cy + 12, mw, 34, 8, app-card-bg())
   desk-text(mx + 14, cy + 21, desk-cstr-ptr("SpaciousFS  /"), 14, app-fg())
   files-actions(mx, cy + 16, mw, -1, -1)
-  desk-text-dec(mx + mw - 78, cy + 22, files-count, 13, app-muted())
-  desk-text(mx + mw - 54, cy + 22, desk-cstr-ptr("items"), 13, app-muted())
+  let rows = files-visible-rows(ch)
+  let first = files-first-row(rows)
+  let end = first + rows
+  if end > files-count { end = files-count }
+  let buf = desk-num-buf
+  if rows > 0 && rows < files-count {
+    let p = desk-fmt-dec(buf, first + 1)
+    store8(buf + p, 45)
+    p += 1
+    p += desk-fmt-dec(buf + p, end)
+    p += desk-cstr-copy(buf + p, desk-cstr-ptr(" of "), 5)
+    desk-fmt-dec(buf + p, files-count)
+  } else {
+    let p = desk-fmt-dec(buf, files-count)
+    if files-count == 1 { desk-cstr-copy(buf + p, desk-cstr-ptr(" item"), 6) }
+    else { desk-cstr-copy(buf + p, desk-cstr-ptr(" items"), 7) }
+  }
+  view-paint(VIEW-FILES-RANGE, mx + mw - 96, cy + 16, 82, 26, buf, 0, 0)
 
   // File rows
   let ry = cy + 58
-  let i = files-first-row(ch)
-  while i < files-count && ry + 36 < cy + ch - 12 {
+  let i = first
+  while i < end {
     let nm = files-names + i * FILES-NAME-LEN
     let sz = load64(files-sizes + i * 8)
     let ty = load32(files-types + i * 4)
@@ -717,8 +738,9 @@ fn app-click-files(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> void
   if list-w < 200 { list-w = mw }
   if mx >= lx && mx < lx + list-w && my >= cy + 58 {
     let row = (my - (cy + 58)) / 40
-    if 58 + row * 40 + 36 >= ch - 12 { return }
-    let idx = files-first-row(ch) + row
+    let rows = files-visible-rows(ch)
+    if row >= rows { return }
+    let idx = files-first-row(rows) + row
     if idx >= 0 && idx < files-count {
       files-sel = idx
       files-load-preview()
