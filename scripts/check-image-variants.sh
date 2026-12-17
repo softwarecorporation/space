@@ -139,7 +139,8 @@ boot_image() {
   run_cmd "7/0" "calc: divide by zero"
   run_cmd "q" "SCI: app-calc exited"
   run_cmd "runapp notes" "notes.txt   1:1"
-  printf 'hello from vro on space' >&3; sleep 1
+  # Move between X and Y, backspace X, delete Y, then insert ac before e.
+  printf 'hello from vro on spXYe\033[D\033[D\010\033[3~ac' >&3; sleep 1
   local off; off=$(wc -c < "$log")
   printf '\023' >&3; wait_log "SAVED" "$off" || true
   off=$(wc -c < "$log")

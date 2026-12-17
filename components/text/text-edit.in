@@ -1,0 +1,30 @@
+package space.app
+
+// Capacity includes the trailing NUL. Offsets and lengths count bytes.
+fn text-insert-byte(buf: Int, len: Int, capacity: Int, at: Int, ch: Int) -> Int {
+  if at < 0 || at > len || len >= capacity - 1 {
+    return len
+  }
+  let i = len
+  while i > at {
+    store8(buf + i, load8(buf + i - 1))
+    i = i - 1
+  }
+  store8(buf + at, ch)
+  store8(buf + len + 1, 0)
+  return len + 1
+}
+
+// Erase [start, end), moving the terminator with the suffix.
+fn text-erase(buf: Int, len: Int, start: Int, end: Int) -> Int {
+  if start < 0 || start >= end || end > len {
+    return len
+  }
+  let i = start
+  let count = end - start
+  while i + count <= len {
+    store8(buf + i, load8(buf + i + count))
+    i = i + 1
+  }
+  return len - count
+}
