@@ -15,12 +15,39 @@ need no conversion or reformatting.
 - Compatible with the NVMe and memdisk block path. The disk is accessed as
   512-byte sectors; on-disk structures are aligned to 4 KiB block boundaries.
 
-## Non-goals
+## Offline snapshots
+
+Sync the filesystem and stop all writers, including QEMU, before capturing a
+raw v1 image. The host tool requires Python 3 and `cryptography`. It prompts
+for a passphrase on a terminal. Keep the passphrase separately: there is no
+recovery key. Each command requires a new destination path.
+
+```sh
+python3 scripts/spaciousfs-snapshot.py create disk.img backup.snp
+python3 scripts/spaciousfs-snapshot.py restore backup.snp recovered.img
+python3 scripts/check-spaciousfs-snapshot.py
+```
+
+The snapshot includes every block, including unused space and deleted data.
+It compresses the image with zlib, then encrypts it with AES-256-GCM. The
+authenticated header contains `SPAFSNP1`, a random 16-byte scrypt salt and a
+random 12-byte nonce. Scrypt uses N=131072, r=8, p=1 and a UTF-8 passphrase.
+Restore authenticates before decompression, checks the v1 geometry and root,
+and publishes a new owner-only plaintext image. This checks the envelope,
+not the consistency of every inode. The tool holds the volume in memory.
+
+Only the archive is encrypted. Live volume encryption, transparent compression
+and online snapshots would require changes to the storage path. A native
+object checkpoint also needs object identities, versions, references and
+restore authority. The [in-memory checkpoint](../components/core/object.in)
+does not persist that graph to disk or restore a running service.
+
+## Outside the v1 disk format
 
 - POSIX permissions and full Unix semantics (uid/gid are stored but not
   enforced by the nanokernel).
 - Hard links and symbolic links in the first version.
-- Multi-device volumes, snapshots, compression, or encryption.
+- Multi-device volumes and on-disk snapshot, compression or encryption metadata.
 
 ## On-disk layout
 
