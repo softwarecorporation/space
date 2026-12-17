@@ -196,10 +196,11 @@ graphical desktop shell** (`components/desktop/app-desktop.in`, boot kind `49`, 
 [`docs/desktop-shells.md`](docs/desktop-shells.md)) offering live switching only in
 **Settings → Desktop Shell** between **Orbit**
 (Activities Overview search across apps/files/math, window preview focus/close, 4 workspaces,
-11-app Dash, five-column Show Apps grid, calendar & quick-settings popovers) and an **Alpenglowed**
+12-app Dash, five-column Show Apps grid, calendar & quick-settings popovers) and an **Alpenglowed**
 tiling shell (numbered workspace strip, scrolling command bar with SparkFS `/query` search, inline math,
-and `> cmd` inline shell), together with **11 native windowed apps** (Terminal, Files, Text
-Editor, Calculator, System Monitor, Settings, Clocks, Hex Inspector, Tasks, Component Graph, Reader).
+and `> cmd` inline shell), together with **12 native windowed apps** (Terminal, Files, Text
+Editor, Calculator, System Monitor, Settings, Clocks, Hex Inspector, Tasks, Component Graph,
+Reader and Base Converter).
 `fb mode <w> <h>` and `fb scale <2|3>` switch validated BGA resolutions (`1024×768`,
 `1280×720`, `1920×1080`) and rational scales (`100%` / `150%`). The compositor and SCI v2
 shell render Geist Regular, Geist Bold, and fixed-cell Geist Mono from a

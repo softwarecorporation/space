@@ -381,7 +381,7 @@ def main():
         print("[6/7] Switched live to Alpenglowed & captured Command Bar")
 
         # Alpenglowed command bar scrolling past 8 visible rows + empty state
-        key_frame("up", "selection=12 ws=0", "alpenglowed-last")
+        key_frame("up", "selection=13 ws=0", "alpenglowed-last")
         key_frame("down", "selection=0 ws=0", "alpenglowed-first")
         for index in range(1, 9):
             buf[0] = ""
@@ -471,6 +471,21 @@ def main():
         key_frame("up", "selected=0", "files-binary")
         send_and_wait_frame(b"\r", "focus=Hex Inspector")
         shot("files-hex")
+        send_and_wait_frame(b"\x0fbase converter\r", "focus=Base Converter ws=0 placement=0 base=10 value=0")
+        send_and_wait_frame(b"165", "base=10 value=165 ")
+        decimal = shot("base-decimal")
+        click(745, 460, "base=16 value=165 ")
+        send_and_wait_frame(b" a5", "base=16 value=165 ")
+        hexa = shot("base-hex")
+        assert hexa.region(885, 498, 230, 40) == decimal.region(885, 498, 230, 40)
+        key_frame("down", "base=2 value=165 ", "base-binary")
+        send_and_wait_frame(b"\x0821", "base=2 value=165 ")
+        key_frame("up", "base=16 value=165 ", "base-return")
+        send_and_wait_frame(b" ffffffff", "base=16 value=4294967295 ")
+        maximum = shot("base-limit")
+        send_and_wait_frame(b"1", "base=16 value=4294967295 ")
+        shot("base-overflow", lambda f: f.region(950, 550, 170, 33) != maximum.region(950, 550, 170, 33))
+        key_frame("spc", "base=16 value=0 ", "base-clear")
         serial.sendall(b"\x11")
         wait_for(serial, buf, "desktop-sci: exited", timeout=10.0)
         wait_for(serial, buf, "space> ", timeout=10.0)
@@ -498,7 +513,7 @@ def main():
         serial.sendall(b"cat tasks.txt\n")
         wait_for(serial, buf, "space> ", timeout=10)
         assert "[ ] Boot Space OS\n" in buf[0].replace("\r", "") and "[ ] ship-qa" in buf[0], buf[0]
-        print("[7/7] Exercised all 11 windows and verified saved tasks through SparkFS")
+        print("[7/7] Exercised all 12 apps and verified saved tasks through SparkFS")
 
         # Open Settings from a filtered bar. Reselecting the active desktop must
         # leave Settings visible, and switching away and back starts a fresh query.
@@ -519,7 +534,7 @@ def main():
 
         serial.close()
         mon.close()
-        print(f"PASS: Orbit + Alpenglowed + 11 apps verified ({out_dir})")
+        print(f"PASS: Orbit + Alpenglowed + 12 apps verified ({out_dir})")
     finally:
         proc.terminate()
         try:

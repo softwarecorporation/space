@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OWNERS = {
     'display': ('space.display', ('launcher-row', 'launcher-empty', 'launcher-footer', 'launcher-search')),
     'desktop': ('space.app', ('appearance-preset', 'files-open', 'files-row', 'gnome-result', 'alp-result',
+                              'radix-row', 'radix-hint',
                               'reader-header', 'reader-status', 'reader-message')),
 }
 

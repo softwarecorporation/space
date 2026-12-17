@@ -234,3 +234,11 @@ the shared View IR driver with SCI-local text and fill functions. Both shells
 use the same session state. Wallpaper rasterization and the existing accent
 swatches still use native drawing. The desktop shell gate checks selection,
 terminal colors and restoring Graphite from Quick Settings.
+
+## Shared headers and Base Converter, 2026-12-17
+
+Orbit and Alpenglowed share title placement and surface colors. The shell
+gate measures Terminal title centering and checks the header seam in both
+layouts. Base Converter uses the SCI View IR driver for its rows and footer.
+The gate exercises 12 apps across sessions. It does not verify all 12 open
+at once or the converter in a densely stacked tile.

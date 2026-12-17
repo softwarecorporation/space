@@ -27,7 +27,8 @@ const APP-HEX = 7
 const APP-TASKS = 8
 const APP-GRAPH = 9
 const APP-READER = 10
-const APP-COUNT = 11
+const APP-RADIX = 11
+const APP-COUNT = 12
 
 // Direct framebuffer geometry (discovered from BGA VBE + PCI BAR0 after fb-init).
 var desk-fb-addr: Int = 0
@@ -623,6 +624,7 @@ fn desk-app-name(role: Int) -> Int {
   if role == APP-HEX { return desk-cstr-ptr("Hex Inspector") }
   if role == APP-TASKS { return desk-cstr-ptr("Tasks") }
   if role == APP-READER { return desk-cstr-ptr("Reader") }
+  if role == APP-RADIX { return desk-cstr-ptr("Base Converter") }
   return desk-cstr-ptr("Component Graph")
 }
 
@@ -766,6 +768,12 @@ fn desk-draw-icon(role: Int, x: Int, y: Int, sz: Int) -> void {
     desk-fill-rrect(x, y, sz, sz, r, 0x00545459)
     desk-fill-rrect(x + sz / 8, y + sz / 4, sz * 3 / 4, sz / 2, sz / 16, UI-ACTIVE)
     desk-vline(x + sz / 2, y + sz / 4, sz / 2, 0x00545459)
+    return
+  }
+  if role == APP-RADIX {
+    desk-fill-rrect(x, y, sz, sz, r, UI-BORDER)
+    desk-stroke-rrect(x + sz / 5, y + sz / 4, sz / 3, sz / 2, sz / 8, UI-TEXT)
+    desk-vline(x + sz * 3 / 4, y + sz / 4, sz / 2, UI-TEXT)
     return
   }
   // APP-GRAPH: Space component-capability execution graph emblem
