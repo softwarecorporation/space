@@ -1227,12 +1227,12 @@ printf S > "$search_bundle/Contents/Resources/Marker"
 check_search_dirs() {
   local label=$1 image=$2 mode=$3
   shift 3
-  local -a path_line=()
-  if [[ $mode = selected ]]; then path_line=(/Applications); fi
-  local -a success=("space> darwinrun dirs $mode" "${path_line[@]}" /tmp/ /Users/guest 'search directories ok' 'darwin: process exit 0')
+  local -a paths=(/tmp/ /Users/guest)
+  if [[ $mode = selected ]]; then paths=(/Applications "${paths[@]}"); fi
+  local -a success=("space> darwinrun dirs $mode" "${paths[@]}" 'search directories ok' 'darwin: process exit 0')
   run_linked "$label" "$image" "darwinrun dirs $mode\ndarwinrun dirs $mode bounds\ndarwinrun dirs $mode\n" "${foundation[@]}" "$@"
   sed -n '/^space> darwinrun dirs /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
-    "${success[@]}" "space> darwinrun dirs $mode bounds" "${path_line[@]}" /tmp/ /Users/guest 'index at count' 'darwin: process exit 127' \
+    "${success[@]}" "space> darwinrun dirs $mode bounds" "${paths[@]}" 'index at count' 'darwin: process exit 127' \
     "${success[@]}" 'space> halt')
 }
 check_search_dirs search-standalone "$search_client" empty
@@ -1555,7 +1555,7 @@ check_resource_list() {
   for args in "${files[@]}"; do selection+=(--bundle-resource "$args"); done
   for args in "${cases[@]}"; do input+="darwinrun list $args\\n"; done
   cp "$resource_fixture/list.macho" "$bundle/Contents/MacOS/Reader"
-  run_linked "$label" "$bundle" "$input" "$@" "${selection[@]}"
+  run_linked "$label" "$bundle" "$input" "$@" ${selection[@]+"${selection[@]}"}
   sed -n '/^space> darwinrun list /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
     for args in "${cases[@]}"; do printf '%s\n' "space> darwinrun list $args" 'NSBundle resource list: PASS' 'darwin: process exit 0'; done
     echo 'space> halt')
@@ -1589,7 +1589,7 @@ for variant in original alternate truncated duplicate invalid-text missing recyc
   } > "$bundle/Contents/Resources/Settings.plist"
   cmd="darwinrun alias plist $mode"
   run_linked "plist-dictionary-$variant" "$bundle" "$cmd\n$cmd\n" \
-    "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" "${selection[@]}"
+    "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" ${selection[@]+"${selection[@]}"}
   ok=("space> $cmd" 'resource dictionary: PASS' 'darwin: process exit 0')
   sed -n '/^space> darwinrun alias plist /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${ok[@]}" "${ok[@]}" 'space> halt')
 done
@@ -1962,7 +1962,7 @@ grep -E '^(NSHost:|NSHost numeric addresses:|darwin: process exit)' "$SERIAL_LOG
   'NSHost numeric addresses: PASS' 'darwin: process exit 0')
 echo 'PASS: Foundation NSHost preserves numeric addresses without reverse lookup'
 
-"${CLANG:-clang}" -std=c11 -Wall -Wextra -Werror "$SPACE_DIR/fixtures/darwin-regex/check-engine.c" -o "$BUILD_DIR/check-regex"
+"${HOST_CC:-${CLANG:-clang}}" -std=c11 -Wall -Wextra -Werror "$SPACE_DIR/fixtures/darwin-regex/check-engine.c" -o "$BUILD_DIR/check-regex"
 "$BUILD_DIR/check-regex"
 run_linked regex "$SPACE_DIR/fixtures/darwin-regex/regex.macho" 'darwinrun regex\ndarwinrun regex\n' \
   "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin"
@@ -2348,7 +2348,7 @@ for mode in selected omitted not-selected missing-key wrong-type truncated; do
   cmd="darwinrun renamed ids $main_id $framework_id"
   info="darwinrun renamed info $mode"
   run_linked "bundle-identifier-$mode" "$id_app" "$cmd\n$info\n$cmd\n$info\n" \
-    "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" "${selection[@]}"
+    "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" ${selection[@]+"${selection[@]}"}
   ok=("space> $cmd" 'scoped bundle identifiers: PASS' 'darwin: process exit 0'
       "space> $info" 'scoped typed Info.plist values: PASS' 'darwin: process exit 0')
   sed -n '/^space> darwinrun renamed /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${ok[@]}" "${ok[@]}" 'space> halt')
@@ -2358,7 +2358,7 @@ for mode in selected omitted not-selected missing-key wrong-type truncated; do
     host="darwinrun renamed directory $root nil"
     if [[ $mode == selected ]]; then host="darwinrun renamed directory $root org.example.host"; fi
     run_linked "bundle-directory-$mode" "$id_app" "$directory\n$host\n$directory\n" \
-      "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" "${selection[@]}"
+      "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" ${selection[@]+"${selection[@]}"}
     sed -n '/^space> darwinrun renamed /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
       "space> $directory" 'darwin: process exit 0' "space> $host" 'darwin: process exit 0' \
       "space> $directory" 'darwin: process exit 0' 'space> halt')
@@ -2450,7 +2450,7 @@ else: raise AssertionError(owner)
 Path(dst).write_bytes(image)
 PY
   fi
-  python3 "$launch_fixture/make-nib.py" "${args[@]}" > "$launch_app/Contents/Resources/Base.lproj/Startup.nib"
+  python3 "$launch_fixture/make-nib.py" ${args[@]+"${args[@]}"} > "$launch_app/Contents/Resources/Base.lproj/Startup.nib"
   run_linked "launch-$variant" "$launch_app" 'darwinrun launch\n' "$libsystem" \
     "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/libobjc.bin" "27:$BUILD_DIR/appkit.bin" "29:$BUILD_DIR/corefoundation.bin"
   case $variant in
@@ -2551,7 +2551,7 @@ for fixture in nsdata mutable-data; do
     'darwinrun data check\ndarwinrun data unsupported\ndarwinrun data check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
   sed -n '/^space> darwinrun data check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
     'space> darwinrun data check' "$class: PASS" 'darwin: process exit 0' \
-    'space> darwinrun data unsupported' "${before_refusal[@]}" 'darwin: process exit 127' \
+    'space> darwinrun data unsupported' ${before_refusal[@]+"${before_refusal[@]}"} 'darwin: process exit 127' \
     'space> darwinrun data check' "$class: PASS" 'darwin: process exit 0' 'space> halt')
   echo "PASS: $class SDK client, unsupported selector and clean relaunch"
 done
@@ -2701,7 +2701,7 @@ for fixture in nserror url-request notification-center null number value; do
     "darwinrun $fixture check\ndarwinrun $fixture unsupported\ndarwinrun $fixture check\n" "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
   sed -n "/^space> darwinrun $fixture check$/,/^space> halt$/p" "$SERIAL_LOG" | cmp - <(printf '%s\n' \
     "space> darwinrun $fixture check" "$marker" 'darwin: process exit 0' \
-    "space> darwinrun $fixture unsupported" "${before_refusal[@]}" 'darwin: process exit 127' \
+    "space> darwinrun $fixture unsupported" ${before_refusal[@]+"${before_refusal[@]}"} 'darwin: process exit 127' \
     "space> darwinrun $fixture check" "$marker" 'darwin: process exit 0' 'space> halt')
   echo "PASS: $fixture SDK client, unsupported selector and clean relaunch"
 done
@@ -3189,7 +3189,7 @@ for variant in missing legacy current; do
     legacy) io=("35:$BUILD_DIR/iokit-main-only.bin"); result=('darwin: unresolved symbol or unsupported fixup');;
     current) io=("35:$BUILD_DIR/iokit.bin"); result=('/unused-iokit.macho' 'Foundation worker and main met in notification callbacks' 'darwin: process exit 0');;
   esac
-  run_linked "foundation-unused-iokit-$variant" "$readers/unused-iokit.macho" "$io_cmd\n" "${foundation[@]}" "${io[@]}"
+  run_linked "foundation-unused-iokit-$variant" "$readers/unused-iokit.macho" "$io_cmd\n" "${foundation[@]}" ${io[@]+"${io[@]}"}
   sed -n '/^space> darwinrun probe /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "space> $io_cmd" "${result[@]}" 'space> halt')
 done
 
