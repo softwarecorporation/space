@@ -14,11 +14,51 @@ export const globalCss = `@font-face {
 html,
 body {
   margin: 0;
-  height: 100%;
-  overflow: hidden;
   background: #000;
   color: #fff;
   -webkit-font-smoothing: antialiased;
+}
+
+.site {
+  width: min(90%, 78rem);
+  margin: auto;
+  font: 1.0625rem/1.55 system-ui, sans-serif;
+  color: #bcbcc4;
+}
+
+.site header, .site footer, .site nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  font: .875rem/1.5 GeistMono, monospace;
+}
+
+.site header, .site footer { padding: 2rem 0; }
+.site h1, .site h2, .site h3, .site figure, .site p { margin: 0; }
+.site h1 { font-size: clamp(3rem, 7vw, 6rem); letter-spacing: -.08em; line-height: 1; }
+.site h1, .site h2, .site h3, .site a { color: #fafafa; }
+.site a { text-underline-offset: .24em; }
+.site a:focus-visible { outline: 2px solid white; outline-offset: 5px; }
+.site .intro { max-width: 49em; font-size: clamp(1.2rem, 2vw, 1.55rem); line-height: 1.4; }
+.site section { margin-top: 3rem; }
+.site h2 { font: 1rem/1.5 GeistMono, monospace; }
+.site h3 { font-size: 1.3rem; font-weight: 550; margin: .8rem 0 .12rem; }
+.captures, .detail { display: grid; gap: 2rem; }
+.captures { grid-template-columns: repeat(2, 1fr); margin-top: 1.2rem; }
+.captures a, .captures img { display: block; width: 100%; height: auto; }
+.captures img { outline: 1px solid #38383e; }
+.detail, .site footer { border-top: 1px solid #38383e; padding-top: 2rem; }
+.detail { grid-template-columns: 1fr 2fr; }
+.detail div { max-width: 64ch; }
+.detail p + * { margin-top: 1rem; display: block; }
+.site footer { margin-top: 3rem; }
+
+@media (max-width: 760px) {
+  .captures, .detail { grid-template-columns: 1fr; }
+  .detail { gap: 1rem; }
+  .site nav { width: 100%; font-size: .75rem; gap: .5rem; }
 }
 
 .boot-top-bar {
@@ -45,11 +85,6 @@ body {
 
 .boot-top-bar a:hover {
   color: #fff;
-}
-
-.boot-top-sep {
-  color: #52525b;
-  user-select: none;
 }
 
 .page-shell {
@@ -94,17 +129,6 @@ body {
 
 #boot_status[hidden] {
   display: none !important;
-}
-
-.site-credit {
-  position: fixed;
-  bottom: clamp(14px, 2.4vw, 30px);
-  right: clamp(14px, 2.4vw, 30px);
-  z-index: 11;
-  font-family: GeistMono, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, Courier New, monospace;
-  font-size: clamp(0.7rem, 1.4vw, 0.8rem);
-  color: #52525b;
-  pointer-events: none;
 }
 
 #xterm_host {

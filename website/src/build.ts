@@ -25,6 +25,9 @@ export async function buildSite(outDir: string = distDir): Promise<string> {
 
   const html = await renderDocument(new Request("http://localhost/"));
   await writeFile(resolve(outDir, "index.html"), html, "utf8");
+  const guest = await renderDocument(new Request("http://localhost/console/"));
+  await mkdir(resolve(outDir, "console"));
+  await writeFile(resolve(outDir, "console/index.html"), guest, "utf8");
   return outDir;
 }
 

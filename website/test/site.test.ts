@@ -12,7 +12,7 @@ async function handler(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const pathname = url.pathname.replace(/\/+$/, "") || "/";
 
-  if (pathname === "/") {
+  if (pathname === "/" || pathname === "/console") {
     return renderResponse(request);
   }
 
@@ -35,15 +35,18 @@ describe("space site", () => {
       expect(html).toContain("<!DOCTYPE html>");
       expect(html).toContain('<html lang="en">');
       expect(html).toContain("<title>Space 0.1.0</title>");
-      expect(html).toContain(
-        "Space 0.1.0 — a dynamic nanokernel with SCI v2 GNOME and Alpenglowed desktop shells, Geist TrueType typography, and fifteen preinstalled apps on APP-API v1. Running in the browser via v86.",
-      );
-      expect(html).toContain("v0.1.0");
-      expect(html).toContain("loading Space shell");
+      expect(html).toContain("Orbit and Alpenglowed");
+      expect(html).toContain("13 windowed apps");
+      expect(html).toContain("SpaciousFS");
+      expect(html).toContain('href="/console/"');
+      expect(html).not.toContain("/shell.js");
+      for (const image of ["orbit", "overview", "alpenglowed", "command-bar"]) {
+        const path = `/desktops/${image}.png`;
+        expect(html).toContain(`src="${path}"`);
+        expect(await Bun.file(outDir + path).exists()).toBe(true);
+      }
       expect(html).toContain("https://github.com/softwarecorporation/space");
       expect(html).toContain("https://tsc.hk");
-      expect(html).toContain("<meter");
-      expect(html).toContain("/shell.js");
       expect(html).toContain("built with crepuscularity + moonshine");
     } finally {
       await server.stop(true);
@@ -51,7 +54,11 @@ describe("space site", () => {
   });
 
   test("carries every element the shell mounts against", async () => {
-    const html = await renderDocument(new Request("http://localhost/"));
+    const html = await renderDocument(new Request("http://localhost/console/"));
+    expect(html).toBe(await Bun.file(resolve(outDir, "console/index.html")).text());
+    expect(html).toContain("loading Space shell");
+    expect(html).toContain("<meter");
+    expect(html).toContain("/shell.js");
     for (const id of [
       "screen_container",
       "terminal",
