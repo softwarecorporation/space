@@ -1,0 +1,116 @@
+package space.app
+
+// Draw on a 24-unit grid. Sample along the longer axis so a diagonal stays
+// connected even at the smallest window-header size.
+fn icon-line(x: Int, y: Int, sz: Int, ax: Int, ay: Int, bx: Int, by: Int, ink: Int) -> void {
+  let dx = bx - ax
+  let dy = by - ay
+  let steps = dx
+  if steps < 0 { steps = 0 - steps }
+  if dy > steps { steps = dy }
+  if 0 - dy > steps { steps = 0 - dy }
+  steps = (steps * sz + 23) / 24
+  let r = (sz + 12) / 24
+  for i in 0..steps + 1 {
+    let px = ((ax * steps + dx * i) * sz + 12 * steps) / (24 * steps)
+    let py = ((ay * steps + dy * i) * sz + 12 * steps) / (24 * steps)
+    desk-fill-circle(x + px, y + py, r, ink)
+  }
+  return
+}
+
+fn desk-draw-icon(role: Int, x: Int, y: Int, sz: Int) -> void {
+  let u = sz / 4
+  let mid = sz / 2
+  let dot = (sz + 6) / 12
+  let ink = UI-TEXT
+  let soft = UI-MUTED
+  let face = UI-RAISED
+  if role == APP-FILES {
+    desk-fill-rrect(x, y + sz / 8, mid, mid, sz / 9, soft)
+    desk-fill-rrect(x, y + u, sz, sz * 2 / 3, sz / 8, soft)
+    desk-fill-rrect(x + sz / 10, y + sz / 3, sz * 4 / 5, u, sz / 16, UI-INK)
+    desk-fill-rrect(x, y + sz * 5 / 12, sz, mid, sz / 8, UI-ACTIVE)
+    return
+  }
+  if role == APP-CLOCK {
+    desk-fill-circle(x + mid, y + mid, mid, UI-ACTIVE)
+    desk-fill-circle(x + mid, y + mid, mid - dot, UI-SURFACE)
+    icon-line(x, y, sz, 12, 5, 12, 12, ink)
+    icon-line(x, y, sz, 12, 12, 17, 15, ink)
+    return
+  }
+  if role == APP-NOTES || role == APP-CALENDAR || role == APP-READER {
+    face = UI-ACTIVE
+    ink = UI-INK
+  }
+  desk-fill-rrect(x, y, sz, sz, u, face)
+  if face == UI-RAISED { desk-stroke-rrect(x, y, sz, sz, u, UI-BORDER) }
+  if role == APP-TERMINAL {
+    icon-line(x, y, sz, 6, 7, 11, 12, ink)
+    icon-line(x, y, sz, 11, 12, 6, 17, ink)
+    icon-line(x, y, sz, 13, 17, 18, 17, soft)
+  } else if role == APP-NOTES {
+    icon-line(x, y, sz, 6, 7, 18, 7, ink)
+    icon-line(x, y, sz, 6, 12, 14, 12, ink)
+    icon-line(x, y, sz, 6, 17, 10, 17, ink)
+    icon-line(x, y, sz, 14, 18, 19, 13, UI-BORDER)
+  } else if role == APP-CALC {
+    icon-line(x, y, sz, 5, 8, 10, 8, ink)
+    icon-line(x, y, sz, 8, 5, 8, 11, ink)
+    icon-line(x, y, sz, 14, 8, 19, 8, soft)
+    icon-line(x, y, sz, 6, 14, 10, 18, soft)
+    icon-line(x, y, sz, 6, 18, 10, 14, soft)
+    icon-line(x, y, sz, 14, 14, 19, 14, ink)
+    icon-line(x, y, sz, 14, 18, 19, 18, ink)
+  } else if role == APP-SYSMON {
+    icon-line(x, y, sz, 4, 13, 8, 13, ink)
+    icon-line(x, y, sz, 8, 13, 11, 5, ink)
+    icon-line(x, y, sz, 11, 5, 14, 19, ink)
+    icon-line(x, y, sz, 14, 19, 17, 11, ink)
+    icon-line(x, y, sz, 17, 11, 20, 11, ink)
+  } else if role == APP-SETTINGS {
+    icon-line(x, y, sz, 5, 8, 19, 8, soft)
+    icon-line(x, y, sz, 5, 16, 19, 16, soft)
+    desk-fill-circle(x + sz * 2 / 3, y + sz / 3, sz / 8, ink)
+    desk-fill-circle(x + sz / 3, y + sz * 2 / 3, sz / 8, ink)
+  } else if role == APP-HEX || role == APP-CALENDAR {
+    if role == APP-CALENDAR {
+      desk-fill-rrect-top(x, y, sz, sz / 3, u, soft)
+      icon-line(x, y, sz, 7, 3, 7, 6, ink)
+      icon-line(x, y, sz, 17, 3, 17, 6, ink)
+    }
+    for row in 0..3 {
+      for col in 0..3 {
+        let color = ink
+        if role == APP-HEX && (row + col) % 2 != 0 { color = UI-BORDER }
+        if role == APP-HEX || row > 0 {
+          desk-fill-rrect(x + u + col * u - dot, y + u + row * u - dot, dot * 2, dot * 2, dot / 2, color)
+        }
+      }
+    }
+  } else if role == APP-TASKS {
+    icon-line(x, y, sz, 4, 8, 6, 10, ink)
+    icon-line(x, y, sz, 6, 10, 10, 6, ink)
+    icon-line(x, y, sz, 13, 8, 19, 8, ink)
+    desk-fill-circle(x + u, y + sz * 2 / 3, dot, soft)
+    icon-line(x, y, sz, 13, 16, 19, 16, soft)
+  } else if role == APP-READER {
+    desk-fill-rrect(x + sz / 6, y + u, sz / 3, mid, dot, ink)
+    desk-fill-rrect(x + mid, y + u, sz / 3, mid, dot, UI-BORDER)
+    icon-line(x, y, sz, 12, 6, 12, 18, face)
+  } else if role == APP-RADIX {
+    icon-line(x, y, sz, 5, 9, 18, 9, ink)
+    icon-line(x, y, sz, 15, 5, 19, 9, ink)
+    icon-line(x, y, sz, 19, 15, 6, 15, soft)
+    icon-line(x, y, sz, 9, 19, 5, 15, soft)
+  } else {
+    icon-line(x, y, sz, 12, 6, 6, 17, soft)
+    icon-line(x, y, sz, 12, 6, 18, 17, soft)
+    icon-line(x, y, sz, 6, 17, 18, 17, soft)
+    desk-fill-circle(x + mid, y + u, sz / 8, ink)
+    desk-fill-circle(x + u, y + sz * 17 / 24, sz / 8, ink)
+    desk-fill-circle(x + mid + u, y + sz * 17 / 24, sz / 8, ink)
+  }
+  return
+}
