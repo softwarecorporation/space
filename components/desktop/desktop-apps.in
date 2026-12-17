@@ -626,12 +626,23 @@ fn app-render-files(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
       let pos = 0
       let ly = py + 70
       let max-ch = (pw - 28) / desk-mono-cell()
-      if max-ch < 12 { max-ch = 12 }
-      while pos < files-preview-len && ly + 20 < py + ph - 12 {
+      while max-ch > 0 && pos < files-preview-len && ly + 20 < py + ph - 12 {
         let st = pos
-        while pos < files-preview-len && load8(files-preview + pos) != 10 { pos += 1 }
-        desk-text-mono(px + 14, ly, files-preview + st, max-ch, app-fg())
-        if pos < files-preview-len && load8(files-preview + pos) == 10 { pos += 1 }
+        let cells = 0
+        let word = st
+        let prefix = 0
+        while pos < files-preview-len && cells < max-ch && load8(files-preview + pos) != 10 {
+          let cp = text-utf8-bounded(files-preview, pos, files-preview-len - pos)
+          pos += text-utf8-bytes
+          if cp == 32 { word = pos; prefix = cells }
+          cells += 1
+        }
+        if pos < files-preview-len {
+          let next = load8(files-preview + pos)
+          if next == 10 || next == 32 { pos += 1 }
+          else if word > st && prefix > 0 { pos = word; cells = prefix }
+        }
+        desk-text-mono(px + 14, ly, files-preview + st, cells, app-fg())
         ly += 20
       }
     }

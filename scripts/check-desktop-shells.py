@@ -287,7 +287,9 @@ def main():
         key_frame("down", "focus=Text Editor", "editor-down")
         key_frame("end", "focus=Text Editor", "editor-end")
         send_and_wait_frame(b"\x0fREADME.md\r", "focus=Files ws=0 placement=0 selected=1")
-        shot("files-edit")
+        preview = shot("files-edit")
+        # README has three lines. The last two wrap, leaving Settings on row five.
+        assert any(preview.getpixel((x, y))[0] > 150 for x in range(798, 880) for y in range(681, 701)), "clipped preview"
         click(820, 502, "modified=0 bytes=89")
         click(965, 111, "modified=1 bytes=82")
         send_and_wait_frame(b"\x0fREADME.md\r", "focus=Files ws=0 placement=0 selected=1")
