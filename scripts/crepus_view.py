@@ -17,7 +17,7 @@ OWNERS = {
         'apps/settings/appearance-preset', 'apps/files/files-open', 'apps/files/files-edit',
         'apps/files/files-row', 'gnome-result', 'alp-result',
         'apps/calendar/calendar-day', 'apps/calendar/calendar-label', 'apps/calendar/calendar-control',
-        'apps/radix/radix-row', 'apps/radix/radix-hint', 'apps/tasks/task-row',
+        'apps/radix/base-converter', 'apps/tasks/task-row',
         'apps/editor/editor-tab', 'apps/editor/editor-status', 'shared/keycap',
         'reader-header', 'reader-status', 'reader-message',
     )),
@@ -55,32 +55,35 @@ def style(node, attrs):
     return s
 
 
-def validate(node):
+def validate(node, scope='', sized=False):
     kind = node['kind']
     if kind == 'text':
         keys(node, 'kind content bind style')
-        require(node['content'] == '' and node['bind'] in ('title', 'detail'), 'expected a bound text node')
+        require(node['content'] == '' and node['bind'] in (scope + 'title', scope + 'detail'), 'expected a bound text node')
         s = style(node, 'fontSize foregroundColor textAlign')
         require(s.get('textAlign', 'leading') in ('leading', 'center', 'trailing'), 'unsupported text alignment')
     elif kind == 'if':
         keys(node, 'kind condition thenChildren elseChildren')
-        require(node['condition'] == 'selected', 'unbound condition')
+        require(node['condition'] == scope + 'selected', 'unbound condition')
         for branch in ('thenChildren', 'elseChildren'):
             child, = node[branch]
             require(child['kind'] in ('stack', 'text'), 'expected a stack or text in each branch')
-            validate(child)
+            validate(child, scope, sized)
     elif kind == 'stack':
         keys(node, 'kind axis alignItems justifyContent spacing style children')
         require(node['axis'] in ('row', 'column'), 'unsupported stack axis')
         require(node.get('alignItems', 'start') in ('start', 'center', 'end', 'stretch'), 'unsupported alignItems')
         require(node.get('justifyContent', 'start') in ('start', 'center', 'end', 'between'), 'unsupported justifyContent')
         size(node.get('spacing', 0))
-        s = style(node, 'flexDirection padding paddingHorizontal paddingVertical backgroundColor cornerRadius')
+        attrs = 'flexDirection padding paddingHorizontal paddingVertical backgroundColor cornerRadius'
+        s = style(node, attrs + (' height' if sized else ''))
+        if sized:
+            size(s['height'], 1)
         require(s.get('flexDirection', node['axis']) == node['axis'], 'inconsistent flex direction')
         require(node['children'], 'empty text stack')
         for child in node['children']:
             require(child['kind'] == 'text', 'expected a text child')
-            validate(child)
+            validate(child, scope)
     elif kind == 'input':
         keys(node, 'kind bind placeholder secure multiline style')
         require(node['bind'] == 'query', 'unbound input')
@@ -100,12 +103,32 @@ def validate(node):
         raise ValueError(f'unsupported node {kind!r}')
 
 
+def validate_list(node):
+    keys(node, 'kind axis spacing style children')
+    require(node['kind'] == 'stack' and node['axis'] == 'column', 'expected a list column')
+    size(node.get('spacing', 0))
+    style(node, 'flexDirection paddingHorizontal paddingVertical')
+    loop, footer = node['children']
+    keys(loop, 'kind bind itemName itemBody')
+    require((loop['kind'], loop['bind'], loop['itemName']) == ('forEach', 'rows', 'row'), 'unbound list')
+    item, = loop['itemBody']
+    require(item['kind'] == 'if' and footer['kind'] == 'stack', 'expected selectable rows and footer')
+    validate(item, 'row.', sized=True)
+    validate(footer, sized=True)
+    on, off = item['thenChildren'][0], item['elseChildren'][0]
+    require(on['kind'] == off['kind'] == 'stack' and on['style']['height'] == off['style']['height'],
+            'selection cannot move list hit targets')
+
+
 def embed(path, package):
     ir = json.loads(subprocess.check_output(['crepus', 'native', 'ir', path]))
     keys(ir, 'version root')
     require(type(ir['version']) is int and ir['version'] == 7, f"unsupported View IR version {ir['version']}")
     node, = ir['root']
-    validate(node)
+    if path.stem == 'base-converter':
+        validate_list(node)
+    else:
+        validate(node)
     action = {'files-open': 'open', 'files-edit': 'edit'}.get(path.stem)
     require((node['kind'] == 'button') == (action is not None) and node.get('onClick') == action,
             'control does not match host bindings')

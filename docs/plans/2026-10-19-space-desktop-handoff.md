@@ -269,3 +269,8 @@ action and leaves Enter routed to Hex Inspector.
 Files and the editor share `ui/shared/keycap.crepus`. The shell gate checks Ctrl
 press and release, moving between Edit and Open, and the save shortcut
 disappearing after a write. Other apps still use plain shortcut labels.
+
+Base Converter now uses one [Crepus screen](../../ui/apps/radix/base-converter.crepus).
+The native driver supports a column with one selectable row loop and a footer.
+The app supplies each value before reusing its digit buffer. Arbitrary nested
+lists and scrolling are outside this binding contract.

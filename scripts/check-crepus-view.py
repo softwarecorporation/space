@@ -68,6 +68,29 @@ def check_reader(compiler, ir):
     paint(row, 64, 32, 90, [(15, 39, 45, 90, 14, 0x112233), (53, 39, 71, 18, 10, 0xabcdef)])
     paint(row, 30, 32, 90, [(19, 39, 37, 18, 10, 0xabcdef)])
 
+    screen = crepus_view.ROOT / 'ui/apps/radix/base-converter.crepus'
+    packed = crepus_view.embed(screen, 'space.app').decode()
+    data = json.loads(packed.split(' = ', 1)[1])
+    converter = store(data)
+    # Short tile: 100 - 16 padding - 16 gaps leaves three 22px rows.
+    # Row two starts at (27, 61); neither gap nor the footer takes clicks.
+    for index, x, y, expected in [(1, 27, 61, 1), (1, 94, 82, 1), (1, 95, 82, 0),
+                                   (1, 27, 60, 0), (1, 27, 83, 0), (3, 27, 121, 0)]:
+        checks.append(f'if view-list-item({converter},11,23,100,100,3,{index},0,0,0,true,{x},{y}) != {expected} '
+                      f'{{ return {100+len(checks)} }}')
+    for height, expected in [(209, 0), (210, 2)]:
+        checks.append(f'calls = 0; view-list-item({converter},11,23,200,{height},3,3,30,18,0,false,0,0);')
+        checks.append(f'if calls != {expected} {{ return {100+len(checks)} }}')
+    malformed = json.loads(data)['root'][0]
+    malformed['children'][0]['itemBody'][0]['thenChildren'][0]['style']['height'] += 1
+    try:
+        crepus_view.validate_list(malformed)
+    except ValueError as error:
+        if 'hit targets' not in str(error):
+            raise
+    else:
+        sys.exit('packager accepted rows that move on selection')
+
     # Exercise the actual packed UTF-8 literal, including the two JSON quoting layers.
     search_path = crepus_view.ROOT / 'ui/shell/launcher/launcher-search.crepus'
     packed = crepus_view.embed(search_path, 'space.display').decode()

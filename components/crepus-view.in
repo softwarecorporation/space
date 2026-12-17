@@ -136,7 +136,39 @@ fn view-placeholder(node: Int, scratch: Int) -> Int {
 // The surface supplies bounds, live bindings, font scale and clipped drawing.
 // No input dispatch or state mutation happens while traversing the view.
 fn view-paint(ir: Int, x: Int, y: Int, w: Int, h: Int, a: Int, b: Int, c: Int) -> void {
-  let node = view-root(ir)
+  view-paint-node(view-root(ir), x, y, w, h, a, b, c)
+  return
+}
+
+// The owner lends one row at a time, so formatted values can share scratch
+// storage. Index count is the noninteractive footer. Short tiles shrink rows
+// before hiding the footer; painting and picking use the same bounds.
+fn view-list-item(ir: Int, x: Int, y: Int, w: Int, h: Int, count: Int, index: Int, a: Int, b: Int, c: Int, click: Bool, mx: Int, my: Int) -> Int {
+  let root = view-root(ir)
+  let style = view-get(root, "style")
+  let px = view-pixels(style, "paddingHorizontal")
+  let py = view-pixels(style, "paddingVertical")
+  let gap = view-pixels(root, "spacing")
+  let loop = view-first(root, "children")
+  let node = view-first(loop, "itemBody")
+  let height = view-pixels(view-get(view-first(node, "thenChildren"), "style"), "height")
+  let available = h - 2 * py
+  if count <= 0 || available < count * 16 + (count - 1) * gap { return 0 }
+  let limit = (available + gap) / count - gap
+  if height > limit { height = limit }
+  let offset = (height + gap) * index
+  if index == count {
+    if click { return 0 }
+    node = view-next(loop)
+    height = view-pixels(view-get(node, "style"), "height")
+    if offset + height > available { return 0 }
+  }
+  if click { return view-contains(x + px, y + py + offset, w - 2 * px, height, mx, my) }
+  view-paint-node(node, x + px, y + py + offset, w - 2 * px, height, a, b, c)
+  return 0
+}
+
+fn view-paint-node(node: Int, x: Int, y: Int, w: Int, h: Int, a: Int, b: Int, c: Int) -> void {
   if node == 0 || w <= 0 || h <= 0 { return }
   if view-is(view-get(node, "kind"), "if") != 0 {
     if view-bind(view-get(node, "condition"), a, b, c) != 0 {

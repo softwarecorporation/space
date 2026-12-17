@@ -1,7 +1,6 @@
 package space.app
 
-import "radix-row.generated.in"
-import "radix-hint.generated.in"
+import "base-converter.generated.in"
 
 var radix-value: Int = 0
 var radix-row: Int = 0
@@ -28,31 +27,23 @@ fn radix-digits(base: Int) -> Int {
 
 fn radix-layout(x: Int, y: Int, w: Int, h: Int, mx: Int, my: Int, click: Bool) -> void {
   if !click { desk-fill(x, y, w, h, app-bg()) }
-  let step = (h - 12) / 3
-  if step > 54 { step = 54 }
-  if step < 24 { return }
   for i in 0..3 {
-    let top = y + 8 + step * i
-    if click {
-      if view-contains(x + 16, top, w - 32, step - 6, mx, my) != 0 {
-        radix-row = i
-        radix-overflow = 0
-        desk-dirty = 1
-        return
-      }
-    } else {
-      let label = desk-cstr-ptr("Decimal")
-      if i == 1 { label = desk-cstr-ptr("Hexadecimal") }
-      if i == 2 { label = desk-cstr-ptr("Binary") }
-      let active = 0
-      if i == radix-row { active = 1 }
-      view-paint(VIEW-RADIX-ROW, x + 16, top, w - 32, step - 6, label, radix-digits(radix-base(i)), active)
+    let label = desk-cstr-ptr("Decimal")
+    if i == 1 { label = desk-cstr-ptr("Hexadecimal") }
+    if i == 2 { label = desk-cstr-ptr("Binary") }
+    let active = 0
+    if i == radix-row { active = 1 }
+    if view-list-item(VIEW-BASE-CONVERTER, x, y, w, h, 3, i, label, radix-digits(radix-base(i)), active, click, mx, my) != 0 {
+      radix-row = i
+      radix-overflow = 0
+      desk-dirty = 1
+      return
     }
   }
-  if !click && h >= 206 {
+  if !click {
     let hint = desk-cstr-ptr("32-bit unsigned")
     if radix-overflow != 0 { hint = desk-cstr-ptr("Maximum: 4294967295") }
-    view-paint(VIEW-RADIX-HINT, x + 18, y + 170, w - 36, 32, desk-cstr-ptr("Up / Down   Change base      Space   Clear"), hint, 0)
+    view-list-item(VIEW-BASE-CONVERTER, x, y, w, h, 3, 3, desk-cstr-ptr("Up / Down   Change base      Space   Clear"), hint, 0, false, mx, my)
   }
   return
 }
