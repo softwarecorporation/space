@@ -12,6 +12,7 @@ OWNERS = {
     'display': ('space.display', ('launcher-row', 'launcher-empty', 'launcher-footer', 'launcher-search')),
     'desktop': ('space.app', ('appearance-preset', 'files-open', 'files-row', 'gnome-result', 'alp-result',
                               'calendar-day', 'calendar-label', 'calendar-control', 'radix-row', 'radix-hint', 'task-row',
+                              'editor-tab', 'editor-save', 'editor-status',
                               'reader-header', 'reader-status', 'reader-message')),
 }
 

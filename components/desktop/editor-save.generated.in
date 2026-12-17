@@ -1,0 +1,4 @@
+package space.app
+
+// Native View IR from ui/editor-save.crepus via scripts/crepus_view.py.
+const VIEW-EDITOR-SAVE = "{\"version\":7,\"root\":[{\"kind\":\"stack\",\"axis\":\"row\",\"alignItems\":\"center\",\"justifyContent\":\"center\",\"style\":{\"classes\":[\"flex\",\"flex-row\",\"items-center\",\"justify-center\",\"rounded-[4px]\",\"bg-[#38383d]\"],\"backgroundColor\":\"#38383d\",\"cornerRadius\":4.0,\"flexDirection\":\"row\"},\"children\":[{\"kind\":\"text\",\"content\":\"\",\"bind\":\"title\",\"style\":{\"classes\":[\"text-[13px]\",\"text-[#f4f4f5]\"],\"fontSize\":13.0,\"foregroundColor\":\"#f4f4f5\"}}]}]}"

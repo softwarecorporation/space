@@ -1,0 +1,5 @@
+div flex flex-row items-center justify-between px-4 gap-3 bg-[#28282c]
+  span text-[12px] text-[#e4e4e7]
+    "{title}"
+  span text-[12px] text-[#b4b4bc]
+    "{detail}"

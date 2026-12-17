@@ -3,6 +3,7 @@ package space.app
 import "appearance-preset.generated.in"
 import "desktop-radix.in"
 import "desktop-calendar.in"
+import "desktop-editor.in"
 
 // ============================================================================
 // Space SCI Native Desktop App Surface (7 Real Interactive Apps)
@@ -19,7 +20,6 @@ const TERM-MAX-LINES = 18
 const TERM-LINE-LEN = 88
 const FILES-MAX = 16
 const FILES-NAME-LEN = 32
-const NOTES-MAX = 1536
 const SYSMON-SAMPLES = 36
 
 // SparkFS layout constants (matching components/storage/fs2-layout.in).
@@ -49,12 +49,6 @@ var files-binary: Int = 0
 var files-blk-buf: Int = 0
 var files-status: Int = 0
 var files-new-seq: Int = 1
-
-// --- Notes state ---
-var notes-buf: Int = 0
-var notes-len: Int = 0
-var notes-dirty: Int = 0
-var notes-status: Int = 0
 
 // --- Calculator state ---
 var calc-buf: Int = 0
@@ -217,34 +211,6 @@ fn files-load-preview() -> void {
   return
 }
 
-fn notes-load() -> void {
-  let n = fs-read-file(desk-cstr-ptr("notes.txt"), notes-buf, NOTES-MAX - 1)
-  if n > 0 {
-    notes-len = n
-    store8(notes-buf + n, 0)
-    notes-dirty = 0
-    desk-cstr-copy(notes-status, desk-cstr-ptr("Loaded notes.txt from SparkFS"), 64)
-  } else {
-    notes-len = desk-cstr-copy(notes-buf, desk-cstr-ptr("Space OS Notes\n--------------\n- Press Tab or click Activities for Orbit Overview\n- Switch to Alpenglowed in Settings > Desktop Shell\n- Press Ctrl+S or click Save to write to SparkFS\n"), NOTES-MAX)
-    notes-dirty = 0
-    desk-cstr-copy(notes-status, desk-cstr-ptr("Ready (Ctrl+S saves to SparkFS)"), 64)
-  }
-  return
-}
-
-fn notes-save() -> void {
-  let rc = fs-write-file(desk-cstr-ptr("notes.txt"), notes-buf, notes-len)
-  if rc >= 0 {
-    notes-dirty = 0
-    desk-cstr-copy(notes-status, desk-cstr-ptr("Saved notes.txt to SparkFS"), 64)
-    files-scan-root()
-  } else {
-    desk-cstr-copy(notes-status, desk-cstr-ptr("Save failed"), 64)
-  }
-  desk-dirty = 1
-  return
-}
-
 fn apps-init() -> void {
   term-lines = desk-alloc(TERM-MAX-LINES * TERM-LINE-LEN)
   term-input = desk-alloc(128)
@@ -278,8 +244,6 @@ fn apps-init() -> void {
   }
   files-scan-root()
 
-  notes-buf = desk-alloc(NOTES-MAX)
-  notes-status = desk-alloc(64)
   notes-load()
 
   calc-buf = desk-alloc(64)
@@ -690,103 +654,6 @@ fn app-click-files(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> void
       files-load-preview()
       desk-dirty = 1
     }
-  }
-  return
-}
-
-// ============================================================================
-// 3. Text Editor / Notes App
-// ============================================================================
-
-fn app-render-notes(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
-  desk-fill(cx, cy, cw, ch, app-bg())
-  // Top toolbar strip
-  desk-fill(cx, cy, cw, 40, app-sidebar-bg())
-  desk-hline(cx, cy + 40, cw, app-border())
-  desk-text(cx + 16, cy + 12, desk-cstr-ptr("/notes.txt"), 14, app-fg())
-  if notes-dirty != 0 {
-    desk-fill-rrect(cx + 112, cy + 10, 74, 22, 10, 0x00CCCCD2)
-    desk-text-center(cx + 112, cy + 14, 74, desk-cstr-ptr("Modified"), 12, 0x00161618)
-  } else {
-    desk-fill-rrect(cx + 112, cy + 10, 62, 22, 10, 0x00444449)
-    desk-text-center(cx + 112, cy + 14, 62, desk-cstr-ptr("Saved"), 12, 0x00FFFFFF)
-  }
-  desk-fill-rrect(cx + cw - 92, cy + 6, 78, 28, 7, desk-accent())
-  desk-text-center(cx + cw - 92, cy + 12, 78, desk-cstr-ptr("Save"), 14, UI-INK)
-
-  // Multi-line text canvas
-  let ty = cy + 54
-  let tx = cx + 18
-  let cell = desk-mono-cell()
-  let max-cols = (cw - 36) / cell
-  if max-cols < 20 { max-cols = 20 }
-  let pos = 0
-  let col = 0
-  let cur-x = tx
-  let cur-y = ty
-  while pos < notes-len && ty + 20 < cy + ch - 32 {
-    let ch = text-utf8-bounded(notes-buf, pos, notes-len - pos)
-    if ch == 0 { pos += 1 } else { pos += text-utf8-bytes }
-    if ch == 10 {
-      ty += 22
-      col = 0
-    } else if ch >= 32 {
-      if col < max-cols {
-        ttf-draw-char-aa(tx + col * cell, ty, TTF-MONO + text-font-code(ch), DESK-MONO-PX, app-fg())
-      }
-      col += 1
-    }
-  }
-  cur-x = tx + col * cell
-  cur-y = ty
-  if cur-x + 2 < cx + cw - 12 && cur-y + 18 < cy + ch - 28 {
-    desk-fill(cur-x, cur-y, 2, 18, desk-accent())
-  }
-
-  // Bottom status bar
-  desk-fill(cx, cy + ch - 28, cw, 28, app-sidebar-bg())
-  desk-hline(cx, cy + ch - 28, cw, app-border())
-  desk-text(cx + 14, cy + ch - 21, notes-status, 12, app-muted())
-  let words = text-word-count(notes-buf, notes-len)
-  let wx = cx + cw - 220
-  let ww = desk-text-dec(wx, cy + ch - 21, words, 12, app-muted())
-  let label = desk-cstr-ptr("words")
-  if words == 1 { label = desk-cstr-ptr("word") }
-  desk-text(wx + ww + 4, cy + ch - 21, label, 12, app-muted())
-  let bw = desk-text-dec(wx + 108, cy + ch - 21, notes-len, 12, app-muted())
-  desk-text(wx + 112 + bw, cy + ch - 21, desk-cstr-ptr("bytes"), 12, app-muted())
-  return
-}
-
-fn app-click-notes(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> void {
-  if mx >= cx + cw - 92 && mx < cx + cw - 14 && my >= cy + 6 && my < cy + 34 {
-    notes-save()
-  }
-  return
-}
-
-fn app-key-notes(ch: Int) -> void {
-  if ch == 19 { // Ctrl+S
-    notes-save()
-    return
-  }
-  if ch == 8 {
-    if notes-len > 0 {
-      notes-len -= 1
-      store8(notes-buf + notes-len, 0)
-      notes-dirty = 1
-      desk-dirty = 1
-    }
-    return
-  }
-  if (ch == 10 || ch == 13 || (ch >= 32 && ch < 127)) && notes-len + 1 < NOTES-MAX {
-    let out = ch
-    if out == 13 { out = 10 }
-    store8(notes-buf + notes-len, out)
-    notes-len += 1
-    store8(notes-buf + notes-len, 0)
-    notes-dirty = 1
-    desk-dirty = 1
   }
   return
 }

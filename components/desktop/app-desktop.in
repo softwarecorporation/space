@@ -163,6 +163,9 @@ fn desk-ps2-decode(sc: Int) -> Int {
     if sc == 0x50 { return 131 } // Down
     if sc == 0x4B { return 129 } // Left
     if sc == 0x4D { return 130 } // Right
+    if sc == 0x47 { return 132 } // Home
+    if sc == 0x4F { return 133 } // End
+    if sc == 0x53 { return 134 } // Delete
     return -1
   }
   if sc == 0x2A || sc == 0x36 { kbd-shift = 1; return -1 }

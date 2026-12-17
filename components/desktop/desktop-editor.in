@@ -1,0 +1,207 @@
+package space.app
+
+import "../text/text-edit.in"
+import "editor-tab.generated.in"
+import "editor-save.generated.in"
+import "editor-status.generated.in"
+
+const NOTES-MAX = 16384
+var notes-buf: Int = 0
+var notes-len: Int = 0
+var notes-dirty: Int = 0
+var notes-status: Int = 0
+var notes-readonly: Int = 0
+var notes-caret: Int = 0
+var notes-top: Int = 0
+var notes-left: Int = 0
+var notes-goal: Int = -1
+
+fn notes-load() -> void {
+  notes-buf = desk-alloc(NOTES-MAX + 1)
+  notes-len = fs-read-file(desk-cstr-ptr("notes.txt"), notes-buf, NOTES-MAX)
+  notes-status = desk-cstr-ptr("Saved")
+  if notes-len < 0 {
+    notes-len = desk-cstr-copy(notes-buf, desk-cstr-ptr("Space OS Notes\n--------------\n- Press Tab or click Activities for Orbit Overview\n- Switch to Alpenglowed in Settings > Desktop Shell\n- Press Ctrl+S or click Save to write to SparkFS\n"), NOTES-MAX)
+    notes-status = desk-cstr-ptr("New")
+  }
+  store8(notes-buf + notes-len, 0)
+  if notes-len == NOTES-MAX || reader-is-binary(notes-buf, notes-len) != 0 {
+    notes-readonly = 1
+    notes-status = desk-cstr-ptr("Read only")
+  }
+  notes-caret = notes-len
+  return
+}
+
+fn notes-save() -> void {
+  if notes-readonly != 0 { return }
+  if fs-write-file(desk-cstr-ptr("notes.txt"), notes-buf, notes-len) >= 0 {
+    notes-dirty = 0
+    notes-status = desk-cstr-ptr("Saved")
+    files-scan-root()
+  } else {
+    notes-status = desk-cstr-ptr("Save failed")
+  }
+  desk-dirty = 1
+  return
+}
+
+// Keep the caret at a byte boundary. A displayed column is one decoded cell.
+fn notes-next(pos: Int) -> Int {
+  if pos >= notes-len { return notes-len }
+  if text-utf8-bounded(notes-buf, pos, notes-len - pos) == 0 { return pos + 1 }
+  return pos + text-utf8-bytes
+}
+
+fn notes-start(pos: Int) -> Int {
+  let p = pos
+  while p > 0 && load8(notes-buf + p - 1) != 10 { p -= 1 }
+  return p
+}
+
+fn notes-end(pos: Int) -> Int {
+  let p = pos
+  while p < notes-len && load8(notes-buf + p) != 10 { p += 1 }
+  return p
+}
+
+fn notes-column() -> Int {
+  let p = notes-start(notes-caret)
+  let col = 0
+  while p < notes-caret { p = notes-next(p); col += 1 }
+  return col
+}
+
+fn notes-at(start: Int, col: Int) -> Int {
+  let p = start
+  let i = 0
+  while i < col && p < notes-len && load8(notes-buf + p) != 10 {
+    p = notes-next(p)
+    i += 1
+  }
+  return p
+}
+
+fn notes-previous() -> Int {
+  if notes-caret == 0 { return 0 }
+  let p = notes-start(notes-caret - 1)
+  while notes-next(p) < notes-caret { p = notes-next(p) }
+  return p
+}
+
+fn app-key-notes(ch: Int) -> void {
+  if ch == 19 { notes-save(); return }
+  desk-dirty = 1
+  if ch == 128 || ch == 131 {
+    if notes-goal < 0 { notes-goal = notes-column() }
+    if ch == 128 {
+      let start = notes-start(notes-caret)
+      if start > 0 { notes-caret = notes-at(notes-start(start - 1), notes-goal) }
+    } else {
+      let end = notes-end(notes-caret)
+      if end < notes-len { notes-caret = notes-at(end + 1, notes-goal) }
+    }
+    return
+  }
+  notes-goal = -1
+  if ch == 129 { notes-caret = notes-previous(); return }
+  if ch == 130 { notes-caret = notes-next(notes-caret); return }
+  if ch == 132 { notes-caret = notes-start(notes-caret); return }
+  if ch == 133 { notes-caret = notes-end(notes-caret); return }
+  if notes-readonly != 0 { return }
+  if ch == 8 || ch == 134 {
+    let start = notes-caret
+    let end = notes-caret
+    if ch == 8 { start = notes-previous() } else { end = notes-next(notes-caret) }
+    if start == end { return }
+    notes-len = text-erase(notes-buf, notes-len, start, end)
+    notes-caret = start
+  } else {
+    let out = ch
+    if out == 13 { out = 10 }
+    if out != 10 && (out < 32 || out >= 127) { return }
+    let len = text-insert-byte(notes-buf, notes-len, NOTES-MAX, notes-caret, out)
+    if len == notes-len { notes-status = desk-cstr-ptr("Buffer full"); return }
+    notes-len = len
+    notes-caret += 1
+  }
+  notes-dirty = 1
+  notes-status = desk-cstr-ptr("Modified")
+  return
+}
+
+fn app-click-notes(x: Int, y: Int, w: Int, h: Int, mx: Int, my: Int) -> void {
+  if view-contains(x + w - 80, y + 5, 68, 28, mx, my) != 0 { notes-save(); return }
+  if my < y + 48 || my >= y + h - 28 { return }
+  let row = notes-top + (my - y - 48) / 22
+  let p = 0
+  while row > 0 && p < notes-len {
+    if load8(notes-buf + p) == 10 { row -= 1 }
+    p += 1
+  }
+  let cell = desk-mono-cell()
+  let col = 0
+  if mx >= x + 58 { col = notes-left + (mx - x - 58 + cell / 2) / cell }
+  notes-caret = notes-at(p, col)
+  notes-goal = -1
+  desk-dirty = 1
+  return
+}
+
+fn app-render-notes(x: Int, y: Int, w: Int, h: Int) -> void {
+  desk-fill(x, y, w, h, 0x1b1b1e)
+  let cell = desk-mono-cell()
+  let rows = (h - 76) / 22
+  let cols = (w - 72) / cell
+  if rows < 1 || cols < 1 { return }
+  desk-fill(x, y, w, 38, app-sidebar-bg())
+  view-paint(VIEW-EDITOR-TAB, x + 8, y + 4, 184, 34, desk-cstr-ptr("notes.txt"), notes-status, 0)
+  if notes-readonly == 0 {
+    view-paint(VIEW-EDITOR-SAVE, x + w - 80, y + 5, 68, 28, desk-cstr-ptr("Save"), 0, 0)
+  }
+  let line = 0
+  let p = 0
+  while p < notes-caret {
+    if load8(notes-buf + p) == 10 { line += 1 }
+    p += 1
+  }
+  let col = notes-column()
+  if line < notes-top { notes-top = line }
+  if line >= notes-top + rows { notes-top = line - rows + 1 }
+  if col < notes-left { notes-left = col }
+  if col >= notes-left + cols { notes-left = col - cols + 1 }
+  let row = 0
+  p = 0
+  while p <= notes-len && row < notes-top + rows {
+    let end = notes-end(p)
+    if row >= notes-top {
+      let ty = y + 48 + (row - notes-top) * 22
+      let ink = 0x85858e
+      if row == line {
+        desk-fill(x, ty, w, 22, 0x29292e)
+        ink = 0xe4e4e7
+      }
+      desk-fmt-dec(desk-num-buf, row + 1)
+      desk-text-right(x + 40, ty + 4, desk-num-buf, 13, ink)
+      desk-text-mono(x + 58, ty + 2, notes-buf + notes-at(p, notes-left), cols, 0xe4e4e7)
+      if row == line && wm-focused >= 0 && windows[wm-focused].role == APP-NOTES {
+        desk-fill(x + 58 + (col - notes-left) * cell, ty + 2, 2, 18, desk-accent())
+      }
+    }
+    p = end + 1
+    row += 1
+  }
+  let n = desk-cstr-copy(desk-num-buf, desk-cstr-ptr("Ln "), 8)
+  n += desk-fmt-dec(desk-num-buf + n, line + 1)
+  n += desk-cstr-copy(desk-num-buf + n, desk-cstr-ptr(", Col "), 8)
+  desk-fmt-dec(desk-num-buf + n, col + 1)
+  let info = desk-num-buf + 24
+  let words = text-word-count(notes-buf, notes-len)
+  n = desk-fmt-dec(info, words)
+  if words == 1 { n += desk-cstr-copy(info + n, desk-cstr-ptr(" word    "), 12) }
+  else { n += desk-cstr-copy(info + n, desk-cstr-ptr(" words    "), 12) }
+  n += desk-fmt-dec(info + n, notes-len)
+  desk-cstr-copy(info + n, desk-cstr-ptr(" bytes    Plain Text"), 24)
+  view-paint(VIEW-EDITOR-STATUS, x, y + h - 28, w, 28, desk-num-buf, info, 0)
+  return
+}

@@ -273,11 +273,19 @@ def main():
         selected = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-selected.png")
         assert selected.getpixel((960, 212)) == (66, 66, 72), "second result not selected"
         send_and_wait_frame(b"\r", "ov=0 qs=0 cal=0 bar=1 q=0 focus=Text Editor")
-        send_and_wait_frame(b"two words", "modified=1 bytes=191")
-        capture(mon, out_dir / "frame.ppm", out_dir / "editor-modified.png")
+        shot("editor-new")
+        send_and_wait_frame(b"two wrds", "modified=1 bytes=190")
+        click(1029, 304, "focus=Text Editor")  # after the w on line six
+        send_and_wait_frame(b"oX", "modified=1 bytes=192")
+        key_frame("left", "focus=Text Editor", "editor-left")
+        modified = key_frame("delete", "modified=1 bytes=191", "editor-modified")
+        above = key_frame("up", "focus=Text Editor", "editor-up")
+        assert above.getpixel((1400, 300)) != modified.getpixel((1400, 300))
+        key_frame("down", "focus=Text Editor", "editor-down")
+        key_frame("end", "focus=Text Editor", "editor-end")
         send_and_wait_frame(b"\x13", "modified=0 bytes=191")
         saved = capture(mon, out_dir / "frame.ppm", out_dir / "editor-saved.png")
-        assert saved.getpixel((1045, 147)) == (68, 68, 73), "missing saved indicator"
+        assert saved.region(1020, 142, 90, 24) != modified.region(1020, 142, 90, 24), "unchanged file tab"
         send_and_wait_frame(b"\x0fnotes.txt", "ov=1 qs=0 cal=0 bar=1 q=9")
         capture(mon, out_dir / "frame.ppm", out_dir / "gnome-file.png")
         click(960, 160, "ov=0 qs=0 cal=0 bar=1 q=0 focus=Files")
@@ -429,6 +437,10 @@ def main():
         buf[0] = ""
         mon_cmd(mon, "sendkey esc")
         wait_for(serial, buf, "desktop-sci: exited", timeout=10.0)
+        wait_for(serial, buf, "space> ", timeout=10.0)
+        buf[0] = ""
+        serial.sendall(b"cat notes.txt\n")
+        wait_for(serial, buf, "two words", timeout=10.0)
         wait_for(serial, buf, "space> ", timeout=10.0)
         buf[0] = ""
         serial.sendall(b"runapp wc notes.txt\n")

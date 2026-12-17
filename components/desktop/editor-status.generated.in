@@ -1,0 +1,4 @@
+package space.app
+
+// Native View IR from ui/editor-status.crepus via scripts/crepus_view.py.
+const VIEW-EDITOR-STATUS = "{\"version\":7,\"root\":[{\"kind\":\"stack\",\"axis\":\"row\",\"spacing\":12.0,\"alignItems\":\"center\",\"justifyContent\":\"between\",\"style\":{\"classes\":[\"flex\",\"flex-row\",\"items-center\",\"justify-between\",\"px-4\",\"gap-3\",\"bg-[#28282c]\"],\"paddingHorizontal\":16.0,\"backgroundColor\":\"#28282c\",\"flexDirection\":\"row\"},\"children\":[{\"kind\":\"text\",\"content\":\"\",\"bind\":\"title\",\"style\":{\"classes\":[\"text-[12px]\",\"text-[#e4e4e7]\"],\"fontSize\":12.0,\"foregroundColor\":\"#e4e4e7\"}},{\"kind\":\"text\",\"content\":\"\",\"bind\":\"detail\",\"style\":{\"classes\":[\"text-[12px]\",\"text-[#b4b4bc]\"],\"fontSize\":12.0,\"foregroundColor\":\"#b4b4bc\"}}]}]}"

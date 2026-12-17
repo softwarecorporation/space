@@ -62,8 +62,12 @@ switches between shells.
    `mem`, `uptime`, `date`, `tile`, `float`, `open`).
 2. **Files**: split-view SparkFS browser with live directory listing, file preview,
    `+ New File`, and `Delete Selected`.
-3. **Text Editor**: multi-line editor backed by SparkFS `/notes.txt` (`Ctrl+S` /
-   `Save`), displaying live word and byte counts via shared `components/text/text-count.in`.
+3. **Text Editor**: click to place the caret in `/notes.txt`, or use arrows,
+   Home and End. Backspace and Delete remove one decoded character or join
+   lines. The numbered viewport follows the caret in both axes. The status
+   bar shows line, column, words and bytes. Ctrl+S or Save writes to SparkFS.
+   Empty files stay empty. Binary files and files of 16 KiB or more open
+   read-only so saving cannot replace the original with a preview.
 4. **Calculator**: interactive 4x5 keypad + keyboard shunting-yard evaluator + history.
 5. **System Monitor**: live tick sparkline, real `mem-heap-free()` card, uptime,
    and active workspace components list.
@@ -96,6 +100,11 @@ switches between shells.
 
 `calc`, `notes`, `hd`, `sysmon`, `bench`, `files`, `clock`, `sum`, `man`, `sysinfo`,
 `grep`, `wc`, `tree`, `diff`, and `desktop`.
+
+`runapp notes` and the windowed editor share bounded insert and erase operations
+in `components/text/text-edit.in`. The serial app also has Ctrl+F search and
+a Ctrl+E command prompt. Both edit one file. The browser demo's `vro <file>`
+command is a separate 32-bit implementation with its own in-memory storage.
 
 ## Module Ownership
 

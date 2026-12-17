@@ -1,0 +1,4 @@
+package space.app
+
+// Native View IR from ui/editor-tab.crepus via scripts/crepus_view.py.
+const VIEW-EDITOR-TAB = "{\"version\":7,\"root\":[{\"kind\":\"stack\",\"axis\":\"row\",\"spacing\":12.0,\"alignItems\":\"center\",\"justifyContent\":\"between\",\"style\":{\"classes\":[\"flex\",\"flex-row\",\"items-center\",\"justify-between\",\"px-4\",\"gap-3\",\"bg-[#1b1b1e]\"],\"paddingHorizontal\":16.0,\"backgroundColor\":\"#1b1b1e\",\"flexDirection\":\"row\"},\"children\":[{\"kind\":\"text\",\"content\":\"\",\"bind\":\"title\",\"style\":{\"classes\":[\"text-[14px]\",\"text-[#f4f4f5]\"],\"fontSize\":14.0,\"foregroundColor\":\"#f4f4f5\"}},{\"kind\":\"text\",\"content\":\"\",\"bind\":\"detail\",\"style\":{\"classes\":[\"text-[12px]\",\"text-[#b4b4bc]\"],\"fontSize\":12.0,\"foregroundColor\":\"#b4b4bc\"}}]}]}"
