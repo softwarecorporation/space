@@ -1,0 +1,149 @@
+package space.kernel
+
+// One serialized byte object per dedicated extent, independent of SpaciousFS v1.
+// The sole writer owns the mapping and flushes it before unmapping. Callers
+// supply separate input/output buffers. No runtime object headers are copied.
+// Little-endian u64s: header [magic, extent bytes, root, root copy]; manifests
+// grow from sector 1 and 4 KiB chunks grow backwards from the end. A root is
+// a sector number; zero names the empty history. Chunk IDs start at one.
+const REV-MAGIC = 0x31564552
+const REV-SECTOR = 512
+const REV-CHUNK = 4096
+const REV-PARENT = 0
+const REV-LENGTH = 8
+const REV-USED = 16
+const REV-CHECK = 24
+const REV-IDS = 32
+const REV-MAX = 245760  // 60 chunk IDs per manifest
+
+fn rev-format(disk: Int, bytes: Int) -> Int {
+  if bytes < 2 * REV-SECTOR || bytes % REV-SECTOR != 0 { return -1 }
+  let i = 0
+  while i < bytes {
+    if load64(disk + i) != 0 { return -1 }
+    i = i + 8
+  }
+  store64(disk + 8, bytes)
+  store64(disk, REV-MAGIC)
+  return 0
+}
+
+// Accidental corruption check, not authentication.
+fn rev-hash(seed: Int, buf: Int, n: Int) -> Int {
+  let h = seed
+  let i = 0
+  while i < n {
+    h = ((h ^ load8(buf + i)) * 16777619) & 0xFFFFFFFF
+    i = i + 1
+  }
+  return h
+}
+
+// Validate each ID before following it. New IDs must allocate consecutively.
+fn rev-checksum(m: Int, end: Int, previous: Int, limit: Int) -> Int {
+  let n = load64(m + REV-LENGTH)
+  if n < 0 || n > REV-MAX { return -1 }
+  let h = rev-hash(2166136261, m, REV-CHECK)
+  let used = previous
+  let i = 0
+  while i * REV-CHUNK < n {
+    let slot = m + REV-IDS + i * 8
+    let id = load64(slot)
+    if id <= 0 || id > used + 1 || id > limit { return -1 }
+    if id > used { used = id }
+    h = rev-hash(h, slot, 8)
+    h = rev-hash(h, end - id * REV-CHUNK, REV-CHUNK)
+    i = i + 1
+  }
+  if load64(m + REV-USED) != used { return -1 }
+  return h
+}
+
+fn rev-mount(disk: Int, bytes: Int) -> Int {
+  if bytes < 2 * REV-SECTOR || bytes % REV-SECTOR != 0 { return -1 }
+  if load64(disk) != REV-MAGIC || load64(disk + 8) != bytes { return -1 }
+  let head = load64(disk + 16)
+  if head != load64(disk + 24) || head < 0 || head >= bytes / REV-SECTOR { return -1 }
+  let limit = (bytes - (head + 1) * REV-SECTOR) / REV-CHUNK
+  let used = 0
+  let root = 1
+  while root <= head {
+    let m = disk + root * REV-SECTOR
+    if load64(m + REV-PARENT) != root - 1 { return -1 }
+    let h = rev-checksum(m, disk + bytes, used, limit)
+    if h < 0 || load64(m + REV-CHECK) != h { return -1 }
+    used = load64(m + REV-USED)
+    root = root + 1
+  }
+  return head
+}
+
+// Compare bytes rather than trusting a hash match. The last chunk is zero padded.
+fn rev-find(end: Int, used: Int, src: Int, n: Int) -> Int {
+  let id = 1
+  while id <= used {
+    let chunk = end - id * REV-CHUNK
+    if memcmp(chunk, src, n) == 0 {
+      let i = n
+      while i < REV-CHUNK && load8(chunk + i) == 0 { i = i + 1 }
+      if i == REV-CHUNK { return id }
+    }
+    id = id + 1
+  }
+  return 0
+}
+
+// Require the expected parent. Only publish after the full manifest exists.
+// An out-of-space attempt may dirty free space, never a published record.
+fn rev-commit(disk: Int, bytes: Int, parent: Int, src: Int, n: Int) -> Int {
+  if parent < 0 || n < 0 || n > REV-MAX { return -1 }
+  if rev-mount(disk, bytes) != parent { return -1 }
+  let previous = 0
+  if parent > 0 { previous = load64(disk + parent * REV-SECTOR + REV-USED) }
+  let used = previous
+  let m = disk + (parent + 1) * REV-SECTOR
+  let end = disk + bytes
+  if m + REV-SECTOR > end - used * REV-CHUNK { return -1 }
+  let i = 0
+  while i * REV-CHUNK < n {
+    let part = n - i * REV-CHUNK
+    if part > REV-CHUNK { part = REV-CHUNK }
+    let buf = src + i * REV-CHUNK
+    let id = rev-find(end, used, buf, part)
+    if id == 0 {
+      used = used + 1
+      id = used
+      let chunk = end - id * REV-CHUNK
+      if chunk < m + REV-SECTOR { return -1 }
+      mem-copy8(chunk, buf, part)
+      mem-fill8(chunk + part, 0, REV-CHUNK - part)
+    }
+    store64(m + REV-IDS + i * 8, id)
+    i = i + 1
+  }
+  store64(m + REV-PARENT, parent)
+  store64(m + REV-LENGTH, n)
+  store64(m + REV-USED, used)
+  let h = rev-checksum(m, end, previous, used)
+  if h < 0 { return -1 }
+  store64(m + REV-CHECK, h)
+  store64(disk + 24, parent + 1)
+  store64(disk + 16, parent + 1)
+  return parent + 1
+}
+
+fn rev-read(disk: Int, bytes: Int, root: Int, dst: Int, capacity: Int) -> Int {
+  if root <= 0 || root > rev-mount(disk, bytes) { return -1 }
+  let m = disk + root * REV-SECTOR
+  let n = load64(m + REV-LENGTH)
+  if capacity < n { return -1 }
+  let i = 0
+  while i * REV-CHUNK < n {
+    let part = n - i * REV-CHUNK
+    if part > REV-CHUNK { part = REV-CHUNK }
+    let id = load64(m + REV-IDS + i * 8)
+    mem-copy8(dst + i * REV-CHUNK, disk + bytes - id * REV-CHUNK, part)
+    i = i + 1
+  }
+  return n
+}
