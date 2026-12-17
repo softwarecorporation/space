@@ -195,6 +195,19 @@ fn foreign-syscall-dispatch(frame: Int) -> Int {
   if (foreign-mode == 1 && num == 0) || (foreign-mode == 2 && num == 0x2000003) {
     rc = foreign-file-read(fd, buf, len)
   }
+  if foreign-mode == 1 && num == LINUX-SYS-LSEEK {
+    // Without a storage grant even probing the host descriptor table is denied.
+    if cap-check(foreign-storage-cap, root-realm, cap-storage()) == 0 {
+      rc = -13
+    } else if foreign-fd-owned(fd) == 0 {
+      rc = -9
+    } else if volume-ready != 0 || sf-mem-disk == 0 {
+      rc = -38
+    } else {
+      // RSI is a signed offset, not a pointer. VFS checks SET/CUR/END before committing.
+      rc = posix-sys-lseek(fd, buf, len)
+    }
+  }
   if (foreign-mode == 1 && num == 3) || (foreign-mode == 2 && num == 0x2000006) {
     rc = foreign-file-close(fd)
   }
@@ -254,7 +267,7 @@ fn foreign-fileio-demo(port: Int, mode: Int) -> void {
     foreign-file-cap = cap-mint(root-realm, rights)
   }
   if foreign-file-cap <= 0 { return }
-  // Keep a host descriptor open: guest read/close probes must not affect it.
+  // Keep a host descriptor open: guest read/seek/close probes must not affect it.
   let host = vfs-open("foreign-read.txt", VFS-O-RDONLY)
   if host != 3 {
     if host >= 3 { vfs-close(host) }
@@ -268,7 +281,7 @@ fn foreign-fileio-demo(port: Int, mode: Int) -> void {
   } else {
     denied = foreign-exec(image + entry, image, 4096, mode, -1)
   }
-  if (mode == 3 && denied != 99) || (mode != 3 && denied != 102) {
+  if (mode == 1 && denied != 43) || (mode == 2 && denied != 102) || (mode == 3 && denied != 99) {
     vfs-close(host)
     serial-write-cstr(port, "foreign: file I/O capability denial FAILED\n")
     return

@@ -31,6 +31,13 @@ image:
 %define CLOSE 3
 %define WRITE 1
 %define EXIT 60
+%macro seek 3
+    mov eax, 8                    ; Linux lseek(fd, offset, whence)
+    mov rdi, %1
+    mov rsi, %2
+    mov edx, %3
+    syscall
+%endmacro
 %endif
 %assign FAIL_STAGE 100
 %macro expect_error 1
@@ -78,6 +85,17 @@ entry:
     syscall
     expect_error 14
     open_readonly missing
+%ifndef FOREIGN_DARWIN
+    cmp rax, -13                  ; no grant: both open and seek must fail with EACCES
+    jne .granted
+    seek 3, 1, 0
+    expect_error 13
+    mov eax, EXIT
+    mov edi, 43
+    syscall
+    ud2
+.granted:
+%endif
     expect_error 2
 %ifdef USE_OPENAT
     mov eax, 257
@@ -123,6 +141,10 @@ entry:
     mov edi, 3
     syscall
     expect_error 9
+%ifndef FOREIGN_DARWIN
+    seek 3, 1, 0                  ; host fd is live but not ours
+    expect_error 9
+%endif
     open_readonly path
     expect_ok
     mov rbx, rax
@@ -166,6 +188,37 @@ entry:
     expect_ok
     test rax, rax
     jnz fail
+%ifndef FOREIGN_DARWIN
+    seek rbx, -1, 2              ; SEEK_END
+    expect_ok
+    cmp rax, 26
+    jne fail
+    seek rbx, 7, 0               ; SEEK_SET
+    expect_ok
+    cmp rax, 7
+    jne fail
+    seek rbx, 2, 1               ; SEEK_CUR
+    expect_ok
+    cmp rax, 9
+    jne fail
+    seek rbx, -10, 1             ; neither error may move the cursor
+    expect_error 22
+    seek rbx, 1, 3
+    expect_error 22
+    mov eax, READ
+    mov rdi, rbx
+    lea rsi, [rel buffer + 32]
+    mov edx, 27
+    syscall
+    expect_ok
+    cmp rax, 18
+    jne fail
+    lea rsi, [rel buffer + 32]
+    lea rdi, [rel expected + 9]
+    mov ecx, 18
+    repe cmpsb
+    jne fail
+%endif
     mov eax, CLOSE
     mov rdi, rbx
     syscall
@@ -176,6 +229,10 @@ entry:
     mov rdi, rbx
     syscall
     expect_error 9
+%ifndef FOREIGN_DARWIN
+    seek rbx, 0, 0               ; closed fd
+    expect_error 9
+%endif
     mov eax, WRITE
     mov edi, 1
     lea rsi, [rel buffer]
