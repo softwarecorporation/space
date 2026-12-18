@@ -169,6 +169,20 @@ Preinstalled SCI v2 dynamic apps share the same loader and APP-API v1
 and 50–53 (`app-grep`, `app-wc`, `app-tree`, `app-diff`). Each record is an
 ordinary SCI v2 binary validated and bound at load time before entry.
 
+The [serial shell](components/shell/shell-common.in) walks packed records in
+pack order for both `apps` and `runapp`. It reads the unique export at code
+offset zero (`app-<command>-entry`) from a bounded SCI v2 export table.
+Space policy pairs each permitted boot kind with its entry symbol and exact
+ordinal mask (1 for serial, 3 for serial and storage). A missing image, an
+unknown pair or a different mask cannot reach activation. Desktop client
+kinds 54 and 55 are outside this ABI. The symbol identifies an interface,
+not a signed binary. Discovery does not bind imports: the loader still checks
+the grant ceiling and resolves providers before entry.
+
+`bash scripts/check-image-variants.sh` repacks the same minimal kernel with
+`wc` before `grep` and invalid neighbors. Only `wc grep` should appear, and
+both must read a file after the shell refuses the other requests.
+
 Boot record 46 is one unmodified static x86-64 ELF executable, not SCI.
 The flags must be zero. Only the [Linux console and terminal profiles](docs/personalities.md#linux-console-boot-profile)
 interpret it. The packer checks the ELF identity, type and machine. The
