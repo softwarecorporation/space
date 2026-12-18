@@ -135,27 +135,18 @@ fn desk-render-wallpaper() -> void {
   let py = 0
   while py < h {
     let y = top + py
-    let base = desk-lerp(c-top, c-bot, py, h)
-    desk-fill(0, y, desk-fb-w, 1, base)
-    // Geometric Adwaita diagonal ribbons
+    // Paint each visible span once, even where the left ribbon crosses a seam.
+    let left = (py * 4) / 7 - 120
+    if left < 0 { left = 0 }
+    if left > desk-fb-w / 2 { left = desk-fb-w / 2 }
     let cut1 = (desk-fb-w * 65) / 100 - (py * 9) / 10
-    if cut1 < desk-fb-w {
-      let sx = cut1
-      if sx < 0 { sx = 0 }
-      desk-fill(sx, y, desk-fb-w - sx, 1, desk-lerp(c-wave1, c-wave2, py, h))
-    }
     let cut2 = (desk-fb-w * 92) / 100 - (py * 5) / 8
-    if cut2 < desk-fb-w {
-      let sx2 = cut2
-      if sx2 < 0 { sx2 = 0 }
-      desk-fill(sx2, y, desk-fb-w - sx2, 1, desk-lerp(c-wave3, c-wave1, py, h))
-    }
-    let cut3 = (py * 4) / 7 - 120
-    if cut3 > 0 {
-      let rw = cut3
-      if rw > desk-fb-w / 2 { rw = desk-fb-w / 2 }
-      desk-fill(0, y, rw, 1, c-wave2)
-    }
+    if cut1 < left { cut1 = left }
+    if cut2 < left { cut2 = left }
+    if left > 0 { desk-fill(0, y, left, 1, c-wave2) }
+    if cut1 > left { desk-fill(left, y, cut1 - left, 1, desk-lerp(c-top, c-bot, py, h)) }
+    if cut2 > cut1 { desk-fill(cut1, y, cut2 - cut1, 1, desk-lerp(c-wave1, c-wave2, py, h)) }
+    desk-fill(cut2, y, desk-fb-w - cut2, 1, desk-lerp(c-wave3, c-wave1, py, h))
     py += 1
   }
   return
