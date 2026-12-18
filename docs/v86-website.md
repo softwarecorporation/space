@@ -14,7 +14,9 @@ bun run build:kernel   # needs nasm + ../inauguration `in` release
 bun run dev
 ```
 
-`build:kernel` builds both guests. `scripts/build-space-v86.sh` calls the native image builder and copies packed `standard.bin` into `public/v64/`. Only the browser copy requests the Multiboot memory map (flag bit 1 and the matching checksum). Without it the guest cannot discover usable RAM. The browser supplies 256 MiB of RAM and 16 MiB of video memory. It sends `desktop orbit` at the serial prompt and shows the framebuffer after `desktop-sci: frame ready`.
+`build:kernel` builds both guests. `scripts/build-space-v86.sh` calls the native image builder and copies packed `standard.bin` into `public/v64/`. Only the browser copy requests the Multiboot memory map (flag bit 1 and the matching checksum). Without it the guest cannot discover usable RAM. The browser supplies 256 MiB of RAM and 16 MiB of video memory.
+
+At the serial prompt, the browser pauses automatic VGA sampling and sends `desktop orbit host-pointer`. It copies VGA pixels synchronously at `desktop-sci: frame ready` and each `desktop-sci: frame done` line. Sampling on an independent browser timer can expose the wallpaper while Space is still drawing windows. The host draws the cursor, sends settled hover positions and coalesces drag motion between frames. Button presses and releases send their coordinates immediately.
 
 To reproduce the vendored emulator, run `sh scripts/rebuild-v64.sh /tmp/space-v64-new` with a new output path and the tool versions listed in the script. It checks both SHA-256 hashes. Keep the notices in `public/v64/LICENSE.txt` with the runtime.
 

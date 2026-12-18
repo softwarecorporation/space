@@ -98,7 +98,7 @@ var kbd-ctrl: Int = 0
 var kbd-ext: Int = 0
 var kbd-super: Int = 0
 
-// Crisp pointer arrow cursor (drawn last over every rendered frame).
+// Draw the pointer last unless the embedding host supplies it.
 fn desk-draw-cursor(mx: Int, my: Int) -> void {
   let row = 0
   while row < 16 {
@@ -303,11 +303,7 @@ fn desk-poll-input() -> void {
   return
 }
 
-fn desk-setup-initial-workspace(args: Int) -> void {
-  // Trim leading spaces
-  let a = args
-  while load8(a) == 32 { a += 1 }
-
+fn desk-setup-initial-workspace(a: Int) -> void {
   if desk-cstr-starts(a, desk-cstr-ptr("alpenglowed-tiled")) != 0 {
     desk-shell-mode = SHELL-ALPENGLOWED
     desk-layout-mode = LAYOUT-TILED
@@ -384,7 +380,16 @@ fn app-desktop-entry(cap-info: Int) -> Int {
   ptr-x = desk-fb-w / 2
   ptr-y = desk-fb-h / 2
 
+  while load8(args) == 32 { args += 1 }
   desk-setup-initial-workspace(args)
+  let host-pointer = 0
+  if desk-cstr-starts(args, desk-cstr-ptr("orbit")) != 0 {
+    let option = args + 5
+    while load8(option) == 32 || load8(option) == 9 { option += 1 }
+    if option > args + 5 {
+      host-pointer = desk-cstr-eq(option, desk-cstr-ptr("host-pointer"))
+    }
+  }
 
   if desk-shell-mode == SHELL-ALPENGLOWED {
     api-writeline(COM1, "desktop-sci: ready mode=alpenglowed")
@@ -406,7 +411,7 @@ fn app-desktop-entry(cap-info: Int) -> Int {
       } else {
         alp-render()
       }
-      desk-draw-cursor(ptr-x, ptr-y)
+      if host-pointer == 0 { desk-draw-cursor(ptr-x, ptr-y) }
       last-tick = ticks-now()
       desk-dirty = 0
       desk-frame-count += 1

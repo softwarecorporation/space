@@ -47,6 +47,10 @@ without closing your windows. Choosing the current desktop leaves your layout
 alone. Switching back to Alpenglowed opens the command bar with an empty search.
 At launch, use `desktop orbit` or `desktop alpenglowed`.
 
+Embedding hosts that draw their own cursor can launch `desktop orbit host-pointer`.
+This skips only cursor drawing for the session. The guest still handles PS/2
+input, hover, dragging and timed updates.
+
 In **Settings → Appearance**, select Graphite (folded planes), Lunar (a moon
 and star field) or Dusk (a mountain sunset). Each preset sets the wallpaper,
 app and terminal backgrounds and an accent tone. Choose another silver tone

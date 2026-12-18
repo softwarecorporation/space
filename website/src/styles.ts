@@ -44,7 +44,7 @@ body {
   width: 100% !important;
   height: 100% !important;
   touch-action: pinch-zoom;
-  cursor: none;
+  cursor: default;
   outline-offset: -1px;
 }
 #display canvas:focus-visible { outline: 1px solid #74747b; }

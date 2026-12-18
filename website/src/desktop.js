@@ -5,9 +5,11 @@ const message = document.querySelector("#message");
 const restart = startup.querySelector("button");
 const hint = document.querySelector("#hint");
 let vm;
+let hoverTimer;
 
 function stop(text) {
   clearTimeout(timeout);
+  clearTimeout(hoverTimer);
   window.removeEventListener("unhandledrejection", bootError);
   vm?.keyboard_set_status(false);
   vm?.stop();
@@ -51,10 +53,10 @@ function connectInput() {
   // within one packet even when a touch jumps across the whole screen.
   let x = canvas.width >> 1, y = canvas.height >> 1;
   function move(event) {
-    if (!event.isPrimary) return;
     const rect = canvas.getBoundingClientRect();
     const tx = Math.max(0, Math.min(canvas.width - 1, Math.floor((event.clientX - rect.left) * canvas.width / rect.width)));
     const ty = Math.max(0, Math.min(canvas.height - 1, Math.floor((event.clientY - rect.top) * canvas.height / rect.height)));
+    if (x === tx && y === ty) return false;
     while (x !== tx || y !== ty) {
       const dx = Math.max(-127, Math.min(127, tx - x));
       const dy = Math.max(-127, Math.min(127, ty - y));
@@ -62,17 +64,44 @@ function connectInput() {
       x += dx;
       y += dy;
     }
+    return true;
   }
-  canvas.onpointermove = move;
+  // Hover can wait for the pointer to settle. During a drag only the latest
+  // position matters, but a button transition must never overtake its move.
+  let pendingDrag;
+  let draggingFrame = false;
+  canvas.onpointermove = event => {
+    if (!event.isPrimary) return;
+    clearTimeout(hoverTimer);
+    if (canvas.hasPointerCapture(event.pointerId)) {
+      if (draggingFrame) pendingDrag = event;
+      else draggingFrame = move(event);
+    } else {
+      hoverTimer = setTimeout(() => move(event), 75);
+    }
+  };
   canvas.onpointerdown = event => {
     if (!event.isPrimary || event.button !== 0) return;
+    clearTimeout(hoverTimer);
     canvas.focus();
     canvas.setPointerCapture(event.pointerId);
     move(event);
     vm.bus.send("mouse-click", [true, false, false]);
   };
-  canvas.onlostpointercapture = () => vm.bus.send("mouse-click", [false, false, false]);
+  canvas.onpointerup = event => {
+    if (canvas.hasPointerCapture(event.pointerId)) move(event);
+  };
+  canvas.onlostpointercapture = event => {
+    if (!event.isPrimary) return;
+    pendingDrag = null;
+    draggingFrame = false;
+    vm.bus.send("mouse-click", [false, false, false]);
+  };
   if (document.activeElement === document.body) canvas.focus();
+  return () => {
+    draggingFrame = !!pendingDrag && move(pendingDrag);
+    pendingDrag = null;
+  };
 }
 
 async function boot() {
@@ -94,15 +123,20 @@ async function boot() {
   });
   let line = "";
   let launched = false;
+  let flushDrag;
   vm.add_listener("serial0-output-byte", byte => {
     if (byte === 13) return;
     if (byte === 10) {
       if (line === "desktop-sci: frame ready") {
         clearTimeout(timeout);
         window.removeEventListener("unhandledrejection", bootError);
+        vm.screen_adapter.update_graphical();
         startup.hidden = true;
         display.hidden = false;
-        connectInput();
+        flushDrag = connectInput();
+      } else if (line.startsWith("desktop-sci: frame done ")) {
+        vm.screen_adapter.update_graphical();
+        flushDrag();
       } else if (line === "desktop-sci: exited") {
         stop("Desktop closed.");
       }
@@ -112,8 +146,11 @@ async function boot() {
     line += String.fromCharCode(byte);
     if (!launched && line === "space> ") {
       launched = true;
+      // The guest paints directly into VGA memory. Stop v86's independent
+      // animation-frame sampler before the first wallpaper pass.
+      vm.screen_adapter.pause();
       message.textContent = "Starting Orbit…";
-      vm.serial0_send("desktop orbit\n");
+      vm.serial0_send("desktop orbit host-pointer\n");
     }
   });
 }
