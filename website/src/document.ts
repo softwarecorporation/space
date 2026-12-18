@@ -3,6 +3,14 @@ import type { RenderContext, RouteArtifact } from "@tschk/moonshine-framework";
 import { resolve } from "node:path";
 import { globalCss } from "./styles";
 
+// Pages caches both the client and the packed guest for four hours. Give
+// them one cache key so returning browsers pick up protocol changes together.
+const desktopHash = new Bun.CryptoHasher("sha256");
+desktopHash.update(await Bun.file(resolve(import.meta.dir, "desktop.js")).arrayBuffer());
+const image = Bun.file(resolve(import.meta.dir, "../public/v64/standard.bin"));
+if (await image.exists()) desktopHash.update(await image.arrayBuffer());
+const desktopVersion = desktopHash.digest("hex").slice(0, 16);
+
 const home: RouteArtifact = {
   id: "home",
   path: "/",
@@ -10,7 +18,7 @@ const home: RouteArtifact = {
   mode: "static",
   runtime: "bun",
   decision: "server",
-  clientEntries: ["/desktop.js"],
+  clientEntries: [`/desktop.js?v=${desktopVersion}`],
 };
 
 const guest: RouteArtifact = {

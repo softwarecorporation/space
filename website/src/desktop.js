@@ -108,7 +108,7 @@ async function boot() {
   const { V86 } = await import("/v64/libv86.mjs");
   vm = new V86({
     wasm_path: "/v64/v86.wasm",
-    multiboot: { url: "/v64/standard.bin" },
+    multiboot: { url: "/v64/standard.bin" + new URL(import.meta.url).search },
     memory_size: 256 << 20,
     vga_memory_size: 16 << 20,
     screen_container: display,
