@@ -12,6 +12,7 @@ const WINDOW-TICK-BUDGET = 50 // half a second at 100 Hz
 var window-calc-slot: Int = 0
 var window-radix-slot: Int = 0
 var window-clocks-slot: Int = 0
+var window-calendar-slot: Int = 0
 
 fn window-load(kind: Int, base: Int, name: Int) -> Int {
   let image = boot-image-find(kind)
@@ -91,6 +92,7 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     if op == WINDOW-PREVIEW || op == WINDOW-EVALUATE || op == WINDOW-SET { return -1 }
     if kind == BOOT-IMAGE-WINDOW-RADIX { slot = window-radix-slot }
     else if kind == BOOT-IMAGE-WINDOW-CLOCKS { slot = window-clocks-slot }
+    else if kind == BOOT-IMAGE-WINDOW-CALENDAR { slot = window-calendar-slot }
     else { return -1 }
   }
   if slot == 0 {
@@ -102,9 +104,12 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     } else if kind == BOOT-IMAGE-WINDOW-RADIX {
       window-radix-slot = window-load(kind, 0x6E000000, "Base Converter")
       slot = window-radix-slot
-    } else {
+    } else if kind == BOOT-IMAGE-WINDOW-CLOCKS {
       window-clocks-slot = window-load(kind, 0x6F000000, "Clocks")
       slot = window-clocks-slot
+    } else {
+      window-calendar-slot = window-load(kind, 0x6C000000, "Calendar")
+      slot = window-calendar-slot
     }
     domain-switch(parent)
     if slot == 0 { return -1 }
@@ -135,15 +140,15 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     let point = load64(message + 8)
     if point < 0 || (point >> 32) >= w || (point & 0xFFFFFFFF) >= h { return -1 }
   }
-  if kind == BOOT-IMAGE-WINDOW-CLOCKS {
-    if op == WINDOW-DRAW {
+  if kind == BOOT-IMAGE-WINDOW-CLOCKS || kind == BOOT-IMAGE-WINDOW-CALENDAR {
+    if op == WINDOW-DRAW || (op == WINDOW-OPEN && kind == BOOT-IMAGE-WINDOW-CALENDAR) {
       let arg = load64(message + 8)
       let date = arg >> 32
       let month = (date / 100) % 100
       if (arg & 0xFFFFFFFF) >= 86400 || date < 20000101 || date > 20991231 { return -1 }
       if month < 1 || month > 12 || date % 100 < 1 || date % 100 > 31 { return -1 }
     }
-    store64(mail + WINDOW-TICKS, ticks-now())
+    if kind == BOOT-IMAGE-WINDOW-CLOCKS { store64(mail + WINDOW-TICKS, ticks-now()) }
   }
   mem-copy64(mail, message, 8)
   if op == WINDOW-PREVIEW || op == WINDOW-EVALUATE || op == WINDOW-SET {

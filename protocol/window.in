@@ -16,8 +16,9 @@ const WINDOW-STATUS = 80
 const WINDOW-VALUE = 88
 const WINDOW-LEASE = 96
 const WINDOW-SIZE = 104
-// Clocks draws receive YYYYMMDD:seconds-since-midnight in the argument.
-// The supervisor appends a 100 Hz sample in the guest mailbox only.
+// Calendar receives YYYYMMDD in the high word on open and draw. Clocks
+// draws also receive seconds since midnight in the low word. Only Clocks
+// receives a 100 Hz sample in the guest mailbox.
 const WINDOW-TICKS = 104
 const WINDOW-MAIL = 0x40005000
 const WINDOW-STATE = 0x40008000

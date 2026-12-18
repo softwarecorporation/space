@@ -514,16 +514,17 @@ Preinstalled apps (boot-image kinds 9–13, 15–19, and 50–53 packed into bot
 | 17 | sum | CRC-32 / FNV-1a checksums | serial+fs |
 | 18 | man | the platform manual, printed as an app | serial |
 | 19 | sysinfo | shows its own capability grants | serial |
-| 49 | desktop | SCI v2 GNOME 47 & Alpenglowed desktop shells with 10 windowed apps (`standard.bin`) | serial+fs |
+| 49 | desktop | Orbit and Alpenglowed desktop host (`standard.bin`) | serial+fs |
 | 50 | grep | substring line search in SpaciousFS files | serial+fs |
 | 51 | wc | line, word, byte, and longest-line counts (`components/text/text-count.in`) | serial+fs |
 | 52 | tree | recursive SpaciousFS directory tree listing | serial+fs |
 | 53 | diff | line-by-line comparison of two SpaciousFS files | serial+fs |
+| 54–57 | [window clients](sci-schema.md#desktop-window-images) | Calculator, Base Converter, Clocks and Calendar in separate CPL3 domains (`standard.bin`) | memory+display |
 
 `scripts/check-image-variants.sh` boots both images and drives every CLI app,
 pinning deterministic outputs (prime count 9592, checksums, counts, diffs,
 grant masks). `scripts/check-desktop-shells.py` verifies `app-desktop.sci` in
-both GNOME and Alpenglowed modes, including live shell switching and its 10
+both Orbit and Alpenglowed modes, including live shell switching and all 13
 native windowed apps; see [`docs/desktop-shells.md`](docs/desktop-shells.md).
 
 ---

@@ -166,7 +166,8 @@ isolation or a change to the shipped calculator.
 ### Desktop window images
 
 `standard.bin` packs Calculator (kind 54, base `0x6D000000`), Base Converter
-(kind 55, base `0x6E000000`) and Clocks (kind 56, base `0x6F000000`)
+(kind 55, base `0x6E000000`), Clocks (kind 56, base `0x6F000000`)
+and Calendar (kind 57, base `0x6C000000`)
 separately from desktop kind 49. The [packager](scripts/pack-spdp-sci.py)
 checks the component, entry and named operations before translating compiler
 mask 3 to memory and display rights (20). The [window loader](components/runtime/window.in)

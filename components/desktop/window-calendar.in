@@ -1,0 +1,77 @@
+package space.app
+
+import "../../protocol/window.in"
+import "../crepus-view.in"
+import "window-paint.in"
+import "window-view.in"
+import "desktop-calendar.in"
+
+component Calendar {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+  capability memory: PixelMemory(map)
+  capability display: PixelDisplay(present)
+  export entry: CalendarEntry
+}
+
+interface CalendarEntry { fn calendar-entry(mail: Int) -> Int }
+
+const CALENDAR-MONTH = WINDOW-STATE
+const CALENDAR-DATE = WINDOW-STATE + 8
+const CALENDAR-BUF = WINDOW-STATE + 16
+
+// Zero follows the last date supplied by the desktop, including at midnight.
+fn calendar-current() -> Int {
+  let month = load64(CALENDAR-MONTH)
+  if month != 0 { return month }
+  let date = load64(CALENDAR-DATE)
+  return date / 10000 * 12 + date / 100 % 100 - 1
+}
+
+fn calendar-step(delta: Int) -> void {
+  let next = calendar-current() + delta
+  if delta == 0 { store64(CALENDAR-MONTH, 0) }
+  else if next >= 12 && next < 120000 { store64(CALENDAR-MONTH, next) }
+  return
+}
+
+fn calendar-entry(mail: Int) -> Int {
+  let op = load64(mail)
+  let key = load64(mail + 8)
+  let w = load64(mail + 16)
+  let h = load64(mail + 24)
+  if op == WINDOW-OPEN || op == WINDOW-DRAW { store64(CALENDAR-DATE, key >> 32) }
+  else if op == WINDOW-KEY {
+    if key == 129 { calendar-step(-1) }
+    if key == 130 { calendar-step(1) }
+    if key == 10 || key == 13 { calendar-step(0) }
+  } else if op == WINDOW-CLICK {
+    let x = key >> 32
+    let y = key & 0xFFFFFFFF
+    if h >= 44 {
+      if view-contains(w - 184, 8, 40, 32, x, y) != 0 { calendar-step(-1) }
+      if view-contains(w - 138, 8, 76, 32, x, y) != 0 { calendar-step(0) }
+      if view-contains(w - 56, 8, 40, 32, x, y) != 0 { calendar-step(1) }
+    }
+  } else { return -1 }
+  let current = calendar-current()
+  let year = current / 12
+  let month = current % 12 + 1
+  store64(mail + WINDOW-VALUE, year * 100 + month)
+  if op != WINDOW-DRAW { return 0 }
+  desk-fill(0, 0, w, h, app-bg())
+  if h >= 44 {
+    desk-cstr-copy(CALENDAR-BUF, desk-month-short(month), 4)
+    store8(CALENDAR-BUF + 3, 32)
+    desk-fmt-dec(CALENDAR-BUF + 4, year)
+    view-paint(VIEW-CALENDAR-DAY, 16, 8, 82, 32, CALENDAR-BUF, 0, 0)
+    view-paint(VIEW-CALENDAR-CONTROL, w - 184, 8, 40, 32, desk-cstr-ptr("<"), 0, 0)
+    view-paint(VIEW-CALENDAR-CONTROL, w - 138, 8, 76, 32, desk-cstr-ptr("Today"), 0, 0)
+    view-paint(VIEW-CALENDAR-CONTROL, w - 56, 8, 40, 32, desk-cstr-ptr(">"), 0, 0)
+    let highlight = 0
+    if load64(CALENDAR-DATE) / 100 == year * 100 + month { highlight = load64(CALENDAR-DATE) % 100 }
+    calendar-grid(14, 48, w - 28, h - 60, year, month, highlight, CALENDAR-BUF)
+  }
+  return window-commit(w, h)
+}

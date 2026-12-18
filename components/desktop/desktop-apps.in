@@ -239,6 +239,7 @@ fn apps-init() -> void {
   calc-query = desk-alloc(WINDOW-SIZE)
 
   clock-view = desk-alloc(WINDOW-SIZE)
+  calendar-view = desk-alloc(WINDOW-SIZE)
   return
 }
 
@@ -716,17 +717,20 @@ fn app-click-files(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> void
 var calc-view: Int = 0
 var radix-view: Int = 0
 var clock-view: Int = 0
+var calendar-view: Int = 0
 var calc-query: Int = 0
 
 fn window-message(role: Int) -> Int {
   if role == APP-RADIX { return radix-view }
   if role == APP-CLOCK { return clock-view }
+  if role == APP-CALENDAR { return calendar-view }
   return calc-view
 }
 
 fn window-kind(role: Int) -> Int {
   if role == APP-RADIX { return BOOT-IMAGE-WINDOW-RADIX }
   if role == APP-CLOCK { return BOOT-IMAGE-WINDOW-CLOCKS }
+  if role == APP-CALENDAR { return BOOT-IMAGE-WINDOW-CALENDAR }
   if role == APP-CALC { return BOOT-IMAGE-WINDOW-CALC }
   return 0
 }
@@ -744,7 +748,9 @@ fn desk-calc-eval(s: Int, len: Int, require-op: Int) -> Int {
 fn window-event(role: Int, op: Int, key: Int, text: Int) -> void {
   let message = window-message(role)
   store64(message, op)
-  store64(message + 8, key)
+  if role == APP-CALENDAR && op == WINDOW-OPEN {
+    store64(message + 8, (rtc-year * 10000 + rtc-month * 100 + rtc-day) << 32)
+  } else { store64(message + 8, key) }
   if text != 0 { desk-cstr-copy(message + 16, text, 64) }
   sci-window-call(window-kind(role), message)
   desk-dirty = 1
@@ -754,10 +760,10 @@ fn window-event(role: Int, op: Int, key: Int, text: Int) -> void {
 fn window-render(role: Int, cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   let message = window-message(role)
   store64(message, WINDOW-DRAW)
-  if role == APP-CLOCK {
-    let date = rtc-year * 10000 + rtc-month * 100 + rtc-day
-    store64(message + 8, (date << 32) | (rtc-hour * 3600 + rtc-min * 60 + rtc-sec))
-  }
+  let arg = 0
+  if role == APP-CLOCK || role == APP-CALENDAR { arg = (rtc-year * 10000 + rtc-month * 100 + rtc-day) << 32 }
+  if role == APP-CLOCK { arg |= rtc-hour * 3600 + rtc-min * 60 + rtc-sec }
+  store64(message + 8, arg)
   store64(message + 16, cw)
   store64(message + 24, ch)
   store32(message + 32, app-bg())
@@ -1085,7 +1091,6 @@ fn app-render(role: Int, cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   if role == APP-SETTINGS { app-render-settings(cx, cy, cw, ch); return }
   if role == APP-HEX { app-render-hex(cx, cy, cw, ch); return }
   if role == APP-TASKS { app-render-tasks(cx, cy, cw, ch); return }
-  if role == APP-CALENDAR { app-render-calendar(cx, cy, cw, ch); return }
   app-render-graph(cx, cy, cw, ch)
   return
 }
@@ -1097,11 +1102,6 @@ fn app-click(role: Int, cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) ->
   if role == APP-SETTINGS { app-click-settings(cx, cy, cw, ch, mx, my); return }
   if role == APP-HEX { app-click-hex(cx, cy, cw, ch, mx, my); return }
   if role == APP-TASKS { app-click-tasks(cx, cy, cw, ch, mx, my); return }
-  if role == APP-CALENDAR && ch >= 44 {
-    if view-contains(cx + cw - 184, cy + 8, 40, 32, mx, my) != 0 { calendar-step(-1) }
-    if view-contains(cx + cw - 138, cy + 8, 76, 32, mx, my) != 0 { calendar-step(0) }
-    if view-contains(cx + cw - 56, cy + 8, 40, 32, mx, my) != 0 { calendar-step(1) }
-  }
   return
 }
 
@@ -1132,10 +1132,5 @@ fn app-key(role: Int, ch: Int) -> void {
   if role == APP-NOTES { app-key-notes(ch); return }
   if window-kind(role) != 0 { window-event(role, WINDOW-KEY, ch, 0); return }
   if role == APP-TASKS { app-key-tasks(ch); return }
-  if role == APP-CALENDAR {
-    if ch == 129 { calendar-step(-1) }
-    if ch == 130 { calendar-step(1) }
-    if ch == 10 || ch == 13 { calendar-step(0) }
-  }
   return
 }

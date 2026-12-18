@@ -4,23 +4,45 @@ import "calendar-day.generated.in"
 import "calendar-label.generated.in"
 import "calendar-control.generated.in"
 
-// Month zero follows the RTC. Browsing never changes the clock or its popover.
-var calendar-month: Int = 0
-
-fn calendar-current() -> Int {
-  if calendar-month != 0 { return calendar-month }
-  return rtc-year * 12 + rtc-month - 1
+fn desk-day-of-week(y: Int, m: Int, d: Int) -> Int {
+  let yy = y
+  let t = 0
+  if m == 1 { yy -= 1; t = 0 }
+  else if m == 2 { yy -= 1; t = 3 }
+  else if m == 3 { t = 2 }
+  else if m == 4 { t = 5 }
+  else if m == 5 { t = 0 }
+  else if m == 6 { t = 3 }
+  else if m == 7 { t = 5 }
+  else if m == 8 { t = 1 }
+  else if m == 9 { t = 4 }
+  else if m == 10 { t = 6 }
+  else if m == 11 { t = 2 }
+  else { t = 4 }
+  return (yy + yy / 4 - yy / 100 + yy / 400 + t + d) % 7
 }
 
-fn calendar-step(delta: Int) -> void {
-  let next = calendar-current() + delta
-  if delta == 0 { calendar-month = 0 }
-  else if next >= 12 && next < 120000 { calendar-month = next }
-  desk-dirty = 1
-  return
+fn desk-days-in-month(y: Int, m: Int) -> Int {
+  if m == 2 {
+    if (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0) { return 29 }
+    return 28
+  }
+  if m == 4 || m == 6 || m == 9 || m == 11 { return 30 }
+  return 31
 }
 
-fn calendar-grid(x: Int, y: Int, w: Int, h: Int, year: Int, month: Int) -> void {
+fn desk-dow-short(dow: Int) -> Int {
+  if dow == 0 { return desk-cstr-ptr("Sun") }
+  if dow == 1 { return desk-cstr-ptr("Mon") }
+  if dow == 2 { return desk-cstr-ptr("Tue") }
+  if dow == 3 { return desk-cstr-ptr("Wed") }
+  if dow == 4 { return desk-cstr-ptr("Thu") }
+  if dow == 5 { return desk-cstr-ptr("Fri") }
+  return desk-cstr-ptr("Sat")
+}
+
+// Orbit's popover and the Calendar client each paint their own copy of this grid.
+fn calendar-grid(x: Int, y: Int, w: Int, h: Int, year: Int, month: Int, highlight: Int, buf: Int) -> void {
   let col = w / 7
   let row = h / 7
   if row < 18 || col < 32 { return }
@@ -34,26 +56,10 @@ fn calendar-grid(x: Int, y: Int, w: Int, h: Int, year: Int, month: Int) -> void 
   while day <= days {
     let slot = first + day - 1
     let today = 0
-    if year == rtc-year && month == rtc-month && day == rtc-day { today = 1 }
-    desk-fmt-dec(desk-num-buf, day)
-    view-paint(VIEW-CALENDAR-DAY, left + (slot % 7) * col + 2, y + (slot / 7 + 1) * row + 1, col - 4, row - 2, desk-num-buf, 0, today)
+    if day == highlight { today = 1 }
+    desk-fmt-dec(buf, day)
+    view-paint(VIEW-CALENDAR-DAY, left + (slot % 7) * col + 2, y + (slot / 7 + 1) * row + 1, col - 4, row - 2, buf, 0, today)
     day += 1
   }
-  return
-}
-
-fn app-render-calendar(x: Int, y: Int, w: Int, h: Int) -> void {
-  desk-fill(x, y, w, h, app-bg())
-  if h < 44 { return }
-  let year = calendar-current() / 12
-  let month = calendar-current() % 12 + 1
-  desk-cstr-copy(desk-num-buf, desk-month-short(month), 4)
-  store8(desk-num-buf + 3, 32)
-  desk-fmt-dec(desk-num-buf + 4, year)
-  view-paint(VIEW-CALENDAR-DAY, x + 16, y + 8, 82, 32, desk-num-buf, 0, 0)
-  view-paint(VIEW-CALENDAR-CONTROL, x + w - 184, y + 8, 40, 32, desk-cstr-ptr("<"), 0, 0)
-  view-paint(VIEW-CALENDAR-CONTROL, x + w - 138, y + 8, 76, 32, desk-cstr-ptr("Today"), 0, 0)
-  view-paint(VIEW-CALENDAR-CONTROL, x + w - 56, y + 8, 40, 32, desk-cstr-ptr(">"), 0, 0)
-  calendar-grid(x + 14, y + 48, w - 28, h - 60, year, month)
   return
 }

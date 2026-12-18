@@ -83,6 +83,9 @@ python3 "$SCRIPT_DIR/pack-spdp-sci.py" --profile radix "$BUILD_DIR/window-radix.
 sci "$SPACE_DIR/components/desktop/window-clocks.in" clocks-entry 0x6F000000 "$BUILD_DIR/window-clocks.raw.sci"
 python3 "$SCRIPT_DIR/pack-spdp-sci.py" --profile clocks "$BUILD_DIR/window-clocks.raw.sci" \
   "$BUILD_DIR/window-clocks.raw.component-metadata.json" "$BUILD_DIR/window-clocks.sci"
+sci "$SPACE_DIR/components/desktop/window-calendar.in" calendar-entry 0x6C000000 "$BUILD_DIR/window-calendar.raw.sci"
+python3 "$SCRIPT_DIR/pack-spdp-sci.py" --profile calendar "$BUILD_DIR/window-calendar.raw.sci" \
+  "$BUILD_DIR/window-calendar.raw.component-metadata.json" "$BUILD_DIR/window-calendar.sci"
 
 echo "[3/3] Compiling kernels and assembling images..."
 "$IN" compile --path "$SPACE_DIR/kernel/kernel-root.in" --entry kernel-entry --emit boot \
@@ -99,7 +102,7 @@ python3 "$SCRIPT_DIR/pack-sci-image.py" "$BUILD_DIR/kernel-standard.bin" "$BUILD
   "50:$BUILD_DIR/app-grep.sci" "51:$BUILD_DIR/app-wc.sci" \
   "52:$BUILD_DIR/app-tree.sci" "53:$BUILD_DIR/app-diff.sci" \
   "49:$BUILD_DIR/app-desktop.sci" "54:$BUILD_DIR/window-calc.sci" "55:$BUILD_DIR/window-radix.sci" \
-  "56:$BUILD_DIR/window-clocks.sci"
+  "56:$BUILD_DIR/window-clocks.sci" "57:$BUILD_DIR/window-calendar.sci"
 
 "$IN" compile --path "$SPACE_DIR/kernel/kernel-root-minimal.in" --entry kernel-entry --emit boot \
   --trampoline "$BUILD_DIR/trampoline.bin" \

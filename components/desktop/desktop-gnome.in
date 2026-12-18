@@ -302,7 +302,7 @@ fn gnome-render-calendar() -> void {
   desk-text(cx, py + 38, desk-date-buf, 20, 0x00FFFFFF)
 
   view-paint(VIEW-CALENDAR-CONTROL, cx + cw - 86, py + 26, 86, 32, desk-cstr-ptr("Calendar"), 0, 0)
-  calendar-grid(cx, py + 72, cw, 252, rtc-year, rtc-month)
+  calendar-grid(cx, py + 72, cw, 252, rtc-year, rtc-month, rtc-day, desk-num-buf)
   return
 }
 

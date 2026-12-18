@@ -178,8 +178,8 @@ down four rows, loses the realm link and changes state when the desktop restarts
 
 ## Runtime Scope Note
 
-`app-desktop.sci` and ten app implementations still run at CPL0 on a cloned
+`app-desktop.sci` and nine app implementations still run at CPL0 on a cloned
 identity map with direct kernel imports. The desktop controls placement, chrome
-and focus. Calculator, Base Converter and Clocks run in separate [CPL3 window domains](compositor-client-split.md#native-sci-window-clients).
+and focus. Calculator, Base Converter, Clocks and Calendar run in separate [CPL3 window domains](compositor-client-split.md#native-sci-window-clients).
 The desktop can access their memory. Clients cannot access each other's
 private pages or call the desktop's privileged imports.

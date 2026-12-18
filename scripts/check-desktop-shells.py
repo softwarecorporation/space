@@ -294,7 +294,21 @@ def check_shells(args, short_tiles):
             send_and_wait_frame(b"\t\r", "bar=0 q=6 focus=Clocks")
             shot("alpenglowed-clocks-recovered", lambda f: f.getpixel((1555, 957)) == selected)
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
+            send_and_wait_frame(b"desktop alpenglowed\n", "desktop-sci: frame ready")
+            pointer = (960, 540)
+            send_and_wait_frame(b"calendar\r", "month=202312")
+            today = shot("alpenglowed-calendar")
+            january = key_frame("right", "month=202401", "alpenglowed-calendar-january")
+            assert today.region(980, 766, 100, 48) != january.region(980, 766, 100, 48)
+            send_and_wait_frame(b"!", "window: CPL3 activation aborted")
+            wait_for(serial, buf, "focus=Calendar", timeout=10)
+            click(1888, 750, "focus=System Monitor")
+            send_and_wait_frame(b"\t\r", "month=202312")
+            shot("calendar-reopened", lambda f: f.region(980, 766, 900, 260) == today.region(980, 766, 900, 260))
+            send_and_wait_frame(b"\x11", "desktop-sci: exited")
             trace = (out_dir / "interrupts.log").read_text()
+            assert any("v=0e e=0004 i=0 cpl=3 IP=001b:000000006c" in line and "CR2=000000006f000040" in line
+                       for line in trace.splitlines()), "Calendar could read Clocks text"
             assert sum("v=0e e=0004 i=0 cpl=3 IP=001b:000000006f" in line and "CR2=000000006d000040" in line
                        for line in trace.splitlines()) == 2, "expected Clocks sibling denial in both shells"
             assert any("v=0e e=0005 i=0 cpl=3 IP=001b:000000006d" in line and "CR2=0000000000100000" in line
