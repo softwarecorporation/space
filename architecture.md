@@ -521,7 +521,7 @@ Preinstalled apps (boot-image kinds 9–13, 15–19, and 50–53 packed into bot
 | 51 | wc | line, word, byte, and longest-line counts (`components/text/text-count.in`) | serial+fs |
 | 52 | tree | recursive SpaciousFS directory tree listing | serial+fs |
 | 53 | diff | line-by-line comparison of two SpaciousFS files | serial+fs |
-| 54–65 | [window clients](sci-schema.md#desktop-window-images) | Calculator, Base Converter, Clocks, Calendar, Reader, Component Graph, Hex Inspector, System Monitor, Tasks, Settings, Files and the Terminal frontend in separate CPL3 domains (`standard.bin`) | memory+display |
+| 54–66 | [window clients](sci-schema.md#desktop-window-images) | Calculator, Base Converter, Clocks, Calendar, Reader, Component Graph, Hex Inspector, System Monitor, Tasks, Settings, Terminal frontend, Files and Text Editor in separate CPL3 domains (`standard.bin`) | memory+display |
 
 `scripts/check-image-variants.sh` boots both images and drives every CLI app,
 pinning deterministic outputs (prime count 9592, checksums, counts, diffs,

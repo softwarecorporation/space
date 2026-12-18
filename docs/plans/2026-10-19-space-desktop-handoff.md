@@ -274,3 +274,13 @@ Base Converter now uses one [Crepus screen](../../ui/apps/radix/base-converter.c
 The native driver supports a column with one selectable row loop and a footer.
 The app supplies each value before reusing its digit buffer. Arbitrary nested
 lists and scrolling are outside this binding contract.
+
+## Text Editor isolation, 2026-12-18
+
+All thirteen standard-image window clients now enter separate CPL3 domains.
+The [editor contract](../compositor-client-split.md#native-sci-window-clients)
+keeps drafts and painting in the client, and tab identity and writes in the
+desktop. Run `scripts/check-window-isolation.sh` against the image build for
+forged saves, UTF-8 deletion, stale writes and recovery. The desktop can still
+read client memory and execute commands at CPL0. The next boundary is isolating
+those privileged services from the shell and proving denial in that direction.

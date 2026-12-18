@@ -81,6 +81,8 @@ switches between shells.
    the caret in both axes. The status bar shows line, column, words and bytes.
    Empty files stay empty. Binary files and files of 16 KiB or more open
    read-only so saving cannot replace the original with a preview.
+   If the saved file changes, the editor keeps the draft and shows “File changed”.
+   Minimize to retain drafts. Closing the window discards them and resets the tabs.
 4. **Calculator**: interactive 4x5 keypad + keyboard shunting-yard evaluator + history.
 5. **System Monitor**: guest uptime, free kernel heap, completed desktop paints
    and open windows by workspace. Paints count redraws, not display refreshes
@@ -144,7 +146,10 @@ command is a separate 32-bit implementation with its own in-memory storage.
 - `components/desktop/window-terminal.in`: prompt editing, scrollback rendering and cursor.
 - `components/desktop/window-files.in`: directory rows, action keycaps and preview.
   `window-files-controls.in` maps focused events to actions in both domains.
-- `components/desktop/desktop-apps.in`: the command interpreter, storage operations, Text Editor
+- `components/desktop/window-editor.in`: private drafts, UTF-8 navigation,
+  viewport, text and save keycaps. `desktop-editor.in` owns the trusted tab
+  strip, original file versions and save checks.
+- `components/desktop/desktop-apps.in`: the command interpreter, storage operations
   and the host side of the SCI window clients.
 - `components/desktop/window-settings.in`: Settings tabs, input and rendering.
   The desktop validates each requested change against the focused click.
@@ -188,10 +193,8 @@ loses the realm link to the new desktop. The original desktop shows Exited.
 
 ## Runtime Scope Note
 
-`app-desktop.sci` and Text Editor still run at CPL0 on a cloned
-identity map with direct kernel imports. The desktop controls placement, chrome
-and focus. Calculator, Base Converter, Clocks, Calendar, Reader, Component Graph,
-Hex Inspector, System Monitor, Tasks, Settings, Files and the Terminal frontend run
-in separate [CPL3 window domains](compositor-client-split.md#native-sci-window-clients).
+All 13 window clients run in separate [CPL3 domains](compositor-client-split.md#native-sci-window-clients).
+`app-desktop.sci` still runs at CPL0 on a cloned identity map with direct kernel
+imports. It controls placement, chrome, focus, storage and command execution.
 The desktop can access their memory. Clients cannot access each other's
 private pages or call the desktop's privileged imports.

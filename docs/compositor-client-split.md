@@ -21,8 +21,9 @@ kernel-linked window demo establishes isolated SCI desktop services.
 On the standard image, Orbit and Alpenglowed use the same [SCI clients](../sci-schema.md#desktop-window-images).
 The host sends a [bounded request](../protocol/window.in) for each event. The
 supervisor checks the desktop domain and lease generation, gates keyboard and
-local pointer input on focus, and copies two reply words back. Only a Tasks
-append can also return a fixed 48-byte text field. Launcher
+local pointer input on focus, and copies two reply words back. Tasks append
+can also return a fixed 48-byte text field and Text Editor save can return
+up to 16,383 bytes from the active draft. Launcher
 preview and Terminal evaluation can enter Calculator without a surface.
 
 Clocks receives UTC as two 32-bit fields in the draw argument: YYYYMMDD in
@@ -82,6 +83,20 @@ lists, checks the inode, creation time and original bytes of `tasks.txt` before
 writing, then reads the file back. Only a successful append clears the draft.
 The client cannot supply a path, replace the file or request a filesystem grant.
 
+Text Editor has sixteen private 16 KiB RW/NX buffers starting at `0x40010000`.
+OPEN and SET seed one buffer from inline bytes at +104, with length at +8.
+Bytes 60–63 carry the host's tab index, dirty flag, read-only flag and status.
+The editor keeps each caret, viewport and vertical goal in its private state
+page. Close and fault wipe every draft. The desktop draws the tab strip so the
+client cannot relabel a save target or supply a path.
+
+Only focused Ctrl+S or a click on the save shortcut can return draft bytes.
+The supervisor selects the buffer using the original tab index. The desktop
+requires a dirty writable tab, matching length and text without binary control
+bytes. It checks the inode, creation time and original contents before writing
+and reads back the result before clearing the dirty mark. The editor controls
+the saved text within those bounds. Tabs share one editor domain.
+
 Terminal draws up to 18 lines of 88 bytes each using the read-only mono atlas.
 It edits a private prompt. The desktop independently records up to 80 bytes of
 focused input using the same editing rules. Only Enter with a matching length
@@ -113,6 +128,10 @@ budget covers client execution only. It assumes a functioning guest timer and
 does not bound kernel work or schedule other windows during the call.
 
 `scripts/check-window-isolation.sh` builds probe copies of the clients.
+In both shells the editor deletes `é` from `aébc`, saves `abc` by pointer,
+and fails to save on an unrelated key, an embedded NUL or an oversized reply.
+Reading Terminal at `0x65000040` faults at CPL3. Reopening restores the saved
+bytes. A same-length external replacement survives a stale Ctrl+S in Orbit.
 In each shell Clocks faults on a read of Calculator's entry at `0x6D000040`.
 System Monitor faults on a read of Clocks, then Clocks reopens successfully.
 In Alpenglowed, Calendar crosses December into January, faults on a read of
