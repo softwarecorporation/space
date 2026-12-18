@@ -7,6 +7,7 @@ import "files-edit.generated.in"
 import "files-range.generated.in"
 import "desktop-calendar.in"
 import "desktop-editor.in"
+import "terminal-input.in"
 
 // ============================================================================
 // Space SCI Native Desktop App Surface (7 Real Interactive Apps)
@@ -19,8 +20,6 @@ import "desktop-editor.in"
 // 6. Settings       — live Orbit / Alpenglowed shell switcher, accent colors, layout, About
 // 7. Clocks         — giant live CMOS RTC digital clock + interactive stopwatch
 
-const TERM-MAX-LINES = 18
-const TERM-LINE-LEN = 88
 const FILES-MAX = HEX-FILES
 const FILES-NAME-LEN = HEX-NAME
 
@@ -37,7 +36,7 @@ const DSF-TYPE-DIR = 2
 var term-lines: Int = 0
 var term-line-count: Int = 0
 var term-input: Int = 0
-var term-input-len: Int = 0
+var term-view: Int = 0
 var term-scratch: Int = 0
 
 // --- Files state ---
@@ -199,11 +198,12 @@ fn files-load-preview() -> void {
 }
 
 fn apps-init() -> void {
-  term-lines = desk-alloc(TERM-MAX-LINES * TERM-LINE-LEN)
-  term-input = desk-alloc(128)
+  term-view = desk-alloc(WINDOW-SIZE + TERM-MAX-LINES * TERM-LINE-LEN)
+  term-lines = term-view + WINDOW-SIZE
+  mem-fill64(term-lines, 0, TERM-MAX-LINES * TERM-LINE-LEN / 8)
+  term-input = desk-alloc(TERM-INPUT-MAX + 1)
   term-scratch = desk-alloc(512)
   store8(term-input, 0)
-  term-input-len = 0
   term-line-count = 0
   term-push-line(desk-cstr-ptr("    _____ ____  ___   ______ ______"))
   term-push-line(desk-cstr-ptr("   / ___// __ \\/   | / ____// ____/"))
@@ -412,66 +412,6 @@ fn terminal-bg() -> Int {
   if desk-wall-idx == 2 { return 0x00202026 }
   if desk-shell-mode == SHELL-ALPENGLOWED { return 0x00131316 }
   return 0x001A1A1E
-}
-
-fn app-render-terminal(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
-  desk-fill(cx, cy, cw, ch, terminal-bg())
-  let cell = desk-mono-cell()
-  let max-cols = (cw - 28) / cell
-  if max-cols < 20 { max-cols = 20 }
-  let max-rows = (ch - 48) / 22
-  if max-rows < 4 { max-rows = 4 }
-  let start = 0
-  if term-line-count > max-rows { start = term-line-count - max-rows }
-  let ry = cy + 14
-  let i = start
-  while i < term-line-count {
-    let line = term-lines + i * TERM-LINE-LEN
-    let fg = 0xDEDEE2
-    if load8(line) == 36 { fg = 0xB2B2B6 } // "$ cmd"
-    if load8(line) == 61 { fg = 0xB4B4B8 } // "= result"
-    desk-text-mono(cx + 14, ry, line, max-cols, fg)
-    ry += 22
-    i += 1
-  }
-  // Prompt line
-  let py = ry + 4
-  if py > cy + ch - 28 { py = cy + ch - 28 }
-  desk-text-mono(cx + 14, py, desk-cstr-ptr("space:~$ "), 9, 0xA7A7AB)
-  desk-text-mono(cx + 14 + 9 * cell, py, term-input, max-cols - 10, 0x00FFFFFF)
-  let cur-x = cx + 14 + (9 + term-input-len) * cell
-  if cur-x + 9 < cx + cw - 8 {
-    desk-fill(cur-x, py, 9, 16, desk-accent())
-  }
-  return
-}
-
-fn app-key-terminal(ch: Int) -> void {
-  if ch == 10 || ch == 13 {
-    if term-input-len > 0 {
-      store8(term-input + term-input-len, 0)
-      term-exec-cmd(term-input)
-      term-input-len = 0
-      store8(term-input, 0)
-    }
-    desk-dirty = 1
-    return
-  }
-  if ch == 8 {
-    if term-input-len > 0 {
-      term-input-len -= 1
-      store8(term-input + term-input-len, 0)
-      desk-dirty = 1
-    }
-    return
-  }
-  if ch >= 32 && ch < 127 && term-input-len < 80 {
-    store8(term-input + term-input-len, ch)
-    term-input-len += 1
-    store8(term-input + term-input-len, 0)
-    desk-dirty = 1
-  }
-  return
 }
 
 // ============================================================================
@@ -735,6 +675,7 @@ fn window-message(role: Int) -> Int {
   if role == APP-GRAPH { return graph-view }
   if role == APP-SYSMON { return monitor-view }
   if role == APP-TASKS { return tasks-view }
+  if role == APP-TERMINAL { return term-view }
   return calc-view
 }
 
@@ -747,6 +688,7 @@ fn window-kind(role: Int) -> Int {
   if role == APP-GRAPH { return BOOT-IMAGE-WINDOW-GRAPH }
   if role == APP-SYSMON { return BOOT-IMAGE-WINDOW-MONITOR }
   if role == APP-TASKS { return BOOT-IMAGE-WINDOW-TASKS }
+  if role == APP-TERMINAL { return BOOT-IMAGE-WINDOW-TERMINAL }
   if role == APP-CALC { return BOOT-IMAGE-WINDOW-CALC }
   return 0
 }
@@ -776,6 +718,16 @@ fn window-event(role: Int, op: Int, key: Int, text: Int) -> void {
     store8(message + TASKS-RESULT, tasks-status)
   }
   let rc = sci-window-call(window-kind(role), message)
+  if role == APP-TERMINAL {
+    if op == WINDOW-OPEN || op == WINDOW-CLOSE || rc != 0 { store8(term-input, 0) }
+    else if op == WINDOW-KEY {
+      if key == 10 || key == 13 {
+        let n = desk-cstr-len(term-input, TERM-INPUT-MAX)
+        if n > 0 && load64(message + WINDOW-STATUS) == n { term-exec-cmd(term-input) }
+        store8(term-input, 0)
+      } else { terminal-edit(term-input, key) }
+    }
+  }
   if rc == 0 && role == APP-TASKS && (op == WINDOW-KEY || op == WINDOW-CLICK) { tasks-apply() }
   desk-dirty = 1
   return
@@ -786,6 +738,7 @@ fn window-render(role: Int, cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   let message = window-message(role)
   store64(message, WINDOW-DRAW)
   let arg = 0
+  if role == APP-TERMINAL { arg = term-line-count }
   if role == APP-CLOCK || role == APP-CALENDAR { arg = (rtc-year * 10000 + rtc-month * 100 + rtc-day) << 32 }
   if role == APP-CLOCK { arg |= rtc-hour * 3600 + rtc-min * 60 + rtc-sec }
   if role == APP-SYSMON {
@@ -798,6 +751,7 @@ fn window-render(role: Int, cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   store64(message + 16, cw)
   store64(message + 24, ch)
   store32(message + 32, app-bg())
+  if role == APP-TERMINAL { store32(message + 32, terminal-bg()) }
   store32(message + 36, app-sidebar-bg())
   store32(message + 40, app-border())
   store32(message + 44, app-fg())
@@ -1056,7 +1010,6 @@ fn app-click-settings(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> v
 // ============================================================================
 
 fn app-render(role: Int, cx: Int, cy: Int, cw: Int, ch: Int) -> void {
-  if role == APP-TERMINAL { app-render-terminal(cx, cy, cw, ch); return }
   if role == APP-FILES { app-render-files(cx, cy, cw, ch); return }
   if role == APP-NOTES { app-render-notes(cx, cy, cw, ch); return }
   if window-kind(role) != 0 { window-render(role, cx, cy, cw, ch); return }
@@ -1084,7 +1037,6 @@ fn app-key(role: Int, ch: Int) -> void {
     desk-dirty = 1
     return
   }
-  if role == APP-TERMINAL { app-key-terminal(ch); return }
   if role == APP-NOTES { app-key-notes(ch); return }
   if window-kind(role) != 0 { window-event(role, WINDOW-KEY, ch, 0); return }
   return

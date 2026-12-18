@@ -1,0 +1,69 @@
+package space.app
+
+import "../../protocol/window.in"
+import "../text/text-utf8.in"
+import "window-paint.in"
+import "terminal-input.in"
+
+component Terminal {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+  capability memory: PixelMemory(map)
+  capability display: PixelDisplay(present)
+  export entry: TerminalEntry
+}
+
+interface TerminalEntry { fn terminal-entry(mail: Int) -> Int }
+
+fn terminal-line(x: Int, y: Int, line: Int, cols: Int, cell: Int, color: Int) -> void {
+  let pos = 0
+  for col in 0..cols {
+    let unit = text-utf8-unit(line, pos, TERM-LINE-LEN - pos)
+    let cp = unit >> 3
+    if cp == 0 || cp == 10 { return }
+    if cp >= 32 { window-paint-glyph(x + col * cell, y, window-mono-glyph(cp), color) }
+    pos += unit & 7
+  }
+  return
+}
+
+fn terminal-entry(mail: Int) -> Int {
+  let op = load64(mail)
+  if op == WINDOW-OPEN || op == WINDOW-CLICK { return 0 }
+  if op == WINDOW-KEY {
+    let key = load64(mail + 8)
+    if key == 10 || key == 13 {
+      store64(mail + WINDOW-STATUS, desk-cstr-len(WINDOW-STATE, TERM-INPUT-MAX))
+      store8(WINDOW-STATE, 0)
+    } else { terminal-edit(WINDOW-STATE, key) }
+    return 0
+  }
+  if op != WINDOW-DRAW { return -1 }
+  let w = load64(mail + 16)
+  let h = load64(mail + 24)
+  let count = load64(mail + 8)
+  let cell = load64(window-mono-glyph(32) + 16)
+  let cols = (w - 28) / cell
+  let rows = (h - 48) / 22
+  let start = 0
+  if count > rows { start = count - rows }
+  desk-fill(0, 0, w, h, app-bg())
+  let y = 14
+  for i in start..count {
+    let line = mail + WINDOW-SIZE + i * TERM-LINE-LEN
+    let fg = 0xDEDEE2
+    if load8(line) == 36 { fg = 0xB2B2B6 }
+    if load8(line) == 61 { fg = 0xB4B4B8 }
+    terminal-line(14, y, line, cols, cell, fg)
+    y += 22
+  }
+  y += 4
+  terminal-line(14, y, "space:~$ ", 9, cell, 0xA7A7AB)
+  let len = desk-cstr-len(WINDOW-STATE, TERM-INPUT-MAX)
+  let first = 0
+  if cols > 10 && len > cols - 10 { first = len - (cols - 10) }
+  terminal-line(14 + 9 * cell, y, WINDOW-STATE + first, cols - 10, cell, 0xFFFFFF)
+  desk-fill(14 + (9 + len - first) * cell, y, 9, 16, desk-accent())
+  return window-commit(w, h)
+}

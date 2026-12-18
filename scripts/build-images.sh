@@ -101,6 +101,9 @@ python3 "$SCRIPT_DIR/pack-spdp-sci.py" --profile hex "$BUILD_DIR/window-hex.raw.
 sci "$SPACE_DIR/components/desktop/window-tasks.in" tasks-entry 0x67000000 "$BUILD_DIR/window-tasks.raw.sci"
 python3 "$SCRIPT_DIR/pack-spdp-sci.py" --profile tasks "$BUILD_DIR/window-tasks.raw.sci" \
   "$BUILD_DIR/window-tasks.raw.component-metadata.json" "$BUILD_DIR/window-tasks.sci"
+sci "$SPACE_DIR/components/desktop/window-terminal.in" terminal-entry 0x65000000 "$BUILD_DIR/window-terminal.raw.sci"
+python3 "$SCRIPT_DIR/pack-spdp-sci.py" --profile terminal "$BUILD_DIR/window-terminal.raw.sci" \
+  "$BUILD_DIR/window-terminal.raw.component-metadata.json" "$BUILD_DIR/window-terminal.sci"
 
 echo "[3/3] Compiling kernels and assembling images..."
 "$IN" compile --path "$SPACE_DIR/kernel/kernel-root.in" --entry kernel-entry --emit boot \
@@ -119,7 +122,7 @@ python3 "$SCRIPT_DIR/pack-sci-image.py" "$BUILD_DIR/kernel-standard.bin" "$BUILD
   "49:$BUILD_DIR/app-desktop.sci" "54:$BUILD_DIR/window-calc.sci" "55:$BUILD_DIR/window-radix.sci" \
   "56:$BUILD_DIR/window-clocks.sci" "57:$BUILD_DIR/window-calendar.sci" \
   "58:$BUILD_DIR/window-reader.sci" "59:$BUILD_DIR/window-graph.sci" "60:$BUILD_DIR/window-hex.sci" "61:$BUILD_DIR/window-monitor.sci" \
-  "62:$BUILD_DIR/window-tasks.sci"
+  "62:$BUILD_DIR/window-tasks.sci" "64:$BUILD_DIR/window-terminal.sci"
 
 "$IN" compile --path "$SPACE_DIR/kernel/kernel-root-minimal.in" --entry kernel-entry --emit boot \
   --trampoline "$BUILD_DIR/trampoline.bin" \

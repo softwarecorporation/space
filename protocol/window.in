@@ -41,6 +41,11 @@ const TASKS-INPUT-MAX = 48
 const TASKS-STALE = 1
 const TASKS-FAILED = 2
 const TASKS-READONLY = 3
+// Terminal draw carries a line count at +8 and fixed-width output after
+// the header. Input replies never contain command text.
+const TERM-MAX-LINES = 18
+const TERM-LINE-LEN = 88
+const TERM-INPUT-MAX = 80
 // Graph draw: signed row count followed by up to 63 records. Each holds
 // domain/state (u32), object/realm IDs (u64) and a 32-byte terminated name.
 const WINDOW-GRAPH-COUNT = 112

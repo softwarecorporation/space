@@ -8,7 +8,11 @@ mkdir -p "$probe/components/desktop" "$probe/components/text" "$probe/protocol"
 cp components/text/text-utf8.in "$probe/components/text/"
 cp protocol/*.in "$probe/protocol/"
 cp components/{ui-tokens,crepus-view}.in "$probe/components/"
-cp components/desktop/{window-*,desktop-icons,desktop-radix,base-converter.generated,desktop-calendar,calendar-*.generated,task-row.generated}.in "$probe/components/desktop/"
+cp components/desktop/{window-*,desktop-icons,desktop-radix,base-converter.generated,desktop-calendar,calendar-*.generated,task-row.generated,terminal-input}.in "$probe/components/desktop/"
+sed '/^    let key = load64(mail + 8)/a\
+    if key == 33 { store64(WINDOW-STATE, load64(0x67000040)); return 0 }\
+    if key == 64 { store64(mail + WINDOW-STATUS, 80); return 0 }
+' components/desktop/window-terminal.in > "$probe/components/desktop/window-terminal.in"
 sed '/^  let arg = load64(mail + 8)/a\
   if op == WINDOW-KEY && arg == 33 { store64(TASK-TOP, load64(0x68000040)); return 0 }\
   if op == WINDOW-KEY && arg == 64 { store64(mail + WINDOW-STATUS, TASKS-APPEND); store64(mail + WINDOW-VALUE, 49); mem-fill64(mail + TASKS-ROWS, 0x4141414141414141, 7); return 0 }\
@@ -82,8 +86,12 @@ python3 scripts/pack-spdp-sci.py --profile hex "$probe/hex.sci" "$probe/hex.comp
   --entry tasks-entry --target native --target-triple x86_64-unknown-none \
   --emit sci --base 0x67000000 --out "$probe/tasks.sci"
 python3 scripts/pack-spdp-sci.py --profile tasks "$probe/tasks.sci" "$probe/tasks.component-metadata.json" "$probe/tasks.sci"
+"$IN" compile --path "$probe/components/desktop/window-terminal.in" \
+  --entry terminal-entry --target native --target-triple x86_64-unknown-none \
+  --emit sci --base 0x65000000 --out "$probe/terminal.sci"
+python3 scripts/pack-spdp-sci.py --profile terminal "$probe/terminal.sci" "$probe/terminal.component-metadata.json" "$probe/terminal.sci"
 python3 scripts/pack-sci-image.py "$build/kernel-standard.bin" "$probe/image.bin" \
   "7:$build/libspace.sci" "14:$build/appapi.sci" "49:$build/app-desktop.sci" "54:$probe/calc.sci" "55:$probe/radix.sci" \
   "56:$probe/clocks.sci" "57:$probe/calendar.sci" "58:$probe/reader.sci" "59:$probe/graph.sci" "60:$probe/hex.sci" "61:$probe/monitor.sci" \
-  "62:$probe/tasks.sci"
+  "62:$probe/tasks.sci" "64:$probe/terminal.sci"
 python3 scripts/check-desktop-shells.py --image "$probe/image.bin" --out-dir "$probe/screens" --window-probe

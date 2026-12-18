@@ -27,6 +27,7 @@ PROFILES = {
     'monitor': ('space.app/SystemMonitor', 'monitor-entry'),
     'hex': ('space.app/HexInspector', 'hex-entry'),
     'tasks': ('space.app/Tasks', 'tasks-entry'),
+    'terminal': ('space.app/Terminal', 'terminal-entry'),
 }
 
 

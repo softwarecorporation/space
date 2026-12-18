@@ -72,6 +72,13 @@ lists, checks the inode, creation time and original bytes of `tasks.txt` before
 writing, then reads the file back. Only a successful append clears the draft.
 The client cannot supply a path, replace the file or request a filesystem grant.
 
+Terminal draws up to 18 lines of 88 bytes each using the read-only mono atlas.
+It edits a private prompt. The desktop independently records up to 80 bytes of
+focused input using the same editing rules. Only Enter with a matching length
+can submit that host record to the interpreter shared with Alpenglowed. A client
+reply never supplies the command or its arguments. Closing the window clears
+the draft. The transcript stays in the desktop for the session.
+
 Each client draws its own content using a read-only glyph atlas and up to
 8 MiB of RW/NX pixel pages. It sends create, attach, full damage and commit
 through a page channel. After user execution stops, [the supervisor](../components/runtime/window-surface.in)

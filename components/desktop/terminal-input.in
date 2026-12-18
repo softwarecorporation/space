@@ -1,0 +1,13 @@
+package space.app
+
+// The host and window independently reduce the same focused keystrokes.
+// Only the host's copy can reach the command interpreter.
+fn terminal-edit(line: Int, key: Int) -> void {
+  let n = desk-cstr-len(line, TERM-INPUT-MAX)
+  if key == 8 && n > 0 { store8(line + n - 1, 0) }
+  if key >= 32 && key < 127 && n < TERM-INPUT-MAX {
+    store8(line + n, key)
+    store8(line + n + 1, 0)
+  }
+  return
+}

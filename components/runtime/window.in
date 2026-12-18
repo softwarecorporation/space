@@ -20,6 +20,7 @@ var window-hex-slot: Int = 0
 const WINDOW-FILE-PAGE = 88
 const WINDOW-STACK-FRAMES = 96
 var window-tasks-slot: Int = 0
+var window-terminal-slot: Int = 0
 
 fn window-load(kind: Int, base: Int, name: Int) -> Int {
   let image = boot-image-find(kind)
@@ -72,8 +73,8 @@ fn window-load(kind: Int, base: Int, name: Int) -> Int {
     let snapshot = frame-alloc()
     store64(slot + WINDOW-FILE-PAGE, snapshot)
     domain-map-user-readonly(domain, WINDOW-SNAPSHOT, snapshot)
-    window-map-mono(domain)
   }
+  if load64(slot + WINDOW-FILE-PAGE) != 0 || kind == BOOT-IMAGE-WINDOW-TERMINAL { window-map-mono(domain) }
   for i in 0..WINDOW-PAGES {
     let page = frame-alloc()
     store64(slot + WINDOW-STACK-FRAMES + i * 8, page)
@@ -164,6 +165,13 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     else if kind == BOOT-IMAGE-WINDOW-TASKS {
       if message > COMP-HEAP-VIRT + COMP-HEAP-SIZE - TASKS-SIZE { return -1 }
       slot = window-tasks-slot
+    } else if kind == BOOT-IMAGE-WINDOW-TERMINAL {
+      if op == WINDOW-DRAW {
+        let lines = load64(message + 8)
+        if lines < 0 || lines > TERM-MAX-LINES { return -1 }
+        if message > COMP-HEAP-VIRT + COMP-HEAP-SIZE - WINDOW-SIZE - lines * TERM-LINE-LEN { return -1 }
+      }
+      slot = window-terminal-slot
     }
     else { return -1 }
   }
@@ -194,9 +202,12 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     } else if kind == BOOT-IMAGE-WINDOW-MONITOR {
       window-monitor-slot = window-load(kind, 0x68000000, "System Monitor")
       slot = window-monitor-slot
-    } else {
+    } else if kind == BOOT-IMAGE-WINDOW-TASKS {
       window-tasks-slot = window-load(kind, 0x67000000, "Tasks")
       slot = window-tasks-slot
+    } else {
+      window-terminal-slot = window-load(kind, 0x65000000, "Terminal")
+      slot = window-terminal-slot
     }
     domain-switch(parent)
     if slot == 0 { return -1 }
@@ -238,6 +249,9 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     if kind == BOOT-IMAGE-WINDOW-CLOCKS { store64(mail + WINDOW-TICKS, ticks-now()) }
   }
   mem-copy64(mail, message, 8)
+  if kind == BOOT-IMAGE-WINDOW-TERMINAL && op == WINDOW-DRAW {
+    mem-copy64(mail + WINDOW-SIZE, message + WINDOW-SIZE, load64(message + 8) * TERM-LINE-LEN / 8)
+  }
   if kind == BOOT-IMAGE-WINDOW-TASKS && op == WINDOW-DRAW {
     mem-copy64(mail + TASKS-ROWS, message + TASKS-ROWS, (TASKS-SIZE - TASKS-ROWS) / 8)
   }

@@ -368,7 +368,24 @@ def check_shells(args, short_tiles):
             wait_for(serial, buf, "space> ", timeout=10)
             send_and_wait_frame(b"cat tasks.txt\n", "space> ")
             assert "[x] " + "a" * 48 in buf[0] and "[ ] " not in buf[0], buf[0]
+            send_and_wait_frame(b"desktop orbit\n", "desktop-sci: frame ready")
+            pointer = (960, 540)
+            click(180, 165, "focus=Terminal")
+            send_and_wait_frame(b"write term.txt safeX\x08\r", "focus=Terminal")
+            send_and_wait_frame(b"write term.txt forged@\r", "focus=Terminal")
+            send_and_wait_frame(b"write term.txt interrupted!", "window: CPL3 activation aborted")
+            wait_for(serial, buf, "focus=Terminal", timeout=10)
+            send_and_wait_frame(b"\x0ftasks\r", "focus=Tasks")
+            send_and_wait_frame(b"\r", "focus=Tasks")
+            send_and_wait_frame(b"\x11", "desktop-sci: exited")
+            wait_for(serial, buf, "space> ", timeout=10)
+            send_and_wait_frame(b"cat term.txt\n", "space> ")
+            assert "safe" in buf[0] and "safeX" not in buf[0] and "forged" not in buf[0], buf[0]
+            send_and_wait_frame(b"cat tasks.txt\n", "space> ")
+            assert "[ ] " + "a" * 48 in buf[0], buf[0]
             trace = (out_dir / "interrupts.log").read_text()
+            assert any("v=0e e=0004 i=0 cpl=3 IP=001b:0000000065" in line and "CR2=0000000067000040" in line
+                       for line in trace.splitlines()), "Terminal could read Tasks text"
             assert any("v=0e e=0004 i=0 cpl=3 IP=001b:0000000067" in line and "CR2=0000000068000040" in line
                        for line in trace.splitlines()), "Tasks could read Monitor text"
             assert any("v=0e e=0004 i=0 cpl=3 IP=001b:0000000068" in line and "CR2=000000006f000040" in line
