@@ -85,10 +85,12 @@ common_apps = [
 ]
 std_only = ["user-hello.sci", "user-echo.sci", "dynmod.sci", "app-desktop.sci"]
 
-window = build / "window-calc.sci"
-_, imports = inspect_sci(window)
-assert not imports, f"CPL3 Calculator imports trusted code: {imports}"
-assert struct.unpack_from("<QQ", window.read_bytes(), 8) == (20, 0x6D000040)
+for name, entry in [("window-calc.sci", 0x6D000040), ("window-radix.sci", 0x6E000040)]:
+    window = build / name
+    _, imports = inspect_sci(window)
+    assert not imports, f"{name} imports trusted code: {imports}"
+    assert struct.unpack_from("<QQ", window.read_bytes(), 8) == (20, entry)
+    std_only.append(name)
 
 for name in common_apps:
     _exp, imps = inspect_sci(build / name)

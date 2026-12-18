@@ -6,8 +6,9 @@ build=${BUILD_DIR:?build-images.sh output required}
 probe=$build/probe
 mkdir -p "$probe/components/desktop" "$probe/protocol"
 cp protocol/*.in "$probe/protocol/"
-cp components/ui-tokens.in "$probe/components/"
-cp components/desktop/window-*.in "$probe/components/desktop/"
+cp components/{ui-tokens,crepus-view}.in "$probe/components/"
+cp components/desktop/{window-*,desktop-radix,base-converter.generated}.in "$probe/components/desktop/"
+sed -i '/^fn radix-key(ch: Int)/a\  if ch == 33 { store64(RADIX-VALUE, load64(0x6D000040)); return }' "$probe/components/desktop/desktop-radix.in"
 sed -i '/^fn calc-key(ch: Int)/a\  if ch == 33 { store64(RESULT, load64(0x100000)); return }' "$probe/components/desktop/window-calc.in"
 sed -i '/^  if op == WINDOW-PREVIEW ||/a\    if load8(mail + 16) == 63 { store64(RESULT, load64(WINDOW-PIXELS)); return 0 }' "$probe/components/desktop/window-calc.in"
 sed -i '/^fn calc-key(ch: Int)/a\  if ch == 64 { store64(WINDOW-STATE + 512, 1); return }' "$probe/components/desktop/window-calc.in"
@@ -16,6 +17,10 @@ sed -i '/^    return window-commit/i\    if load64(WINDOW-STATE + 512) != 0 { wi
   --entry calculator-entry --target native --target-triple x86_64-unknown-none \
   --emit sci --base 0x6D000000 --out "$probe/calc.sci"
 python3 scripts/pack-spdp-sci.py --profile calculator "$probe/calc.sci" "$probe/calc.component-metadata.json" "$probe/calc.sci"
+"$IN" compile --path "$probe/components/desktop/desktop-radix.in" \
+  --entry radix-entry --target native --target-triple x86_64-unknown-none \
+  --emit sci --base 0x6E000000 --out "$probe/radix.sci"
+python3 scripts/pack-spdp-sci.py --profile radix "$probe/radix.sci" "$probe/radix.component-metadata.json" "$probe/radix.sci"
 python3 scripts/pack-sci-image.py "$build/kernel-standard.bin" "$probe/image.bin" \
-  "7:$build/libspace.sci" "14:$build/appapi.sci" "49:$build/app-desktop.sci" "54:$probe/calc.sci"
+  "7:$build/libspace.sci" "14:$build/appapi.sci" "49:$build/app-desktop.sci" "54:$probe/calc.sci" "55:$probe/radix.sci"
 python3 scripts/check-desktop-shells.py --image "$probe/image.bin" --out-dir "$probe/screens" --window-probe

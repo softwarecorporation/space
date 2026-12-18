@@ -241,6 +241,10 @@ def check_shells(args, short_tiles):
             click(1007, 260, "focus=Calculator")
             send_and_wait_frame(b"7*6\r", "focus=Calculator")
             answer = shot("answer", lambda f: f.region(1000, 120, 306, 96) != initial)
+            send_and_wait_frame(b"\x0fbase converter\r", "focus=Base Converter ws=0 placement=0 base=10 value=0")
+            send_and_wait_frame(b"165", "base=10 value=165 ")
+            shot("sibling")
+            send_and_wait_frame(b"!", "window: CPL3 activation aborted")
             click(1550, 720, "focus=System Monitor")
             serial.sendall(b"c99\r")
             click(1100, 80, "focus=Calculator")
@@ -268,7 +272,9 @@ def check_shells(args, short_tiles):
                        for line in trace.splitlines()), "missing user protection fault at supervisor trampoline"
             assert any("v=0e e=0004 i=0 cpl=3 IP=001b:000000006d" in line and "CR2=0000000070001000" in line
                        for line in trace.splitlines()), "closed Calculator still mapped its pixel loan"
-            print("PASS: focus, CPL3 supervisor denial, recovery, stale pixel denial and oversized damage refusal")
+            assert any("v=0e e=0004 i=0 cpl=3 IP=001b:000000006e" in line and "CR2=000000006d000040" in line
+                       for line in trace.splitlines()), "Base Converter could read Calculator text"
+            print("PASS: focus, CPL3 sibling and supervisor denial, recovery, stale pixel denial and oversized damage refusal")
             return
         if short_tiles:
             send_and_wait_frame(b"write tasks.txt keep-my-text\n", "written")

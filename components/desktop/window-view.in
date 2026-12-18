@@ -1,0 +1,21 @@
+package space.app
+
+fn view-bind(key: Int, title: Int, detail: Int, selected: Int) -> Int {
+  if view-is(key, "title") != 0 || view-is(key, "label") != 0 || view-is(key, "row.title") != 0 { return title }
+  if view-is(key, "detail") != 0 || view-is(key, "row.detail") != 0 { return detail }
+  if view-is(key, "selected") != 0 || view-is(key, "row.selected") != 0 { return selected }
+  return 0
+}
+
+fn view-size(px: Int) -> Int { return px }
+fn view-measure(s: Int, px: Int) -> Int { return desk-text-w(s, px) }
+
+fn view-fill(x: Int, y: Int, w: Int, h: Int, r: Int, color: Int) -> void {
+  desk-fill-rrect(x, y, w, h, r, color)
+  return
+}
+
+fn view-text(x: Int, cy: Int, right: Int, s: Int, px: Int, color: Int) -> void {
+  if desk-text-w(s, px) <= right - x { desk-text(x, cy - px / 2, s, px, color) }
+  return
+}

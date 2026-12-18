@@ -5,7 +5,6 @@ import "keycap.generated.in"
 import "files-open.generated.in"
 import "files-edit.generated.in"
 import "files-range.generated.in"
-import "desktop-radix.in"
 import "desktop-calendar.in"
 import "desktop-editor.in"
 
@@ -242,6 +241,7 @@ fn apps-init() -> void {
   notes-open(desk-cstr-ptr("notes.txt"))
 
   calc-view = desk-alloc(WINDOW-SIZE)
+  radix-view = desk-alloc(WINDOW-SIZE)
   calc-query = desk-alloc(WINDOW-SIZE)
 
   clock-big-buf = desk-alloc(24)
@@ -715,12 +715,23 @@ fn app-click-files(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> void
 }
 
 // ============================================================================
-// 4. Calculator App (Interactive 4x5 Adwaita Keypad + Expression Engine)
+// 4. Isolated windows: host geometry, input and launcher previews
 // ============================================================================
 
 
 var calc-view: Int = 0
+var radix-view: Int = 0
 var calc-query: Int = 0
+
+fn window-message(role: Int) -> Int {
+  if role == APP-RADIX { return radix-view }
+  return calc-view
+}
+
+fn window-kind(role: Int) -> Int {
+  if role == APP-RADIX { return BOOT-IMAGE-WINDOW-RADIX }
+  return BOOT-IMAGE-WINDOW-CALC
+}
 
 fn desk-calc-eval(s: Int, len: Int, require-op: Int) -> Int {
   desk-calc-err = 1
@@ -732,46 +743,45 @@ fn desk-calc-eval(s: Int, len: Int, require-op: Int) -> Int {
   return load64(calc-query + WINDOW-VALUE)
 }
 
-fn calc-event(op: Int, key: Int, text: Int) -> void {
-  store64(calc-view, op)
-  store64(calc-view + 8, key)
-  if text != 0 { desk-cstr-copy(calc-view + 16, text, 64) }
-  sci-window-call(BOOT-IMAGE-WINDOW-CALC, calc-view)
+fn window-event(role: Int, op: Int, key: Int, text: Int) -> void {
+  let message = window-message(role)
+  store64(message, op)
+  store64(message + 8, key)
+  if text != 0 { desk-cstr-copy(message + 16, text, 64) }
+  sci-window-call(window-kind(role), message)
   desk-dirty = 1
   return
 }
 
-fn app-render-calc(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
-  store64(calc-view, WINDOW-DRAW)
-  store64(calc-view + 16, cw)
-  store64(calc-view + 24, ch)
-  store32(calc-view + 32, app-bg())
-  store32(calc-view + 36, app-sidebar-bg())
-  store32(calc-view + 40, app-border())
-  store32(calc-view + 44, app-fg())
-  store32(calc-view + 48, app-muted())
-  store32(calc-view + 52, app-card-bg())
-  store32(calc-view + 56, desk-accent())
-  store64(calc-view + 64, cx)
-  store64(calc-view + 72, cy)
-  if sci-window-call(BOOT-IMAGE-WINDOW-CALC, calc-view) != 0 {
+fn window-render(role: Int, cx: Int, cy: Int, cw: Int, ch: Int) -> void {
+  let message = window-message(role)
+  store64(message, WINDOW-DRAW)
+  store64(message + 16, cw)
+  store64(message + 24, ch)
+  store32(message + 32, app-bg())
+  store32(message + 36, app-sidebar-bg())
+  store32(message + 40, app-border())
+  store32(message + 44, app-fg())
+  store32(message + 48, app-muted())
+  store32(message + 52, app-card-bg())
+  store32(message + 56, desk-accent())
+  store64(message + 64, cx)
+  store64(message + 72, cy)
+  if sci-window-call(window-kind(role), message) != 0 {
     desk-fill(cx, cy, cw, ch, app-bg())
     desk-text-center(cx, cy + 28, cw, desk-cstr-ptr("Unavailable"), 16, app-muted())
   }
   return
 }
 
-fn app-click-calc(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> void {
-  store64(calc-view + 16, cw)
-  store64(calc-view + 24, ch)
-  calc-event(WINDOW-CLICK, ((mx - cx) << 32) | (my - cy), 0)
+fn window-click(role: Int, cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> void {
+  let message = window-message(role)
+  store64(message + 16, cw)
+  store64(message + 24, ch)
+  window-event(role, WINDOW-CLICK, ((mx - cx) << 32) | (my - cy), 0)
   return
 }
 
-fn app-key-calc(ch: Int) -> void {
-  calc-event(WINDOW-KEY, ch, 0)
-  return
-}
 
 // ============================================================================
 // 5. System Monitor
@@ -1162,13 +1172,12 @@ fn app-render(role: Int, cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   if role == APP-FILES { app-render-files(cx, cy, cw, ch); return }
   if role == APP-READER { app-render-reader(cx, cy, cw, ch); return }
   if role == APP-NOTES { app-render-notes(cx, cy, cw, ch); return }
-  if role == APP-CALC { app-render-calc(cx, cy, cw, ch); return }
+  if role == APP-CALC || role == APP-RADIX { window-render(role, cx, cy, cw, ch); return }
   if role == APP-SYSMON { app-render-sysmon(cx, cy, cw, ch); return }
   if role == APP-SETTINGS { app-render-settings(cx, cy, cw, ch); return }
   if role == APP-CLOCK { app-render-clock(cx, cy, cw, ch); return }
   if role == APP-HEX { app-render-hex(cx, cy, cw, ch); return }
   if role == APP-TASKS { app-render-tasks(cx, cy, cw, ch); return }
-  if role == APP-RADIX { radix-layout(cx, cy, cw, ch, 0, 0, false); return }
   if role == APP-CALENDAR { app-render-calendar(cx, cy, cw, ch); return }
   app-render-graph(cx, cy, cw, ch)
   return
@@ -1177,12 +1186,11 @@ fn app-render(role: Int, cx: Int, cy: Int, cw: Int, ch: Int) -> void {
 fn app-click(role: Int, cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> void {
   if role == APP-FILES { app-click-files(cx, cy, cw, ch, mx, my); return }
   if role == APP-NOTES { app-click-notes(cx, cy, cw, ch, mx, my); return }
-  if role == APP-CALC { app-click-calc(cx, cy, cw, ch, mx, my); return }
+  if role == APP-CALC || role == APP-RADIX { window-click(role, cx, cy, cw, ch, mx, my); return }
   if role == APP-SETTINGS { app-click-settings(cx, cy, cw, ch, mx, my); return }
   if role == APP-CLOCK { app-click-clock(cx, cy, cw, ch, mx, my); return }
   if role == APP-HEX { app-click-hex(cx, cy, cw, ch, mx, my); return }
   if role == APP-TASKS { app-click-tasks(cx, cy, cw, ch, mx, my); return }
-  if role == APP-RADIX { radix-layout(cx, cy, cw, ch, mx, my, true); return }
   if role == APP-CALENDAR && ch >= 44 {
     if view-contains(cx + cw - 184, cy + 8, 40, 32, mx, my) != 0 { calendar-step(-1) }
     if view-contains(cx + cw - 138, cy + 8, 76, 32, mx, my) != 0 { calendar-step(0) }
@@ -1216,9 +1224,8 @@ fn app-key(role: Int, ch: Int) -> void {
   }
   if role == APP-TERMINAL { app-key-terminal(ch); return }
   if role == APP-NOTES { app-key-notes(ch); return }
-  if role == APP-CALC { app-key-calc(ch); return }
+  if role == APP-CALC || role == APP-RADIX { window-event(role, WINDOW-KEY, ch, 0); return }
   if role == APP-TASKS { app-key-tasks(ch); return }
-  if role == APP-RADIX { radix-key(ch); return }
   if role == APP-CALENDAR {
     if ch == 129 { calendar-step(-1) }
     if ch == 130 { calendar-step(1) }

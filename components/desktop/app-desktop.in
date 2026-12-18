@@ -469,9 +469,9 @@ fn app-desktop-entry(cap-info: Int) -> Int {
           }
           if windows[wm-focused].role == APP-RADIX {
             api-write(COM1, " base=")
-            api-write-dec(COM1, radix-base(radix-row))
+            api-write-dec(COM1, load64(radix-view + WINDOW-STATUS))
             api-write(COM1, " value=")
-            api-write-dec(COM1, radix-value)
+            api-write-dec(COM1, load64(radix-view + WINDOW-VALUE))
           }
           if windows[wm-focused].role == APP-CALENDAR {
             api-write(COM1, " month=")
@@ -497,7 +497,8 @@ fn app-desktop-entry(cap-info: Int) -> Int {
     }
   }
 
-  if wm-find-role(APP-CALC) >= 0 { calc-event(WINDOW-CLOSE, 0, 0) }
+  if wm-find-role(APP-CALC) >= 0 { window-event(APP-CALC, WINDOW-CLOSE, 0, 0) }
+  if wm-find-role(APP-RADIX) >= 0 { window-event(APP-RADIX, WINDOW-CLOSE, 0, 0) }
   api-writeline(COM1, "desktop-sci: exited")
   return result
 }

@@ -459,7 +459,7 @@ fn gnome-activate(row: Int) -> void {
   desk-calc-eval(gnome-search-buf, gnome-search-len, 1)
   if desk-calc-err == 0 {
     if row != 0 { return }
-    if wm-open-app(APP-CALC) >= 0 { calc-event(WINDOW-SET, 0, gnome-search-buf) }
+    if wm-open-app(APP-CALC) >= 0 { window-event(APP-CALC, WINDOW-SET, 0, gnome-search-buf) }
   } else {
     let id = gnome-result(row)
     if id < 0 { return }

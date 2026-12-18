@@ -344,7 +344,7 @@ fn alp-activate-selected() -> void {
     let mv = desk-calc-eval(alp-query, alp-query-len, 1)
     if desk-calc-err == 0 {
       alp-bar-open = 0
-      if wm-open-app(APP-CALC) >= 0 { calc-event(WINDOW-SET, 0, alp-query) }
+      if wm-open-app(APP-CALC) >= 0 { window-event(APP-CALC, WINDOW-SET, 0, alp-query) }
       if desk-layout-mode == LAYOUT-TILED { wm-retile() }
       desk-dirty = 1
       return

@@ -9,8 +9,9 @@ const WINDOW-RETURN = 0x40006000
 const WINDOW-STACK = 0x4F000000
 const WINDOW-PAGES = 112
 var window-calc-slot: Int = 0
+var window-radix-slot: Int = 0
 
-fn window-load(kind: Int, base: Int) -> Int {
+fn window-load(kind: Int, base: Int, name: Int) -> Int {
   let image = boot-image-find(kind)
   let rights = cap-memory() | cap-display()
   if image == 0 || load64(image) != SCI-MAGIC-V2 || load64(image + 8) != rights { return 0 }
@@ -20,7 +21,7 @@ fn window-load(kind: Int, base: Int) -> Int {
   if entry != base + SCI-V2-HEADER || sci-image-acceptable(SCI-V2-HEADER, entry, size) == 0 { return 0 }
   if load64(image + SCI-V2-IMPORT-COUNT) != 0 || sci-v2-table-valid(size, 0, load64(image + SCI-V2-IMPORT-TABLE)) == 0 { return 0 }
   if sci-v2-exports-valid(image, size, load64(image + SCI-V2-EXPORT-COUNT), load64(image + SCI-V2-EXPORT-TABLE)) == 0 { return 0 }
-  let component = component-register("Calculator", entry, rights)
+  let component = component-register(name, entry, rights)
   let cap = cap-mint(component, rights)
   if cap < 0 { component-unregister(component); return 0 }
   let domain = domain-create-user()
@@ -75,7 +76,7 @@ fn window-return-trap(frame: Int) -> Int {
 
 fn sci-window-call(kind: Int, message: Int) -> Int {
   let parent = domain-get-current()
-  if parent <= 0 || kind != BOOT-IMAGE-WINDOW-CALC { return -1 }
+  if parent <= 0 || (kind != BOOT-IMAGE-WINDOW-CALC && kind != BOOT-IMAGE-WINDOW-RADIX) { return -1 }
   if message < COMP-HEAP-VIRT || message > COMP-HEAP-VIRT + COMP-HEAP-SIZE - WINDOW-SIZE { return -1 }
   if cap-has-rights(current-cap, 0) == 0 { return -1 }
   let caller = load64(cap-table-base + current-cap * 16)
@@ -84,12 +85,22 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
   let op = load64(message)
   if op < WINDOW-OPEN || op > WINDOW-BLUR { return -1 }
   let slot = window-calc-slot
+  if kind == BOOT-IMAGE-WINDOW-RADIX {
+    if op == WINDOW-PREVIEW || op == WINDOW-EVALUATE || op == WINDOW-SET { return -1 }
+    slot = window-radix-slot
+  }
   if slot == 0 {
+    if op != WINDOW-OPEN && op != WINDOW-PREVIEW && op != WINDOW-EVALUATE { return -1 }
     domain-switch(0)
-    slot = window-load(kind, 0x6D000000)
+    if kind == BOOT-IMAGE-WINDOW-CALC {
+      window-calc-slot = window-load(kind, 0x6D000000, "Calculator")
+      slot = window-calc-slot
+    } else {
+      window-radix-slot = window-load(kind, 0x6E000000, "Base Converter")
+      slot = window-radix-slot
+    }
     domain-switch(parent)
     if slot == 0 { return -1 }
-    window-calc-slot = slot
   }
   let mail = load64(slot + 16)
   let component = load64(slot + 40)

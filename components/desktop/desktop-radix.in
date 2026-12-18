@@ -1,10 +1,41 @@
 package space.app
 
+import "../../protocol/window.in"
+import "../crepus-view.in"
+import "window-paint.in"
+import "window-view.in"
 import "base-converter.generated.in"
 
-var radix-value: Int = 0
-var radix-row: Int = 0
-var radix-overflow: Int = 0
+component BaseConverter {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+  capability memory: PixelMemory(map)
+  capability display: PixelDisplay(present)
+  export entry: RadixEntry
+}
+
+interface RadixEntry { fn radix-entry(mail: Int) -> Int }
+
+const RADIX-VALUE = WINDOW-STATE
+const RADIX-ROW = WINDOW-STATE + 8
+const RADIX-OVERFLOW = WINDOW-STATE + 16
+const RADIX-END = WINDOW-STATE + 64
+
+fn radix-entry(mail: Int) -> Int {
+  let op = load64(mail)
+  let key = load64(mail + 8)
+  let w = load64(mail + 16)
+  let h = load64(mail + 24)
+  if op == WINDOW-KEY { radix-key(key) }
+  else if op == WINDOW-CLICK { radix-layout(0, 0, w, h, key >> 32, key & 0xFFFFFFFF, true) }
+  else if op == WINDOW-DRAW { radix-layout(0, 0, w, h, 0, 0, false) }
+  else if op != WINDOW-OPEN { return -1 }
+  store64(mail + WINDOW-STATUS, radix-base(load64(RADIX-ROW)))
+  store64(mail + WINDOW-VALUE, load64(RADIX-VALUE))
+  if op == WINDOW-DRAW { return window-commit(w, h) }
+  return 0
+}
 
 fn radix-base(row: Int) -> Int {
   if row == 0 { return 10 }
@@ -14,12 +45,13 @@ fn radix-base(row: Int) -> Int {
 
 // The view reads the digits before the next row reuses the number buffer.
 fn radix-digits(base: Int) -> Int {
-  let p = desk-num-buf + 32
+  let p = RADIX-END
   store8(p, 0)
-  let n = radix-value
-  while n > 0 || p == desk-num-buf + 32 {
+  let n = load64(RADIX-VALUE)
+  while n > 0 || p == RADIX-END {
     p -= 1
-    store8(p, hex-nibble(n % base))
+    let digit = n % base
+    if digit < 10 { store8(p, 48 + digit) } else { store8(p, 87 + digit) }
     n = n / base
   }
   return p
@@ -32,39 +64,39 @@ fn radix-layout(x: Int, y: Int, w: Int, h: Int, mx: Int, my: Int, click: Bool) -
     if i == 1 { label = desk-cstr-ptr("Hexadecimal") }
     if i == 2 { label = desk-cstr-ptr("Binary") }
     let active = 0
-    if i == radix-row { active = 1 }
+    if i == load64(RADIX-ROW) { active = 1 }
     if view-list-item(VIEW-BASE-CONVERTER, x, y, w, h, 3, i, label, radix-digits(radix-base(i)), active, click, mx, my) != 0 {
-      radix-row = i
-      radix-overflow = 0
-      desk-dirty = 1
+      store64(RADIX-ROW, i)
+      store64(RADIX-OVERFLOW, 0)
       return
     }
   }
   if !click {
     let hint = desk-cstr-ptr("32-bit unsigned")
-    if radix-overflow != 0 { hint = desk-cstr-ptr("Maximum: 4294967295") }
+    if load64(RADIX-OVERFLOW) != 0 { hint = desk-cstr-ptr("Maximum: 4294967295") }
     view-list-item(VIEW-BASE-CONVERTER, x, y, w, h, 3, 3, desk-cstr-ptr("Up / Down   Change base      Space   Clear"), hint, 0, false, mx, my)
   }
   return
 }
 
 fn radix-key(ch: Int) -> void {
-  let base = radix-base(radix-row)
-  radix-overflow = 0
-  if ch == 128 { radix-row = (radix-row + 2) % 3 }
-  else if ch == 131 { radix-row = (radix-row + 1) % 3 }
-  else if ch == 8 { radix-value = radix-value / base }
-  else if ch == 32 { radix-value = 0 }
+  let row = load64(RADIX-ROW)
+  let value = load64(RADIX-VALUE)
+  let base = radix-base(row)
+  store64(RADIX-OVERFLOW, 0)
+  if ch == 128 { store64(RADIX-ROW, (row + 2) % 3) }
+  else if ch == 131 { store64(RADIX-ROW, (row + 1) % 3) }
+  else if ch == 8 { store64(RADIX-VALUE, value / base) }
+  else if ch == 32 { store64(RADIX-VALUE, 0) }
   else {
     let digit = ch - 48
     if ch >= 65 && ch <= 70 { digit = ch - 55 }
     else if ch >= 97 && ch <= 102 { digit = ch - 87 }
     else if ch < 48 || ch > 57 { return }
     if digit >= base { return }
-    let next = radix-value * base + digit
-    if next > 0xFFFFFFFF { radix-overflow = 1 }
-    else { radix-value = next }
+    let next = value * base + digit
+    if next > 0xFFFFFFFF { store64(RADIX-OVERFLOW, 1) }
+    else { store64(RADIX-VALUE, next) }
   }
-  desk-dirty = 1
   return
 }

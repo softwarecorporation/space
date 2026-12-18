@@ -60,3 +60,4 @@ const BOOT-IMAGE-APP-WC = 51      // Line/word/byte counter over SpaciousFS
 const BOOT-IMAGE-APP-TREE = 52    // SpaciousFS directory tree viewer
 const BOOT-IMAGE-APP-DIFF = 53    // Line-by-line SpaciousFS file comparison
 const BOOT-IMAGE-WINDOW-CALC = 54
+const BOOT-IMAGE-WINDOW-RADIX = 55
