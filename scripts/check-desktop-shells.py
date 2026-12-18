@@ -415,7 +415,52 @@ def check_shells(args, short_tiles):
                 shot(f"{shell}-settings-restored", lambda f: f.region(*title) == initial)
                 click(switch_x, y + 156, f"desktop-sci: switched mode={target}")
                 send_and_wait_frame(b"\x11", "desktop-sci: exited")
+            for shell, search, x, y, save_x, save_y, close_x in (
+                ("orbit", b"\x0ftext editor\r", 920, 96, 1650, 552, 1660),
+                ("alpenglowed", b"text editor\r", 966, 734, 1870, 1054, 1888),
+            ):
+                send_and_wait_frame(b"write notes.txt seed\n", "written")
+                send_and_wait_frame(f"desktop {shell}\n".encode(), "desktop-sci: frame ready")
+                pointer = (960, 540)
+                send_and_wait_frame(search, "modified=0 bytes=4")
+                send_and_wait_frame(b"%", "modified=1 bytes=5")
+                key_frame("right", "focus=Text Editor", f"{shell}-editor-a")
+                key_frame("right", "focus=Text Editor", f"{shell}-editor-utf8")
+                send_and_wait_frame(b"\x08", "modified=1 bytes=3")
+                click(save_x, save_y, "modified=0 bytes=3")
+                send_and_wait_frame(b"X", "modified=1 bytes=4")
+                send_and_wait_frame(b"@", "desktop-sci: refused editor save")
+                send_and_wait_frame(b"$\x13", "desktop-sci: refused editor save")
+                send_and_wait_frame(b"#\x13", "desktop-sci: refused editor save")
+                shot(f"{shell}-editor-draft", lambda f: max(f.region(x + 58, y + 38, 50, 22)) > 180)
+                send_and_wait_frame(b"!", "window: CPL3 activation aborted")
+                wait_for(serial, buf, "focus=Text Editor", timeout=10)
+                center = x + (380 if shell == "orbit" else 471)
+                shot(f"{shell}-editor-fault", lambda f: max(f.region(x + 58, y + 38, 50, 22)) < 100
+                     and max(f.region(center - 50, y + 58, 100, 24)) > 120)
+                click(close_x, y + 16, "desktop-sci: frame done")
+                send_and_wait_frame(b"\t\r" if shell == "alpenglowed" else search, "modified=0 bytes=3")
+                rx, ry = (442, 210) if shell == "orbit" else (x, y)
+                shot(f"{shell}-editor-restored", lambda f: max(f.region(rx + 62, ry + 38, 26, 22)) > 180)
+                send_and_wait_frame(b"\x11", "desktop-sci: exited")
+                wait_for(serial, buf, "space> ", timeout=10)
+                send_and_wait_frame(b"cat notes.txt\n", "space> ")
+                assert "abc" in buf[0] and "aXbc" not in buf[0], buf[0]
+            send_and_wait_frame(b"desktop orbit\n", "desktop-sci: frame ready")
+            pointer = (960, 540)
+            send_and_wait_frame(b"\x0ftext editor\rZ", "modified=1 bytes=4")
+            click(180, 165, "focus=Terminal")
+            send_and_wait_frame(b"write notes.txt xyz\r", "focus=Terminal")
+            send_and_wait_frame(b"\x0ftext editor\r\x13", "desktop-sci: editor file changed")
+            wait_for(serial, buf, "modified=1 bytes=4", timeout=10)
+            shot("editor-stale")
+            send_and_wait_frame(b"\x11", "desktop-sci: exited")
+            wait_for(serial, buf, "space> ", timeout=10)
+            send_and_wait_frame(b"cat notes.txt\n", "space> ")
+            assert "xyz" in buf[0] and "Zabc" not in buf[0], buf[0]
             trace = (out_dir / "interrupts.log").read_text()
+            assert sum("v=0e e=0004 i=0 cpl=3 IP=001b:0000000063" in line and "CR2=0000000065000040" in line
+                       for line in trace.splitlines()) == 2, "expected editor denial in both shells"
             for error, address in (("0007", "40009000"), ("0004", "65000040")):
                 assert any(f"v=0e e={error} i=0 cpl=3 IP=001b:0000000064" in line and f"CR2=00000000{address}" in line
                            for line in trace.splitlines()), f"missing Files denial at {address}"
