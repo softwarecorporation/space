@@ -319,14 +319,14 @@ def check_shells(args, short_tiles):
             send_and_wait_frame(b"desktop alpenglowed\n", "desktop-sci: frame ready")
             pointer = (960, 540)
             send_and_wait_frame(b"/README.md\r", "focus=Files")
-            send_and_wait_frame(b"\r", "read=89 scroll=0")
+            send_and_wait_frame(b"\x12", "read=89 scroll=0")
             original = shot("reader-tiled").region(990, 830, 650, 80)
             assert max(original) > 180
             for key in (b"!", b"@"):
                 send_and_wait_frame(key, "window: CPL3 activation aborted")
                 wait_for(serial, buf, "focus=Reader", timeout=10)
                 click(1888, 750, "focus=Files")
-                send_and_wait_frame(b"\r", "read=89 scroll=0")
+                send_and_wait_frame(b"\x12", "read=89 scroll=0")
                 shot(f"reader-restored-{key[0]}", lambda f: f.region(990, 830, 650, 80) == original)
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
             for shell, search, x, y, close_x in (
@@ -359,7 +359,7 @@ def check_shells(args, short_tiles):
                 send_and_wait_frame(b"\r", "focus=Files")
                 click(1082 if shell == "orbit" else 1888, 456 if shell == "orbit" else 64, "focus=")
                 send_and_wait_frame(b"\x0fREADME.md\r" if shell == "orbit" else b"\t" + b"\x08" * 9 + b"/README.md\r", "focus=Files")
-                send_and_wait_frame(b"\r", "read=89 scroll=0")
+                send_and_wait_frame(b"\x12", "read=89 scroll=0")
                 send_and_wait_frame(b"\x11", "desktop-sci: exited")
             send_and_wait_frame(b"desktop alpenglowed\n", "desktop-sci: frame ready")
             pointer = (960, 540)
@@ -590,7 +590,7 @@ def check_shells(args, short_tiles):
                 send_and_wait_frame(payload, f"modified=1 bytes={size}")
                 send_and_wait_frame(b"\x13", f"modified=0 bytes={size}")
                 send_and_wait_frame(b"\x0fnotes.txt\r", "focus=Files")
-                send_and_wait_frame(b"\r", "read=4096 scroll=0")
+                send_and_wait_frame(b"\x12", "read=4096 scroll=0")
                 frame = shot(f"reader-{size}")
                 if size == 4096:
                     body = frame.region(575, 340, 175, 370)
@@ -689,10 +689,10 @@ def check_shells(args, short_tiles):
         move(780, 502)
         edit = shot("files-edit-hover", lambda f: f.getpixel(letter) == lit)
         assert edit.getpixel(ctrl) == lit and edit.getpixel(enter) == idle
-        click(820, 502, "modified=0 bytes=89")
+        click(926, 502, "modified=0 bytes=89")
         click(965, 111, "modified=1 bytes=82")
         send_and_wait_frame(b"\x0fREADME.md\r", "focus=Files ws=0 placement=0 selected=1")
-        send_and_wait_frame(b"\x05", "modified=0 bytes=89")
+        send_and_wait_frame(b"\r", "modified=0 bytes=89")
         shot("editor-readme")
         click(965, 111, "modified=1 bytes=82")
         send_and_wait_frame(b"\x0e", "modified=0 bytes=89")
@@ -849,7 +849,7 @@ def check_shells(args, short_tiles):
         first_page = key_frame("up", "selected=2", "files-first-page")
         last_page = key_frame("down", "selected=3", "files-last-page")
         assert first_page.region(1794, 96, 84, 24) != last_page.region(1794, 96, 84, 24), "missing visible file range"
-        click(1628, 108, "modified=0 bytes=82")
+        click(1736, 108, "modified=0 bytes=82")
         shot("alpenglowed-edit")
         wide = key_frame("meta_l-right", "split=60", "alpenglowed-wide")
         assert wide.getpixel((1050, 250)) == tiled.getpixel((750, 250)) != tiled.getpixel((1050, 250))
@@ -906,10 +906,10 @@ def check_shells(args, short_tiles):
         click(350, 656, "split=40")
         shot("settings-40")
         # Files opens a saved text snapshot without changing the editor buffer.
-        click(750, 130, "focus=Reader ws=0 placement=0 read=89")
+        click(642, 130, "focus=Reader ws=0 placement=0 read=89")
         shot("reader-readme")
         send_and_wait_frame(b"\x0fnotes.txt\r", "focus=Files ws=0 placement=0 selected=3")
-        send_and_wait_frame(b"\r", "focus=Reader ws=0 placement=0 read=82")
+        send_and_wait_frame(b"\x12", "focus=Reader ws=0 placement=0 read=82")
         shot("reader-notes")
         send_and_wait_frame(b"\x06", "read=82 scroll=0")
         down = key_frame("down", "read=82 scroll=1", "reader-scrolled")
@@ -918,7 +918,7 @@ def check_shells(args, short_tiles):
         send_and_wait_frame(b"\x06\x0fREADME.md\r", "focus=Files ws=0 placement=0 selected=1")
         text_file = shot("files-text")
         binary = key_frame("up", "selected=0", "files-binary")
-        assert binary.region(445, 96, 92, 24) != text_file.region(445, 96, 92, 24), "Edit still visible on binary"
+        assert binary.region(445, 96, 92, 24) != text_file.region(445, 96, 92, 24), "Read still visible on binary"
         click(490, 108, "focus=Files ws=0 placement=0 selected=0")
         send_and_wait_frame(b"\r", "focus=Hex Inspector")
         shot("files-hex")

@@ -17,8 +17,12 @@ fn files-intent(mail: Int) -> Int {
   let editable = load8(mail + 62)
   if load64(mail) == WINDOW-KEY {
     if count == 0 { return 0 }
+    if arg == 18 { return FILES-OPEN }
     if arg == 5 && editable != 0 { return FILES-EDIT }
-    if arg == 10 || arg == 13 { return FILES-OPEN }
+    if arg == 10 || arg == 13 {
+      if editable != 0 { return FILES-EDIT }
+      return FILES-OPEN
+    }
     if arg == 128 && selected > 0 { return selected }
     if arg == 131 && selected + 1 < count { return selected + 2 }
     return 0
@@ -34,8 +38,9 @@ fn files-intent(mail: Int) -> Int {
   if view-contains(12, h - 44, sidebar - 24, 30, x, y) != 0 { return FILES-DELETE }
   let width = w - sidebar - 32
   if y >= 16 && y < 42 {
-    if width >= 320 && view-hit(VIEW-FILES-OPEN, w - 224, 16, 108, 26, x, y, "open") != 0 { return FILES-OPEN }
-    if width >= 416 && editable != 0 && view-hit(VIEW-FILES-EDIT, w - 332, 16, 108, 26, x, y, "edit") != 0 { return FILES-EDIT }
+    if width >= 320 && editable != 0 && view-hit(VIEW-FILES-EDIT, w - 224, 16, 108, 26, x, y, "edit") != 0 { return FILES-EDIT }
+    if width >= 320 && editable == 0 && view-hit(VIEW-FILES-OPEN, w - 224, 16, 108, 26, x, y, "open") != 0 { return FILES-OPEN }
+    if width >= 416 && editable != 0 && view-hit(VIEW-FILES-OPEN, w - 332, 16, 108, 26, x, y, "open") != 0 { return FILES-OPEN }
   }
   let list = (width * 52) / 100
   if list < 200 { list = width }
