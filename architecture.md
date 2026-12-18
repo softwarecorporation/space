@@ -565,10 +565,29 @@ files on the Space filesystem.
 
 ## Framebuffer
 
-The VBE framebuffer driver lives in `components/display/display.in` (linked into the
-kernel). It uses Bochs VBE I/O ports (0x1CE/0x1CF) for a 1920×1080×32 linear
-framebuffer. BAR0 is discovered via PCI class 0x030000. The boot trampoline
-identity-maps the first 4 GiB so MMIO (typically 0xFD000000) is reachable.
+The kernel-linked display prefers `components/devices/virtio-gpu.in` on stock
+QEMU (`-vga none -device virtio-gpu-pci`). It probes PCI 1af4:1050 on bus 0,
+function 0, negotiates VERSION_1 and polls one split control queue. Scanout 0
+uses a fixed 1920×1080 BGRX resource. The guest CPU draws the pixels. No
+host plugin, virgl, 3D commands or hardware cursor are involved.
+
+The kernel retains the queue and contiguous backing in its identity-mapped
+heap for the boot. MMIO must fit below 4 GiB. Initialization failure resets
+the configured device and tries Bochs VBE (ports 0x1CE/0x1CF, VGA BAR0).
+After a transfer or flush failure, presentation stops rather than reusing a
+possibly outstanding descriptor. The standalone display SCI stays VGA-only.
+
+Classic sends the clipped damage rectangle including the old and new cursor
+footprints when the pointer moves. The SCI shell repaints the active surface
+and presents after its optional cursor. While Classic is inactive, its
+backbuffer stores the previous SCI frame. After the first full transfer the
+display compares pixel pairs and transfers and flushes only their changed
+bounding box. This limits device traffic, not CPU rendering. The trusted SCI
+shell still has direct pixel access; this is not an isolation boundary.
+
+Run `python3 scripts/check-virtio-gpu.py --image "$BUILD_DIR/standard.bin" --out-dir "$BUILD_DIR/gpu"`
+after the image gate. It checks QEMU GPU trace events, cursor restoration,
+dragged windows, both SCI pointer modes and matching VGA screendumps.
 
 Darwin's [display metadata grant](docs/compositor-client-split.md#display-metadata-before-a-window-exists)
 can expose the display owner's logical work rectangle to one activation before

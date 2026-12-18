@@ -124,7 +124,8 @@ command is a separate 32-bit implementation with its own in-memory storage.
 
 ## Module Ownership
 
-- `components/desktop/desktop-chrome.in`: direct BGA/PCI framebuffer primitives, rounded
+- `components/desktop/desktop-chrome.in`: framebuffer primitives using the
+  [display owner's surface and pitch](../architecture.md#framebuffer), rounded
   rectangles, frosted surfaces, Geist Regular/Bold/Mono typography via the
   kernel-linked `font-ttf.in` / `SpaceGeist.ttf` TrueType renderer, geometric
   app icons for all 13 apps, CMOS RTC clock/calendar math, and integer expression
