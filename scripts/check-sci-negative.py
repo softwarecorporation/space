@@ -140,6 +140,7 @@ fn frame-alloc() -> Int { return alloc(64); }
 fn cap-memory() -> Int { return 4; }
 fn cap-display() -> Int { return 16; }
 fn component-register(name: Int, entry: Int, req: Int) -> Int { active-comps += 1; return alloc(64); }
+fn component-publish(c: Int, d: Int) -> Void { invoke-calls += 1; return; }
 fn component-unregister(c: Int) -> Void { active-comps -= 1; return; }
 fn cap-mint(c: Int, req: Int) -> Int { active-caps += 1; return active-caps; }
 fn cap-revoke(idx: Int) -> Void { active-caps -= 1; return; }

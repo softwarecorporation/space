@@ -3,7 +3,7 @@ package space.kernel
 // Component registration and in-kernel supervisor activation graph.
 
 fn component-register(name: Int, entry: Int, required: Int) -> Int {
-  let c = obj-bump(56)
+  let c = obj-bump(64)
   store64(c + 0, obj-new-id())
   store64(c + 8, 5)
   store64(c + 16, entry)
@@ -11,7 +11,31 @@ fn component-register(name: Int, entry: Int, required: Int) -> Int {
   store64(c + 32, name)
   store64(c + 40, 0)
   store64(c + 48, 0)
+  store64(c + 56, 0)
   return c
+}
+
+// Publish only after binding succeeds. The shell reuses its app-name buffer.
+// +56 tracks entry lifetime independently of the thread ID or status at +48:
+// 0 unpublished, 1 loaded, 2 inside entry, 3 returned.
+fn component-publish(c: Int, domain: Int) -> void {
+  let name = alloc(32)
+  strncpy(name, load64(c + 32), 31)
+  store8(name + 31, 0)
+  store64(c + 32, name)
+  store64(c + 40, domain)
+  store64(c + 56, 1)
+  return
+}
+
+fn component-thread-enter(entry: Int, info: Int) -> Int {
+  if cap-require(0) == 0 { return -1 }
+  let c = load64(cap-table-base + current-cap * 16)
+  if load64(c + 8) != 5 || load64(c + 40) != domain-get-current() { return -1 }
+  store64(c + 56, 2)
+  let result = invoke1(entry, info)
+  store64(c + 56, 3)
+  return result
 }
 
 fn supervisor-activate(port: Int, c: Int) -> void {

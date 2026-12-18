@@ -333,14 +333,16 @@ fn sci-load-file(port: Int, pathname: Int) -> Int {
     return -1
   }
 
-  store64(component + 40, domain)
+  component-publish(component, domain)
   obj-link(root-realm, component)
 
   let cap-info = alloc(16)
   store64(cap-info + 0, required)
   store64(cap-info + 8, 0)
 
+  store64(component + 56, 2)
   let status = domain-enter-user(entry, cap-info, domain)
+  store64(component + 56, 3)
 
   store64(component + 48, status)
   serial-write-cstr(port, "  SCI: guest ")

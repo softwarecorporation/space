@@ -162,7 +162,9 @@ fn sci-sync-enter(domain: Int, args: Int) -> Int {
   sci-sync-restore-info(args)
   domain-switch(domain)
   if domain-get-current() != domain { domain-switch(previous); return -1 }
+  store64(sci-sync-object + 56, 2)
   let result = invoke1(sci-sync-entry, sci-sync-info)
+  store64(sci-sync-object + 56, 3)
   domain-switch(previous)
   if domain-get-current() != previous { return -1 }
   return result
@@ -439,7 +441,7 @@ fn boot-image-record(kind: Int) -> Int {
 
 fn comp-thread-wrapper() -> Int {
   domain-switch(comp-domain-arg)
-  return invoke1(comp-entry-arg, comp-cap-info-arg)
+  return component-thread-enter(comp-entry-arg, comp-cap-info-arg)
 }
 
 // --- dynamic linking ---------------------------------------------------------
@@ -869,9 +871,6 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
   mem-fill64(shared + 32, 0, 504)
   serial-line(port, "  SCI: shared page mapped")
 
-  store64(component + 40, domain)
-  obj-link(root-realm, component)
-
   let pixel = 0
   if (required & (cap-memory() | cap-display())) == (cap-memory() | cap-display()) {
     pixel = domain-create-shared-page(0, domain, COMP-PIXEL-VIRT, COMP-PIXEL-VIRT)
@@ -894,6 +893,8 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
   store64(cap-info + 64, args)
   sci-display-cap-info(cap-info, pixel)
 
+  component-publish(component, domain)
+  obj-link(root-realm, component)
   serial-write-cstr(port, "  SCI: starting ")
   serial-line(port, name)
   if sync != 0 {
@@ -902,7 +903,9 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
     // apps work after preempt-stop, when the shell owns the CPU.
     let prev = domain-get-current()
     domain-switch(domain)
+    store64(component + 56, 2)
     let rc = invoke1(entry, cap-info)
+    store64(component + 56, 3)
     domain-switch(prev)
     sci-sync-page = shared
     sci-sync-domain = domain
@@ -1375,7 +1378,7 @@ fn sci-load(port: Int, load-addr: Int) -> Int {
     component-unregister(component)
     return -1
   }
-  store64(component + 40, domain)
+  component-publish(component, domain)
   obj-link(root-realm, component)
   serial-write-cstr(port, "  SCI: registered component object id 0x")
   serial-write-hex(port, obj-id(component))
@@ -1383,7 +1386,9 @@ fn sci-load(port: Int, load-addr: Int) -> Int {
   let cap-info = alloc(16)
   store64(cap-info + 0, required)
   store64(cap-info + 8, 0)
+  store64(component + 56, 2)
   let status = domain-enter-user(entry, cap-info, domain)
+  store64(component + 56, 3)
   store64(component + 48, status)
   serial-write-cstr(port, "  SCI: component returned status 0x")
   serial-write-hex(port, status)
