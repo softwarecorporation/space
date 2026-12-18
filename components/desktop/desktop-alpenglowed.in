@@ -465,7 +465,7 @@ fn alp-handle-key(ch: Int) -> Int {
     desk-dirty = 1
     return 1
   }
-  // Escape (27): unfocus/hide command bar first; second Esc exits desktop
+  // Let the focused editor handle Escape once the bar is closed.
   if ch == 27 {
     if alp-bar-open != 0 {
       alp-bar-open = 0

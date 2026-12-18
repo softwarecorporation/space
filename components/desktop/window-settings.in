@@ -178,7 +178,7 @@ fn app-render-settings(cx: Int, cy: Int, cw: Int, ch: Int, prefs: Int) -> void {
     desk-stroke-rrect(mx, cy + 130, mw, 108, 12, app-border())
     desk-text(mx + 18, cy + 148, desk-cstr-ptr("Tab / F1       Toggle Activities Overview or Command Bar"), 14, app-fg())
     desk-text(mx + 18, cy + 176, desk-cstr-ptr("F5             Toggle Floating / 2-Column Tiling"), 14, app-fg())
-    desk-text(mx + 18, cy + 204, desk-cstr-ptr("Esc            Dismiss overlay (second Esc exits desktop)"), 14, app-fg())
+    desk-text(mx + 18, cy + 204, desk-cstr-ptr("Esc            Dismiss overlay     Ctrl+Q   Exit desktop"), 14, app-fg())
     return
   }
 

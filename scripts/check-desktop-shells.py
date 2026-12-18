@@ -866,11 +866,11 @@ def check_shells(args, short_tiles):
         click(1868, 16, "bar=1")
         click(1868, 16, "bar=0")
 
-        # Escape dismisses the bar before it exits the session.
+        # Escape dismisses the bar. Ctrl+Q returns to the serial shell.
         key_frame("tab", "m=1 ov=0 qs=0 cal=0 bar=1", "alpenglowed-reopened")
         key_frame("esc", "m=1 ov=0 qs=0 cal=0 bar=0", "alpenglowed-dismissed")
         buf[0] = ""
-        mon_cmd(mon, "sendkey esc")
+        mon_cmd(mon, "sendkey ctrl-q")
         wait_for(serial, buf, "desktop-sci: exited", timeout=10.0)
         wait_for(serial, buf, "space> ", timeout=10.0)
         buf[0] = ""

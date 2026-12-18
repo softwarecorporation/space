@@ -886,7 +886,7 @@ fn gnome-handle-key(ch: Int) -> Int {
     desk-dirty = 1
     return 1
   }
-  // Escape (27): dismiss popover or overview first; return 0 to allow exit
+  // Let the focused editor handle Escape once overlays are closed.
   if ch == 27 {
     if gnome-qs-open != 0 || gnome-cal-open != 0 {
       gnome-close-popovers()

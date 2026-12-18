@@ -146,12 +146,35 @@ fn desk-switch-shell(mode: Int) -> void {
   return
 }
 
-// PS/2 Set-1 scancode lookup using compact ASCII string tables (zero slice indexing).
-const SC-LOWER = "??1234567890-=??qwertyuiop[]??asdfghjkl;'`?\\zxcvbnm,./?*? "
-const SC-UPPER = "??!@#$%^&*()_+??QWERTYUIOP{}??ASDFGHJKL:\"~?|ZXCVBNM<>??*? "
+// Set 1, eight make codes per row. -1 is unmapped, not a printable '?'.
+var desk-sc-lower: [Int] = [
+  -1, 27, 49, 50, 51, 52, 53, 54,
+  55, 56, 57, 48, 45, 61, 8, 9,
+  113, 119, 101, 114, 116, 121, 117, 105,
+  111, 112, 91, 93, 10, -1, 97, 115,
+  100, 102, 103, 104, 106, 107, 108, 59,
+  39, 96, -1, 92, 122, 120, 99, 118,
+  98, 110, 109, 44, 46, 47, -1, 42,
+  -1, 32]
+var desk-sc-upper: [Int] = [
+  -1, 27, 33, 64, 35, 36, 37, 94,
+  38, 42, 40, 41, 95, 43, 8, 9,
+  81, 87, 69, 82, 84, 89, 85, 73,
+  79, 80, 123, 125, 10, -1, 65, 83,
+  68, 70, 71, 72, 74, 75, 76, 58,
+  34, 126, -1, 124, 90, 88, 67, 86,
+  66, 78, 77, 60, 62, 63, -1, 42,
+  -1, 32]
 
 fn desk-ps2-decode(sc: Int) -> Int {
   if sc == 0xE0 { kbd-ext = 1; return -1 }
+  if sc == 0x1D || sc == 0x9D {
+    let bit = 1 + kbd-ext
+    kbd-ext = 0
+    if sc == 0x1D { kbd-ctrl |= bit } else { kbd-ctrl &= 3 - bit }
+    desk-dirty = 1
+    return -1
+  }
   if kbd-ext != 0 {
     kbd-ext = 0
     if sc == 0x5B || sc == 0x5C { kbd-super = 1; return -1 }
@@ -175,32 +198,26 @@ fn desk-ps2-decode(sc: Int) -> Int {
     if sc == 0x47 { return 132 } // Home
     if sc == 0x4F { return 133 } // End
     if sc == 0x53 { return 134 } // Delete
+    if sc == 0x1C { return 10 }  // Keypad Enter
+    if sc == 0x35 { return 47 }  // Keypad Divide
     return -1
   }
-  if sc == 0x2A || sc == 0x36 { kbd-shift = 1; return -1 }
-  if sc == 0xAA || sc == 0xB6 { kbd-shift = 0; return -1 }
-  if sc == 0x1D || sc == 0x9D {
-    if sc == 0x1D { kbd-ctrl = 1 } else { kbd-ctrl = 0 }
-    desk-dirty = 1
-    return -1
-  }
+  if sc == 0x2A { kbd-shift |= 1; return -1 }
+  if sc == 0x36 { kbd-shift |= 2; return -1 }
+  if sc == 0xAA { kbd-shift &= 2; return -1 }
+  if sc == 0xB6 { kbd-shift &= 1; return -1 }
   if (sc & 0x80) != 0 { return -1 } // Key release
+  if kbd-super != 0 { kbd-super = 2 }
 
-  if sc == 0x01 { return 27 }  // Escape
-  if sc == 0x0E { return 8 }   // Backspace
-  if sc == 0x0F { return 9 }   // Tab
-  if sc == 0x1C { return 10 }  // Enter
   if sc == 0x3B { return 140 } // F1 -> Overview / Bar
   if sc == 0x3F { return 144 } // F5 -> Toggle Tile/Float
 
-  if sc >= 2 && sc <= 57 {
-    let tab = desk-cstr-ptr(SC-LOWER)
-    if kbd-shift != 0 { tab = desk-cstr-ptr(SC-UPPER) }
-    let ch = load8(tab + sc)
-    if ch == 63 && sc != 53 { return -1 }
+  if sc >= 0 && sc <= 57 {
+    let ch = desk-sc-lower[sc]
     if kbd-ctrl != 0 && ch >= 97 && ch <= 122 {
       return ch - 96 // Ctrl+A..Z (e.g. Ctrl+S = 19)
     }
+    if kbd-shift != 0 { return desk-sc-upper[sc] }
     return ch
   }
   return -1
@@ -209,6 +226,7 @@ fn desk-ps2-decode(sc: Int) -> Int {
 fn desk-handle-key(ch: Int) -> void {
   if ch < 0 { return }
   // Global shell shortcuts
+  if ch == 17 { desk-running = 0; return }
   if ch == 144 { // F5: toggle tiled / floating
     desk-layout-mode = 1 - desk-layout-mode
     if desk-layout-mode == LAYOUT-TILED { wm-retile() }
@@ -221,8 +239,9 @@ fn desk-handle-key(ch: Int) -> void {
   } else {
     consumed = alp-handle-key(ch)
   }
-  if ch == 27 && consumed == 0 {
-    desk-running = 0
+  if ch == 27 && consumed == 0 && wm-focused >= 0 && windows[wm-focused].role == APP-NOTES {
+    window-event(APP-NOTES, WINDOW-KEY, ch, 0)
+    desk-dirty = 1
   }
   return
 }
@@ -230,8 +249,9 @@ fn desk-handle-key(ch: Int) -> void {
 fn desk-poll-input() -> void {
   // Drain PS/2 controller (both mouse and keyboard bytes)
   let guard = 0
-  while guard < 64 && (inb(PS2-STATUS) & 0x01) != 0 {
+  while guard < 64 {
     let st = inb(PS2-STATUS)
+    if (st & 0x01) == 0 { break }
     let b = inb(PS2-DATA)
     if (st & 0x20) != 0 {
       // PS/2 Mouse packet
