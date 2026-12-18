@@ -307,17 +307,7 @@ fn editor-find(port: Int) -> void {
 }
 
 fn editor-save() -> Int {
-  let rc = 0
-  if volume-ready != 0 {
-    let n = volume-rpc-write-file(editor-name, editor-buf, editor-len)
-    if n < 0 {
-      rc = -1
-    } else {
-      rc = 0
-    }
-  } else {
-    rc = spaciousfs-write(editor-name, editor-buf, editor-len)
-  }
+  let rc = fs-write-file(editor-name, editor-buf, editor-len)
   if rc == 0 { editor-dirty = 0 }
   return rc
 }
@@ -329,27 +319,19 @@ fn editor-run(port: Int, name: Int) -> void {
     return
   }
   if editor-buf == 0 { editor-buf = alloc(EDITOR-BUF-SIZE); editor-name = alloc(EDITOR-NAME-SIZE); editor-query = alloc(128) }
-  if volume-ready != 0 {
-    editor-len = volume-rpc-read-file(name, editor-buf, EDITOR-BUF-SIZE - 1)
-  } else {
-    editor-len = spaciousfs-read(name, editor-buf, EDITOR-BUF-SIZE - 1)
-  }
-  if editor-len < 0 { editor-len = 0; store8(editor-buf, 0) }
-  if volume-ready != 0 {
-    let st = alloc(64)
-    if volume-rpc-stat(name, st) == 0 && load32(st + SF-ST-TYPE) != SF-TYPE-FILE {
-      serial-write-cstr(port, "edit: not a file")
-      serial-nl(port)
-      return
-    }
-  } else {
-    let inode = sf-lookup-path(name)
-    if inode >= 0 && load32(sf-inode-addr(inode) + SF-IN-TYPE) != SF-TYPE-FILE {
-      serial-write-cstr(port, "edit: not a file")
-      serial-nl(port)
+  if strlen(name) >= EDITOR-NAME-SIZE { serial-line(port, "edit: path too long"); return }
+  editor-len = 0
+  let st = alloc(64)
+  if fs-stat(name, st) == 0 {
+    if load32(st + SF-ST-TYPE) != SF-TYPE-FILE { serial-line(port, "edit: not a file"); return }
+    if load64(st + SF-ST-SIZE) >= EDITOR-BUF-SIZE { serial-line(port, "edit: file too large"); return }
+    editor-len = fs-read-file(name, editor-buf, EDITOR-BUF-SIZE - 1)
+    if editor-len < 0 || editor-len != load64(st + SF-ST-SIZE) {
+      serial-line(port, "edit: incomplete read")
       return
     }
   }
+  store8(editor-buf + editor-len, 0)
   strlcpy(editor-name, name, EDITOR-NAME-SIZE)
   editor-row = 0
   editor-col = 0

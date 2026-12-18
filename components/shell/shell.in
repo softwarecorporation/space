@@ -398,6 +398,10 @@ fn shell(port: Int) -> void {
       }
     } else if line-prefix("edit ") >= 0 {
       editor-run(port, shell-path(line + line-prefix("edit ")))
+    } else if line-eq("vro") != 0 {
+      editor-run(port, shell-path("notes.txt"))
+    } else if line-prefix("vro ") >= 0 {
+      editor-run(port, shell-path(line + line-prefix("vro ")))
     } else if line-eq("libc") != 0 {
       libc-selftest()
     } else if line-eq("vfs") != 0 {
@@ -846,7 +850,7 @@ fn shell(port: Int) -> void {
                       if rest >= 0 {
                         let lba = str-to-hex(line + rest)
                         nvme-shell-read(port, lba)
-                      } else if n != 0 {
+                      } else if n != 0 && shell-run-app(port, line) == 0 {
                         serial-line(port, "  unknown command (try 'help')")
                       }
                     }

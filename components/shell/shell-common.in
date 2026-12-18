@@ -590,7 +590,7 @@ fn shell-boot-count(table: Int) -> Int {
   return count
 }
 
-fn shell-run-app(port: Int, arg: Int) -> void {
+fn shell-run-app(port: Int, arg: Int) -> Int {
   let table = load64(0x40D0)
   let count = shell-boot-count(table)
   let i = 0
@@ -609,7 +609,7 @@ fn shell-run-app(port: Int, arg: Int) -> void {
     if load64(image + 8) != grants {
       if arg == 0 { continue }
       serial-line(port, "  runapp: denied (grant mismatch)")
-      return
+      return 1
     }
     if shell-app-name == 0 { shell-app-name = alloc(SCI-V2-NAME-MAX + 1) }
     strlcpy(shell-app-name, entry, len + 5)
@@ -624,9 +624,10 @@ fn shell-run-app(port: Int, arg: Int) -> void {
     serial-write-cstr(port, " returned 0x")
     serial-write-hex(port, rc)
     serial-nl(port)
-    return
+    return 1
   }
-  if arg != 0 { serial-line(port, "  runapp: unknown app (try: apps)") }
+  if arg != 0 && arg != line { serial-line(port, "  runapp: unknown app (try: apps)") }
+  return 0
 }
 
 fn shell-list-apps(port: Int) -> void {

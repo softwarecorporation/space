@@ -86,7 +86,7 @@ fn shell(port: Int) -> void {
       let rc = fs-delete(shell-path(line + line-prefix("rm ")))
       if rc == 0 { serial-write-cstr(port, "  deleted") } else { serial-write-cstr(port, "  rm: failed") }
       serial-nl(port)
-    } else if n != 0 {
+    } else if n != 0 && shell-run-app(port, line) == 0 {
       serial-write-cstr(port, "  unavailable in minimal image (try 'help')")
       serial-nl(port)
     }
