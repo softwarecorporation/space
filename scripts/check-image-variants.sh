@@ -100,7 +100,7 @@ for name in std_only:
 print(f"PASS: SCI v2 static manifest & symbol resolution verified across {len(common_apps) + len(std_only) + 2} modules")
 PY
 
-boot_image() {
+boot_image() (
   local kernel="$1" log="$2" tag="$3"
   local fifo="$BUILD_DIR/fifo-$tag"
   rm -f "$log" "$fifo"
@@ -109,6 +109,7 @@ boot_image() {
     -device isa-debug-exit,iobase=0xf4 -display none -serial stdio -no-reboot \
     <"$fifo" >"$log" 2>/dev/null &
   local qpid=$!
+  trap 'kill "$qpid" 2>/dev/null || true; wait "$qpid" 2>/dev/null || true; rm -f "$fifo"' EXIT
   exec 3>"$fifo"
   for _ in $(seq 1 400); do
     grep -qF "interactive shell" "$log" 2>/dev/null && break
@@ -131,8 +132,15 @@ boot_image() {
     local cmd="$1" pat="$2" off
     off=$(wc -c < "$log")
     echo "$cmd" >&3
-    wait_log "$pat" "$off" || true
+    wait_log "$pat" "$off" || { echo "FAIL ($tag): $cmd: expected $pat" >&2; tail "$log" >&2; return 1; }
   }
+  "$4"
+  echo "halt" >&3
+  exec 3>&-
+  sleep 0.5
+)
+
+exercise_apps() {
   run_cmd "runapp calc" "calc: integer REPL"
   run_cmd "2+3*4" "calc: 2+3*4 = 14"
   run_cmd "(18-6)/4" "calc: (18-6)/4 = 3"
@@ -205,20 +213,66 @@ boot_image() {
   run_cmd "rm diff-a" "  deleted"
   run_cmd "runapp tree" "runapp: app-tree returned"
   if [ "$tag" = "min" ]; then
-    run_cmd "runapp desktop" "runapp: app-desktop returned"
+    run_cmd "runapp desktop" "runapp: unknown app"
   fi
   run_cmd "runapp manx" "runapp: unknown app"
   run_cmd "apps" "usage: runapp"
-  echo "halt" >&3
-  exec 3>&-
-  sleep 0.5
-  kill "$qpid" 2>/dev/null || true
-  wait "$qpid" 2>/dev/null || true
-  rm -f "$fifo"
 }
 
-boot_image "$BUILD_DIR/standard.bin" "$SERIAL_STD" std
-boot_image "$BUILD_DIR/minimal.bin" "$SERIAL_MIN" min
+expect_apps() {
+  local actual
+  actual=$(tr -d '\r' < "$1" | grep -F 'preinstalled dynamic apps:')
+  [[ $actual == "  preinstalled dynamic apps:$2" ]] || { echo "FAIL: $1: unexpected catalog: $actual" >&2; exit 1; }
+}
+
+exercise_repack() {
+  run_cmd "apps" "usage: runapp"
+  # Unknown kind, desktop-only kinds, wrong entry with identical grants,
+  # malformed export table, absent image, and both mask mismatch directions.
+  for app in man sysmon files bench sysinfo tree hd; do
+    run_cmd "runapp $app" "runapp: unknown app"
+  done
+  run_cmd "runapp clock" "runapp: denied (grant mismatch)"
+  run_cmd "runapp sum" "runapp: denied (grant mismatch)"
+  if grep -qF 'SCI: loading app-' "$log"; then
+    echo "FAIL: rejected command reached the runtime loader" >&2
+    exit 1
+  fi
+  run_cmd "write sample one two" "  written"
+  run_cmd "runapp wc sample" "runapp: app-wc returned 0x0000000000000000"
+  run_cmd "runapp grep two sample" "runapp: app-grep returned 0x0000000000000000"
+}
+
+# Reuse exactly the minimal kernel, changing only the packed records. Reverse
+# grep/wc to distinguish record order from a filtered built-in catalog.
+python3 - "$BUILD_DIR" <<'PY'
+from pathlib import Path
+import struct, sys
+
+build = Path(sys.argv[1])
+for app, offset, value in [('clock', 8, 3), ('sum', 8, 1), ('tree', 40, 0xffffffffffffffff)]:
+    image = bytearray((build / f'app-{app}.sci').read_bytes())
+    struct.pack_into('<Q', image, offset, value)
+    (build / f'bad-{app}.sci').write_bytes(image)
+PY
+python3 "$SCRIPT_DIR/pack-sci-image.py" "$BUILD_DIR/kernel-minimal.bin" "$BUILD_DIR/repacked.bin" \
+  "7:$BUILD_DIR/libspace.sci" "14:$BUILD_DIR/appapi.sci" \
+  "99:$BUILD_DIR/app-man.sci" "54:$BUILD_DIR/app-sysmon.sci" "55:$BUILD_DIR/app-files.sci" \
+  "13:$BUILD_DIR/app-sysinfo.sci" "52:$BUILD_DIR/bad-tree.sci" \
+  "16:$BUILD_DIR/bad-clock.sci" "17:$BUILD_DIR/bad-sum.sci" \
+  "51:$BUILD_DIR/app-wc.sci" "50:$BUILD_DIR/app-grep.sci" >/dev/null
+repacked="$BUILD_DIR/repacked.log"
+boot_image "$BUILD_DIR/repacked.bin" "$repacked" repacked exercise_repack
+expect_apps "$repacked" ' wc grep'
+grep -qF 'wc: sample lines=0 words=2 bytes=7 longest-line-bytes=7' "$repacked"
+grep -qF 'grep: 1 match(es) in sample' "$repacked"
+echo 'PASS: repacked minimal kernel lists wc grep, refuses invalid apps before load and launches both'
+
+boot_image "$BUILD_DIR/standard.bin" "$SERIAL_STD" std exercise_apps
+boot_image "$BUILD_DIR/minimal.bin" "$SERIAL_MIN" min exercise_apps
+common=' calc notes hd sysmon bench files clock sum man sysinfo grep wc tree diff'
+expect_apps "$SERIAL_STD" "$common desktop"
+expect_apps "$SERIAL_MIN" "$common"
 
 for marker in \
   "SCI: library registered at 0x000000003f000040" \
@@ -293,8 +347,7 @@ for marker in \
   "diff: usage: runapp diff <fileA> <fileB>" \
   "runapp: app-diff returned 0x0000000000000000" \
   "runapp: app-diff returned 0x0000000000000001" \
-  "runapp: unknown app (try: apps)" \
-  "preinstalled dynamic apps: calc notes hd sysmon bench files clock sum man sysinfo grep wc tree diff desktop"; do
+  "runapp: unknown app (try: apps)"; do
   grep -qF "$marker" "$SERIAL_STD" || { echo "MISSING (standard): $marker" >&2; exit 1; }
   grep -qF "$marker" "$SERIAL_MIN" || { echo "MISSING (minimal): $marker" >&2; exit 1; }
 done
@@ -354,7 +407,9 @@ if grep -qF "SCI: loading input" "$SERIAL_MIN" 2>/dev/null; then
   echo "FAIL: minimal image loaded input component" >&2
   exit 1
 fi
-grep -qF "runapp: app-desktop returned 0xffffffffffffffff" "$SERIAL_MIN" \
-  || { echo "MISSING (minimal): clean failure when app-desktop is absent" >&2; exit 1; }
+if grep -qF "SCI: loading app-desktop" "$SERIAL_MIN"; then
+  echo "FAIL: minimal image attempted to load absent desktop" >&2
+  exit 1
+fi
 
 echo "PASS: standard + minimal images boot; all SCI v2 manifests, imports, and preinstalled dynamic apps verified"

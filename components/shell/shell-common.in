@@ -536,50 +536,103 @@ fn shell-try-redir(port: Int) -> Int {
 }
 
 // --- interactive serial shell ------------------------------------------------
-// Space-separated app commands (command names omit the SCI image's "app-" prefix).
-const SHELL-APP-NAMES = "calc notes hd sysmon bench files clock sum man sysinfo grep wc tree diff desktop"
-// Kinds biased by +32 (printable ASCII): 9,10,11,12,13,15,16,17,18,19,50,51,52,53,49
-const SHELL-APP-KINDS  = ")*+,-/0123RSTUQ"
-// Grants biased by +48 ('0'): 1=serial, 3=serial+fs
-const SHELL-APP-GRANTS = "133113131133333"
+// Discover the unique export at the SCI entry, not a helper whose name
+// happens to look like a command. The validated name belongs to the image.
+fn shell-app-entry(image: Int) -> Int {
+  if load64(image) != SCI-MAGIC-V2 { return 0 }
+  let size = load64(image + 24)
+  if sci-image-acceptable(SCI-V2-HEADER, load64(image + 16), size) == 0 { return 0 }
+  let count = load64(image + SCI-V2-EXPORT-COUNT)
+  let table = load64(image + SCI-V2-EXPORT-TABLE)
+  if sci-v2-exports-valid(image, size, count, table) == 0 { return 0 }
+  let symbol = 0
+  let i = 0
+  while i < count {
+    let record = image + table + i * 16
+    if load64(record + 8) == 0 {
+      if symbol != 0 { return 0 }
+      symbol = image + load64(record)
+    }
+    i += 1
+  }
+  return symbol
+}
 
-var shell-app-name-buf: Int = 0
+// Serial launch policy. Neither a discovered name nor a requested mask
+// confers authority. In particular, desktop clients have a different ABI.
+fn shell-app-grants(kind: Int, entry: Int) -> Int {
+  if kind == BOOT-IMAGE-APP-CALC && strcmp(entry, "app-calc-entry") == 0 { return SCI-APP-GRANTS }
+  if kind == BOOT-IMAGE-APP-SYSMON && strcmp(entry, "app-sysmon-entry") == 0 { return SCI-APP-GRANTS }
+  if kind == BOOT-IMAGE-APP-BENCH && strcmp(entry, "app-bench-entry") == 0 { return SCI-APP-GRANTS }
+  if kind == BOOT-IMAGE-APP-CLOCK && strcmp(entry, "app-clock-entry") == 0 { return SCI-APP-GRANTS }
+  if kind == BOOT-IMAGE-APP-MAN && strcmp(entry, "app-man-entry") == 0 { return SCI-APP-GRANTS }
+  if kind == BOOT-IMAGE-APP-SYSINFO && strcmp(entry, "app-sysinfo-entry") == 0 { return SCI-APP-GRANTS }
+  if kind == BOOT-IMAGE-APP-NOTES && strcmp(entry, "app-notes-entry") == 0 { return SCI-APP-FS-GRANTS }
+  if kind == BOOT-IMAGE-APP-HD && strcmp(entry, "app-hd-entry") == 0 { return SCI-APP-FS-GRANTS }
+  if kind == BOOT-IMAGE-APP-FILES && strcmp(entry, "app-files-entry") == 0 { return SCI-APP-FS-GRANTS }
+  if kind == BOOT-IMAGE-APP-SUM && strcmp(entry, "app-sum-entry") == 0 { return SCI-APP-FS-GRANTS }
+  if kind == BOOT-IMAGE-APP-GREP && strcmp(entry, "app-grep-entry") == 0 { return SCI-APP-FS-GRANTS }
+  if kind == BOOT-IMAGE-APP-WC && strcmp(entry, "app-wc-entry") == 0 { return SCI-APP-FS-GRANTS }
+  if kind == BOOT-IMAGE-APP-TREE && strcmp(entry, "app-tree-entry") == 0 { return SCI-APP-FS-GRANTS }
+  if kind == BOOT-IMAGE-APP-DIFF && strcmp(entry, "app-diff-entry") == 0 { return SCI-APP-FS-GRANTS }
+  if kind == BOOT-IMAGE-APP-DESKTOP && strcmp(entry, "app-desktop-entry") == 0 { return SCI-APP-FS-GRANTS }
+  return 0
+}
+
+var shell-app-name: Int = 0
+
+// Read only candidate kinds here. boot-image-find validates the whole record
+// chain, rejects duplicates and bounds the manifest before we use its bytes.
+fn shell-boot-count(table: Int) -> Int {
+  if table < boot-record-base || table > boot-record-end - 16 || (table & 4095) != 0 { return 0 }
+  let count = load64(table + 8)
+  if count < 0 || count > 64 || table + 16 + count * 32 != boot-record-end { return 0 }
+  return count
+}
 
 fn shell-run-app(port: Int, arg: Int) -> void {
-  if shell-app-name-buf == 0 { shell-app-name-buf = alloc(32) }
-  let names: Int = SHELL-APP-NAMES
-  let pos = 0
-  let idx = 0
-  while load8(names + pos) != 0 {
-    let start = pos
-    while load8(names + pos) > 32 { pos = pos + 1 }
-    let len = pos - start
-    if shell-args-match(arg, names + start, len) != 0 {
-      store32(shell-app-name-buf, 0x2D707061) // "app-"
-      let k = 0
-      while k < len && k < 24 {
-        store8(shell-app-name-buf + 4 + k, load8(names + start + k))
-        k = k + 1
-      }
-      store8(shell-app-name-buf + 4 + k, 0)
-      let rc = sci-load-runtime-component(port, boot-image-find(load8(SHELL-APP-KINDS + idx) - 32), shell-app-name-buf, load8(SHELL-APP-GRANTS + idx) - 48, 1, shell-args-tail(arg, len))
-      serial-write-cstr(port, "  runapp: ")
-      serial-write-cstr(port, shell-app-name-buf)
-      serial-write-cstr(port, " returned 0x")
-      serial-write-hex(port, rc)
-      serial-nl(port)
+  let table = load64(0x40D0)
+  let count = shell-boot-count(table)
+  let i = 0
+  while i < count {
+    let kind = load64(table + 16 + i * 32)
+    i += 1
+    let image = boot-image-find(kind)
+    if image == 0 { continue }
+    let entry = shell-app-entry(image)
+    if entry == 0 { continue }
+    let grants = shell-app-grants(kind, entry)
+    if grants == 0 { continue }
+    // Approved entries have the form app-<command>-entry.
+    let len = strlen(entry) - 10
+    if arg != 0 && shell-args-match(arg, entry + 4, len) == 0 { continue }
+    if load64(image + 8) != grants {
+      if arg == 0 { continue }
+      serial-line(port, "  runapp: denied (grant mismatch)")
       return
     }
-    if load8(names + pos) == 32 { pos = pos + 1 }
-    idx = idx + 1
+    if shell-app-name == 0 { shell-app-name = alloc(SCI-V2-NAME-MAX + 1) }
+    strlcpy(shell-app-name, entry, len + 5)
+    if arg == 0 {
+      serial-put(port, 32)
+      serial-write-cstr(port, shell-app-name + 4)
+      continue
+    }
+    let rc = sci-load-runtime-component(port, image, shell-app-name, grants, 1, shell-args-tail(arg, len))
+    serial-write-cstr(port, "  runapp: ")
+    serial-write-cstr(port, shell-app-name)
+    serial-write-cstr(port, " returned 0x")
+    serial-write-hex(port, rc)
+    serial-nl(port)
+    return
   }
-  serial-line(port, "  runapp: unknown app (try: apps)")
-  return
+  if arg != 0 { serial-line(port, "  runapp: unknown app (try: apps)") }
 }
 
 fn shell-list-apps(port: Int) -> void {
-  serial-write-cstr(port, "  preinstalled dynamic apps: ")
-  serial-line(port, SHELL-APP-NAMES)
-  serial-line(port, "  usage: runapp <app> [args]  (runapp man for the platform manual)")
+  serial-write-cstr(port, "  preinstalled dynamic apps:")
+  shell-run-app(port, 0)
+  serial-nl(port)
+  serial-line(port, "  usage: runapp <app> [args]")
   return
 }
