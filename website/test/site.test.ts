@@ -46,10 +46,13 @@ describe("space site", () => {
       expect(html).toContain('<canvas');
       expect(html).not.toContain('<img');
       expect(html).toMatch(/href="https:\/\/github.com\/softwarecorporation\/space"[^>]*>softwarecorporation\/space<\/a>/);
-      for (const id of ["display", "startup", "message", "hint"]) {
+      expect(html).toContain(".xterm-screen");
+      for (const id of ["display", "serial", "switch-view", "startup", "message", "hint"]) {
         expect(html).toContain(`id="${id}"`);
       }
       const entry = await (await fetch(`${server.url.origin}${desktop}`)).text();
+      expect(entry).toContain("desktop orbit host-pointer");
+      expect(entry).toContain("xterm-helper-textarea");
       for (const asset of ["libv86.mjs", "v86.wasm", "standard.bin"]) {
         expect(entry).toContain(`/v64/${asset}`);
       }
@@ -61,7 +64,7 @@ describe("space site", () => {
   });
 
   test("builds a deployable dist", async () => {
-    for (const path of ["404.html", "fonts/geist-mono-latin-400-normal.woff2", "v64/libv86.mjs", "v64/v86.wasm", "v64/LICENSE.txt"]) {
+    for (const path of ["404.html", "xterm-LICENSE.txt", "fonts/geist-mono-latin-400-normal.woff2", "v64/libv86.mjs", "v64/v86.wasm", "v64/LICENSE.txt"]) {
       expect(Bun.file(resolve(outDir, path)).size).toBeGreaterThan(0);
     }
   });

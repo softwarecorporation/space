@@ -4,6 +4,16 @@
 
 `/` boots the packed [x86_64 desktop](desktop-shells.md) in [v86_64](https://github.com/portlandhodl/v86_64/tree/c394574477b57eadfc859f593b4aecb08fa37cb6). Press Tab, type `settings`, press Enter and choose Desktop Shell → Alpenglowed. The same 13 windowed apps, including Terminal, run in both shells. F8 releases the keyboard. Click the desktop to resume. Reloading discards the session and its [SpaciousFS](spaciousfs.md) RAM disk.
 
+Click once to select a file and double-click or press Enter to edit text.
+The browser queues keyboard input behind pending PS/2 mouse packets so the
+click reaches the guest before the first character. Esc dismisses a search or overlay.
+
+Save with Ctrl+S before using **Shell** or Ctrl+Q. This ends the desktop session
+and connects an 80×24 terminal to the same VM's COM1. Try `fetch`, `apps`,
+`wc README.md` or `vro notes.txt`. The guest runs Space commands and installed
+SCI programs, not GNU Bash. At `space>` choose **Return to Orbit** to start a
+fresh desktop without rebooting. Saved files survive this round trip.
+
 ## Build
 
 ```bash

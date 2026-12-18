@@ -12,6 +12,7 @@ export async function buildSite(outDir: string = distDir): Promise<string> {
   for (const dir of ["fonts", "v64"]) {
     await cp(resolve(publicDir, dir), resolve(outDir, dir), { recursive: true });
   }
+  await cp(require.resolve("@xterm/xterm/LICENSE"), resolve(outDir, "xterm-LICENSE.txt"));
   for (const file of ["_worker.js", "_routes.json"]) {
     await cp(resolve(import.meta.dir, file), resolve(outDir, file));
   }

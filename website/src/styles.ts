@@ -39,6 +39,9 @@ body {
 .desktop a { color: #fafafa; text-underline-offset: .22em; }
 .desktop footer span:last-child { margin-left: auto; }
 .desktop section { display: grid; place-items: center; container-type: size; }
+#serial { max-width: 100cqw; max-height: 100cqh; overflow: auto; }
+#switch-view { font: inherit; background: none; color: #fafafa; border: 0; padding: .3em 0; text-decoration: underline; text-underline-offset: .22em; cursor: pointer; }
+#switch-view:disabled { color: #a1a1aa; text-decoration: none; cursor: default; }
 #display { position: relative; width: min(100cqw, 177.7778cqh); aspect-ratio: 16/9; }
 #display canvas {
   width: 100% !important;

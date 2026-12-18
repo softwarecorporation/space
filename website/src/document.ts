@@ -6,7 +6,9 @@ import { globalCss } from "./styles";
 // Pages caches both the client and the packed guest for four hours. Give
 // them one cache key so returning browsers pick up protocol changes together.
 const desktopHash = new Bun.CryptoHasher("sha256");
-desktopHash.update(await Bun.file(resolve(import.meta.dir, "desktop.js")).arrayBuffer());
+for (const file of ["desktop.js", "guest-shell.js", "../bun.lock"]) {
+  desktopHash.update(await Bun.file(resolve(import.meta.dir, file)).arrayBuffer());
+}
 const image = Bun.file(resolve(import.meta.dir, "../public/v64/standard.bin"));
 if (await image.exists()) desktopHash.update(await image.arrayBuffer());
 const desktopVersion = desktopHash.digest("hex").slice(0, 16);
@@ -25,7 +27,7 @@ const headTags = [
   '<meta charset="utf-8">',
   '<meta name="viewport" content="width=device-width, initial-scale=1">',
   '<link rel="preload" href="/fonts/geist-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>',
-  `<style>${globalCss}</style>`,
+  `<style>${await Bun.file(require.resolve("@xterm/xterm/css/xterm.css")).text()}\n${globalCss}</style>`,
 ].join("");
 
 export async function renderDocument(request: Request): Promise<string> {
