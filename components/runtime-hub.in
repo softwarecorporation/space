@@ -5,6 +5,7 @@ package space.kernel
 import "runtime/supervisor.in"
 import "runtime/preempt.in"
 import "runtime/sci-loader.in"
+import "runtime/window.in"
 import "../protocol/boot-image.in"
 import "runtime/process.in"
 import "../services/system-alert.in"

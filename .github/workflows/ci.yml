@@ -85,6 +85,7 @@ jobs:
         IN="$IN_BIN" BUILD_DIR=/tmp/space-dynmod-ci bash scripts/check-dynamic-modules.sh
         IN="$IN_BIN" BUILD_DIR=/tmp/space-user-sci-ci bash scripts/check-user-sci.sh
         IN="$IN_BIN" BUILD_DIR=/tmp/space-images-ci bash scripts/check-image-variants.sh
+        IN="$IN_BIN" BUILD_DIR=/tmp/space-images-ci bash scripts/check-window-isolation.sh
         python3 scripts/check-desktop-shells.py --image /tmp/space-images-ci/standard.bin --out-dir /tmp/space-desktop-shells-ci
         python3 scripts/check-display-output-text.py --in "$IN_BIN" --out /tmp/space-output-text-ci
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-desktop-visual.sh

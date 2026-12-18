@@ -1,0 +1,15 @@
+package space.protocol.window
+
+// One request (operation, key, 64-byte text) and one reply (status, value,
+// three 64-byte display strings). No addresses cross the boundary.
+const WINDOW-OPEN = 1
+const WINDOW-KEY = 2
+const WINDOW-CLOSE = 3
+const WINDOW-PREVIEW = 4
+const WINDOW-EVALUATE = 5
+const WINDOW-SET = 6
+const WINDOW-STATUS = 80
+const WINDOW-VALUE = 88
+const WINDOW-TEXT = 96
+const WINDOW-SIZE = 288
+const WINDOW-STATE = 0x40008000

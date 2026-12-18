@@ -1,0 +1,52 @@
+package space.app
+
+fn desk-cstr-ptr(s: Int) -> Int {
+  return s
+}
+
+fn desk-cstr-len(s: Int, max-n: Int) -> Int {
+  if s == 0 { return 0 }
+  let i = 0
+  while i < max-n && load8(s + i) != 0 {
+    i += 1
+  }
+  return i
+}
+
+fn desk-cstr-copy(dst: Int, src: Int, max-n: Int) -> Int {
+  let i = 0
+  while i + 1 < max-n && load8(src + i) != 0 {
+    store8(dst + i, load8(src + i))
+    i += 1
+  }
+  store8(dst + i, 0)
+  return i
+}
+fn desk-fmt-dec(buf: Int, val: Int) -> Int {
+  let v = val
+  let pos = 0
+  if v < 0 {
+    store8(buf, 45)
+    pos = 1
+    v = -v
+  }
+  if v == 0 {
+    store8(buf + pos, 48)
+    store8(buf + pos + 1, 0)
+    return pos + 1
+  }
+  let tmp = buf + 32
+  let tlen = 0
+  while v > 0 && tlen < 20 {
+    store8(tmp + tlen, 48 + (v % 10))
+    v = v / 10
+    tlen += 1
+  }
+  let k = 0
+  while k < tlen {
+    store8(buf + pos + k, load8(tmp + tlen - 1 - k))
+    k += 1
+  }
+  store8(buf + pos + tlen, 0)
+  return pos + tlen
+}

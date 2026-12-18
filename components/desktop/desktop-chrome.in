@@ -74,28 +74,6 @@ fn desk-alloc(n: Int) -> Int {
   return p
 }
 
-fn desk-cstr-ptr(s: Int) -> Int {
-  return s
-}
-
-fn desk-cstr-len(s: Int, max-n: Int) -> Int {
-  if s == 0 { return 0 }
-  let i = 0
-  while i < max-n && load8(s + i) != 0 {
-    i += 1
-  }
-  return i
-}
-
-fn desk-cstr-copy(dst: Int, src: Int, max-n: Int) -> Int {
-  let i = 0
-  while i + 1 < max-n && load8(src + i) != 0 {
-    store8(dst + i, load8(src + i))
-    i += 1
-  }
-  store8(dst + i, 0)
-  return i
-}
 
 fn desk-cstr-eq(a: Int, b: Int) -> Int {
   let i = 0
@@ -575,34 +553,6 @@ fn desk-text-mono(x: Int, y: Int, s: Int, max-ch: Int, color: Int) -> void {
   return
 }
 
-fn desk-fmt-dec(buf: Int, val: Int) -> Int {
-  let v = val
-  let pos = 0
-  if v < 0 {
-    store8(buf, 45)
-    pos = 1
-    v = -v
-  }
-  if v == 0 {
-    store8(buf + pos, 48)
-    store8(buf + pos + 1, 0)
-    return pos + 1
-  }
-  let tmp = buf + 32
-  let tlen = 0
-  while v > 0 && tlen < 20 {
-    store8(tmp + tlen, 48 + (v % 10))
-    v = v / 10
-    tlen += 1
-  }
-  let k = 0
-  while k < tlen {
-    store8(buf + pos + k, load8(tmp + tlen - 1 - k))
-    k += 1
-  }
-  store8(buf + pos + tlen, 0)
-  return pos + tlen
-}
 
 fn desk-text-dec(x: Int, y: Int, val: Int, px: Int, color: Int) -> Int {
   let n = desk-fmt-dec(desk-num-buf, val)
@@ -759,130 +709,6 @@ fn desk-rtc-refresh() -> void {
   r = desk-put2(desk-date-buf, r, rtc-year % 100)
   store8(desk-date-buf + r, 0)
   return
-}
-
-// --- integer expression calculator (recursive descent, shared by all shells) -
-
-var calc-p-str: Int = 0
-var calc-p-pos: Int = 0
-var calc-p-len: Int = 0
-
-fn calc-skip-ws() -> void {
-  while calc-p-pos < calc-p-len && load8(calc-p-str + calc-p-pos) == 32 {
-    calc-p-pos += 1
-  }
-  return
-}
-
-fn calc-parse-expr() -> Int {
-  let lhs = calc-parse-term()
-  while desk-calc-err == 0 {
-    calc-skip-ws()
-    if calc-p-pos >= calc-p-len { return lhs }
-    let op = load8(calc-p-str + calc-p-pos)
-    if op == 43 {
-      calc-p-pos += 1
-      lhs = lhs + calc-parse-term()
-    } else if op == 45 {
-      calc-p-pos += 1
-      lhs = lhs - calc-parse-term()
-    } else {
-      return lhs
-    }
-  }
-  return lhs
-}
-
-fn calc-parse-term() -> Int {
-  let lhs = calc-parse-unary()
-  while desk-calc-err == 0 {
-    calc-skip-ws()
-    if calc-p-pos >= calc-p-len { return lhs }
-    let op = load8(calc-p-str + calc-p-pos)
-    if op == 42 {
-      calc-p-pos += 1
-      lhs = lhs * calc-parse-unary()
-    } else if op == 47 {
-      calc-p-pos += 1
-      let rhs = calc-parse-unary()
-      if rhs == 0 { desk-calc-err = 2; return 0 }
-      lhs = lhs / rhs
-    } else if op == 37 {
-      calc-p-pos += 1
-      let rhs = calc-parse-unary()
-      if rhs == 0 { desk-calc-err = 2; return 0 }
-      lhs = lhs % rhs
-    } else {
-      return lhs
-    }
-  }
-  return lhs
-}
-
-fn calc-parse-unary() -> Int {
-  calc-skip-ws()
-  if calc-p-pos >= calc-p-len { desk-calc-err = 1; return 0 }
-  let ch = load8(calc-p-str + calc-p-pos)
-  if ch == 45 {
-    calc-p-pos += 1
-    return -calc-parse-unary()
-  }
-  if ch == 43 {
-    calc-p-pos += 1
-    return calc-parse-unary()
-  }
-  if ch == 40 {
-    calc-p-pos += 1
-    let v = calc-parse-expr()
-    calc-skip-ws()
-    if calc-p-pos >= calc-p-len || load8(calc-p-str + calc-p-pos) != 41 {
-      desk-calc-err = 1
-      return 0
-    }
-    calc-p-pos += 1
-    return v
-  }
-  if ch < 48 || ch > 57 {
-    desk-calc-err = 1
-    return 0
-  }
-  let val = 0
-  while calc-p-pos < calc-p-len {
-    let d = load8(calc-p-str + calc-p-pos)
-    if d < 48 || d > 57 { return val }
-    val = val * 10 + (d - 48)
-    calc-p-pos += 1
-  }
-  return val
-}
-
-// Evaluates arithmetic expression `s` of length `len`. Sets desk-calc-err = 0 on
-// success (requiring at least one operator or parentheses so bare words fail).
-fn desk-calc-eval(s: Int, len: Int, require-op: Int) -> Int {
-  desk-calc-err = 0
-  if len <= 0 { desk-calc-err = 1; return 0 }
-  if require-op != 0 {
-    let has-op = 0
-    let i = 0
-    while i < len {
-      let c = load8(s + i)
-      if c == 43 || c == 45 || c == 42 || c == 47 || c == 37 || c == 40 {
-        has-op = 1
-      }
-      i += 1
-    }
-    if has-op == 0 { desk-calc-err = 1; return 0 }
-  }
-  calc-p-str = s
-  calc-p-pos = 0
-  calc-p-len = len
-  let res = calc-parse-expr()
-  calc-skip-ws()
-  if calc-p-pos != calc-p-len {
-    desk-calc-err = 1
-    return 0
-  }
-  return res
 }
 
 fn desk-chrome-init(heap-base: Int, heap-size: Int) -> void {

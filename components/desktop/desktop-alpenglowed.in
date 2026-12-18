@@ -343,10 +343,8 @@ fn alp-activate-selected() -> void {
   if alp-query-len > 0 && load8(alp-query) != 47 {
     let mv = desk-calc-eval(alp-query, alp-query-len, 1)
     if desk-calc-err == 0 {
-      calc-len = desk-cstr-copy(calc-buf, alp-query, 64)
-      calc-eval-now()
       alp-bar-open = 0
-      wm-open-app(APP-CALC)
+      if wm-open-app(APP-CALC) >= 0 { calc-event(WINDOW-SET, 0, alp-query) }
       if desk-layout-mode == LAYOUT-TILED { wm-retile() }
       desk-dirty = 1
       return

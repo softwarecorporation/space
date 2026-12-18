@@ -21,6 +21,9 @@ package space.app
 
 import "../text/text-utf8.in"
 import "../ui-tokens.in"
+import "../../protocol/boot-image.in"
+import "../../protocol/window.in"
+import "window-text.in"
 import "desktop-chrome.in"
 import "desktop-wm.in"
 import "../text/text-count.in"
@@ -75,6 +78,7 @@ interrupt fn sf-read-block(bno: Int, buf: Int) -> Int {}
 
 interrupt fn ticks-now() -> Int {}
 interrupt fn mem-heap-free() -> Int {}
+interrupt fn sci-window-call(kind: Int, message: Int) -> Int {}
 interrupt fn usb-kbd-ready() -> Int {}
 interrupt fn usb-kbd-getchar() -> Int {}
 
@@ -478,6 +482,7 @@ fn app-desktop-entry(cap-info: Int) -> Int {
     }
   }
 
+  if wm-find-role(APP-CALC) >= 0 { calc-event(WINDOW-CLOSE, 0, 0) }
   api-writeline(COM1, "desktop-sci: exited")
   return 0
 }

@@ -54,12 +54,6 @@ var files-blk-buf: Int = 0
 var files-status: Int = 0
 var files-new-seq: Int = 1
 
-// --- Calculator state ---
-var calc-buf: Int = 0
-var calc-len: Int = 0
-var calc-res-str: Int = 0
-var calc-hist: Int = 0
-var calc-hist-count: Int = 0
 
 // --- Settings state ---
 var settings-tab: Int = 1 // 0=Appearance, 1=Desktop Shell, 2=Multitasking, 3=About
@@ -247,12 +241,8 @@ fn apps-init() -> void {
   tab-count = 0
   notes-open(desk-cstr-ptr("notes.txt"))
 
-  calc-buf = desk-alloc(64)
-  calc-res-str = desk-alloc(64)
-  calc-hist = desk-alloc(5 * 64)
-  calc-hist-count = 0
-  calc-len = desk-cstr-copy(calc-buf, desk-cstr-ptr("(42 + 18) * 3"), 64)
-  desk-cstr-copy(calc-res-str, desk-cstr-ptr("180"), 64)
+  calc-view = desk-alloc(WINDOW-SIZE)
+  calc-query = desk-alloc(WINDOW-SIZE)
 
   clock-big-buf = desk-alloc(24)
   return
@@ -728,28 +718,29 @@ fn app-click-files(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> void
 // 4. Calculator App (Interactive 4x5 Adwaita Keypad + Expression Engine)
 // ============================================================================
 
-fn calc-eval-now() -> void {
-  let v = desk-calc-eval(calc-buf, calc-len, 0)
-  if desk-calc-err == 2 {
-    desk-cstr-copy(calc-res-str, desk-cstr-ptr("Div by 0"), 64)
-  } else if desk-calc-err != 0 {
-    desk-cstr-copy(calc-res-str, desk-cstr-ptr("Error"), 64)
-  } else {
-    desk-fmt-dec(calc-res-str, v)
-    // Save to history ring
-    if calc-hist-count >= 4 {
-      let i = 0
-      while i < 3 {
-        desk-cstr-copy(calc-hist + i * 64, calc-hist + (i + 1) * 64, 64)
-        i += 1
-      }
-      calc-hist-count = 3
-    }
-    let dst = calc-hist + calc-hist-count * 64
-    let p = desk-cstr-copy(dst, calc-buf, 36)
-    p += desk-cstr-copy(dst + p, desk-cstr-ptr(" = "), 8)
-    desk-cstr-copy(dst + p, calc-res-str, 64 - p)
-    calc-hist-count += 1
+
+var calc-view: Int = 0
+var calc-query: Int = 0
+
+fn desk-calc-eval(s: Int, len: Int, require-op: Int) -> Int {
+  desk-calc-err = 1
+  if len <= 0 || len >= 64 { return 0 }
+  store64(calc-query, WINDOW-EVALUATE - require-op)
+  desk-cstr-copy(calc-query + 16, s, len + 1)
+  if sci-window-call(BOOT-IMAGE-WINDOW-CALC, calc-query) != 0 { return 0 }
+  desk-calc-err = load64(calc-query + WINDOW-STATUS)
+  return load64(calc-query + WINDOW-VALUE)
+}
+
+fn calc-event(op: Int, key: Int, text: Int) -> void {
+  store64(calc-view, op)
+  store64(calc-view + 8, key)
+  store8(calc-view + 16, 0)
+  if text != 0 { desk-cstr-copy(calc-view + 16, text, 64) }
+  if sci-window-call(BOOT-IMAGE-WINDOW-CALC, calc-view) != 0 {
+    store8(calc-view + WINDOW-TEXT, 0)
+    desk-cstr-copy(calc-view + WINDOW-TEXT + 64, "Unavailable", 64)
+    store8(calc-view + WINDOW-TEXT + 128, 0)
   }
   desk-dirty = 1
   return
@@ -788,15 +779,15 @@ fn app-render-calc(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   if ch < 254 { disp-h = 38 }
   desk-fill-rrect(dx, cy + 12, dw, disp-h, 12, app-sidebar-bg())
   desk-stroke-rrect(dx, cy + 12, dw, disp-h, 12, app-border())
-  if disp-h >= 100 && calc-hist-count > 0 {
-    desk-text-right(dx + dw - 14, cy + 20, calc-hist + (calc-hist-count - 1) * 64, 13, app-muted())
+  if disp-h >= 100 && load8(calc-view + WINDOW-TEXT + 128) != 0 {
+    desk-text-right(dx + dw - 14, cy + 20, calc-view + WINDOW-TEXT + 128, 13, app-muted())
   }
   if disp-h == 38 {
-    desk-text(dx + 14, cy + 22, calc-buf, 16, app-fg())
-    desk-text-right(dx + dw - 14, cy + 20, calc-res-str, 19, desk-accent())
+    desk-text(dx + 14, cy + 22, calc-view + WINDOW-TEXT, 16, app-fg())
+    desk-text-right(dx + dw - 14, cy + 20, calc-view + WINDOW-TEXT + 64, 19, desk-accent())
   } else {
-    desk-text-right(dx + dw - 14, cy + disp-h - 51, calc-buf, 17, app-fg())
-    desk-text-right(dx + dw - 14, cy + disp-h - 28, calc-res-str, 24, desk-accent())
+    desk-text-right(dx + dw - 14, cy + disp-h - 51, calc-view + WINDOW-TEXT, 17, app-fg())
+    desk-text-right(dx + dw - 14, cy + disp-h - 28, calc-view + WINDOW-TEXT + 64, 24, desk-accent())
   }
 
   // 4x5 keypad
@@ -851,54 +842,13 @@ fn app-click-calc(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> void 
   let row = (my - gy) / (bh + gap)
   if col < 0 || col >= 4 || row < 0 || row >= 5 { return }
   let idx = row * 4 + col
-  if idx == 0 {
-    calc-len = 0
-    store8(calc-buf, 0)
-    desk-cstr-copy(calc-res-str, desk-cstr-ptr("0"), 64)
-    desk-dirty = 1
-    return
-  }
-  if idx == 18 {
-    if calc-len > 0 { calc-len -= 1; store8(calc-buf + calc-len, 0); desk-dirty = 1 }
-    return
-  }
-  if idx == 19 {
-    calc-eval-now()
-    return
-  }
-  let lbl = calc-key-label(idx)
-  let c = load8(lbl)
-  if calc-len < 44 {
-    store8(calc-buf + calc-len, c)
-    calc-len += 1
-    store8(calc-buf + calc-len, 0)
-    desk-dirty = 1
-  }
+  if idx == 18 { app-key-calc(8) }
+  else { app-key-calc(load8(calc-key-label(idx))) }
   return
 }
 
 fn app-key-calc(ch: Int) -> void {
-  if ch == 10 || ch == 13 || ch == 61 {
-    calc-eval-now()
-    return
-  }
-  if ch == 8 {
-    if calc-len > 0 { calc-len -= 1; store8(calc-buf + calc-len, 0); desk-dirty = 1 }
-    return
-  }
-  if ch == 99 || ch == 67 { // c / C clear
-    calc-len = 0
-    store8(calc-buf, 0)
-    desk-cstr-copy(calc-res-str, desk-cstr-ptr("0"), 64)
-    desk-dirty = 1
-    return
-  }
-  if ((ch >= 48 && ch <= 57) || ch == 43 || ch == 45 || ch == 42 || ch == 47 || ch == 37 || ch == 40 || ch == 41 || ch == 32) && calc-len < 44 {
-    store8(calc-buf + calc-len, ch)
-    calc-len += 1
-    store8(calc-buf + calc-len, 0)
-    desk-dirty = 1
-  }
+  calc-event(WINDOW-KEY, ch, 0)
   return
 }
 

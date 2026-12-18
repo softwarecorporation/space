@@ -1,0 +1,117 @@
+package space.kernel
+
+import "../../protocol/window.in"
+
+// A boot slot retains its empty user tree and private frames across launches.
+// Only the state page survives successive events in one window lifetime.
+const WINDOW-MAIL = 0x40005000
+const WINDOW-RETURN = 0x40006000
+const WINDOW-STACK = 0x4F000000
+const WINDOW-PAGES = 112
+var window-calc-slot: Int = 0
+
+fn window-load(kind: Int, base: Int) -> Int {
+  let image = boot-image-find(kind)
+  if image == 0 || load64(image) != SCI-MAGIC-V2 || load64(image + 8) != 0 { return 0 }
+  let entry = load64(image + 16)
+  let size = load64(image + 24)
+  if entry != base + SCI-V2-HEADER || sci-image-acceptable(SCI-V2-HEADER, entry, size) == 0 { return 0 }
+  if load64(image + SCI-V2-IMPORT-COUNT) != 0 || sci-v2-table-valid(size, 0, load64(image + SCI-V2-IMPORT-TABLE)) == 0 { return 0 }
+  if sci-v2-exports-valid(image, size, load64(image + SCI-V2-EXPORT-COUNT), load64(image + SCI-V2-EXPORT-TABLE)) == 0 { return 0 }
+  let component = component-register("Calculator", entry, 0)
+  let cap = cap-mint(component, 0)
+  if cap < 0 { component-unregister(component); return 0 }
+  let domain = domain-create-user()
+  if domain <= 0 { cap-revoke(cap); component-unregister(component); return 0 }
+  domain-set-cap(domain, cap)
+  domain-map-user-support(domain)
+  let offset = 0
+  while offset < size {
+    let page = frame-alloc()
+    let n = size - offset
+    if n > 4096 { n = 4096 }
+    memcpy(page, image + offset, n)
+    domain-map-user-code(domain, base + offset, page)
+    offset += 4096
+  }
+  let stub = frame-alloc()
+  // mov edi,eax; xor eax,eax; syscall. No native services or I/O privilege.
+  store64(stub, 0x050fc031c789)
+  domain-map-user-code(domain, WINDOW-RETURN, stub)
+  let slot = alloc(48 + WINDOW-PAGES * 8)
+  store64(slot, domain)
+  store64(slot + 8, entry)
+  store64(slot + 16, frame-alloc())
+  store64(slot + 24, frame-alloc())
+  store64(slot + 32, 0)
+  store64(slot + 40, component)
+  domain-map-user-data(domain, WINDOW-MAIL, load64(slot + 16))
+  domain-map-user-data(domain, WINDOW-STATE, load64(slot + 24))
+  for i in 0..WINDOW-PAGES {
+    let page = frame-alloc()
+    store64(slot + 48 + i * 8, page)
+    domain-map-user-data(domain, WINDOW-STACK + i * 4096, page)
+  }
+  component-publish(component, domain)
+  obj-link(root-realm, component)
+  return slot
+}
+
+fn window-return-trap(frame: Int) -> Int {
+  let result = -1
+  if load64(frame) == 0 && load64(frame + 8) == 0 { result = 0 }
+  store64(frame, result)
+  return 1
+}
+
+fn sci-window-call(kind: Int, message: Int) -> Int {
+  let parent = domain-get-current()
+  if parent <= 0 || kind != BOOT-IMAGE-WINDOW-CALC { return -1 }
+  if message < COMP-HEAP-VIRT || message > COMP-HEAP-VIRT + COMP-HEAP-SIZE - WINDOW-SIZE { return -1 }
+  if cap-has-rights(current-cap, 0) == 0 { return -1 }
+  let caller = load64(cap-table-base + current-cap * 16)
+  let desktop = boot-image-find(BOOT-IMAGE-APP-DESKTOP)
+  if desktop == 0 || load64(caller + 8) != 5 || load64(caller + 40) != parent || load64(caller + 16) != load64(desktop + 16) { return -1 }
+  let op = load64(message)
+  if op < WINDOW-OPEN || op > WINDOW-SET { return -1 }
+  let slot = window-calc-slot
+  if slot == 0 {
+    domain-switch(0)
+    slot = window-load(kind, 0x6D000000)
+    domain-switch(parent)
+    if slot == 0 { return -1 }
+    window-calc-slot = slot
+  }
+  let mail = load64(slot + 16)
+  let state = load64(slot + 24)
+  let component = load64(slot + 40)
+  if load64(slot + 32) != 0 && load64(slot + 32) != parent { return -1 }
+  if op == WINDOW-OPEN || op == WINDOW-CLOSE {
+    mem-fill64(state, 0, 512)
+    store64(slot + 32, 0)
+    if op == WINDOW-CLOSE { store64(component + 56, 3); return 0 }
+  } else if op != WINDOW-PREVIEW && op != WINDOW-EVALUATE && load64(slot + 32) != parent { return -1 }
+  mem-copy64(mail, message, WINDOW-STATUS / 8)
+  store8(mail + WINDOW-STATUS - 1, 0)
+  store64(load64(slot + 48 + (WINDOW-PAGES - 2) * 8) + 4088, WINDOW-RETURN)
+  domain-switch(0)
+  let sp = WINDOW-STACK + (WINDOW-PAGES - 1) * 4096 - 8
+  store64(component + 56, 2)
+  let rc = domain-enter-syscall-user(load64(slot), load64(slot + 8), WINDOW-MAIL, sp, window-return-trap)
+  store64(component + 56, 3)
+  store64(component + 48, rc)
+  domain-switch(parent)
+  for i in 0..WINDOW-PAGES { mem-fill64(load64(slot + 48 + i * 8), 0, 512) }
+  if rc == 0 {
+    if op == WINDOW-OPEN { store64(slot + 32, parent) }
+    if load64(slot + 32) == parent { store64(component + 56, 1) }
+    mem-copy64(message + WINDOW-STATUS, mail + WINDOW-STATUS, (WINDOW-SIZE - WINDOW-STATUS) / 8)
+    for i in 0..3 { store8(message + WINDOW-TEXT + i * 64 + 63, 0) }
+  } else {
+    mem-fill64(state, 0, 512)
+    store64(slot + 32, 0)
+    serial-line(com1(), "window: CPL3 activation aborted")
+  }
+  mem-fill64(mail, 0, 512)
+  return rc
+}

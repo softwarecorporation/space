@@ -1,0 +1,196 @@
+package space.app
+
+import "../../protocol/window.in"
+import "window-text.in"
+
+component Calculator {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+  export entry: CalculatorEntry
+}
+
+interface CalculatorEntry {
+  fn calculator-entry(mail: Int) -> Int
+}
+
+// SCI text is RX. Keep the expression, result, four history entries and
+// recursive descent cursor in the activation's private RW/NX page.
+const EXPR = WINDOW-STATE
+const RESULT = WINDOW-STATE + 64
+const HISTORY = WINDOW-STATE + 128
+const COUNT = WINDOW-STATE + 384
+const SRC = WINDOW-STATE + 392
+const POS = WINDOW-STATE + 400
+const LEN = WINDOW-STATE + 408
+const ERR = WINDOW-STATE + 416
+
+fn calculator-entry(mail: Int) -> Int {
+  let op = load64(mail)
+  if op == WINDOW-PREVIEW || op == WINDOW-EVALUATE {
+    let value = desk-calc-eval(mail + 16, desk-cstr-len(mail + 16, 64), WINDOW-EVALUATE - op)
+    store64(mail + WINDOW-STATUS, load64(ERR))
+    store64(mail + WINDOW-VALUE, value)
+    return 0
+  }
+  if op == WINDOW-OPEN {
+    desk-cstr-copy(EXPR, "(42 + 18) * 3", 64)
+    desk-fmt-dec(RESULT, desk-calc-eval(EXPR, desk-cstr-len(EXPR, 64), 0))
+  } else if op == WINDOW-SET {
+    desk-cstr-copy(EXPR, mail + 16, 64)
+    calc-eval-now()
+  } else if op == WINDOW-KEY {
+    calc-key(load64(mail + 8))
+  } else { return -1 }
+  desk-cstr-copy(mail + WINDOW-TEXT, EXPR, 64)
+  desk-cstr-copy(mail + WINDOW-TEXT + 64, RESULT, 64)
+  let count = load64(COUNT)
+  if count > 0 { desk-cstr-copy(mail + WINDOW-TEXT + 128, HISTORY + ((count - 1) % 4) * 64, 64) }
+  return 0
+}
+
+fn calc-key(ch: Int) -> void {
+  let n = desk-cstr-len(EXPR, 64)
+  if ch == 10 || ch == 13 || ch == 61 { calc-eval-now() }
+  else if ch == 8 {
+    if n > 0 { store8(EXPR + n - 1, 0) }
+  } else if ch == 99 || ch == 67 {
+    store8(EXPR, 0)
+    desk-cstr-copy(RESULT, "0", 64)
+  } else if n < 44 && ((ch >= 48 && ch <= 57) || ch == 43 || ch == 45 || ch == 42 || ch == 47 || ch == 37 || ch == 40 || ch == 41 || ch == 32) {
+    store8(EXPR + n, ch)
+    store8(EXPR + n + 1, 0)
+  }
+  return
+}
+
+fn calc-eval-now() -> void {
+  let v = desk-calc-eval(EXPR, desk-cstr-len(EXPR, 64), 0)
+  if load64(ERR) == 2 { desk-cstr-copy(RESULT, "Div by 0", 64) }
+  else if load64(ERR) != 0 { desk-cstr-copy(RESULT, "Error", 64) }
+  else {
+    desk-fmt-dec(RESULT, v)
+    let count = load64(COUNT)
+    let dst = HISTORY + (count % 4) * 64
+    let p = desk-cstr-copy(dst, EXPR, 36)
+    p += desk-cstr-copy(dst + p, " = ", 8)
+    desk-cstr-copy(dst + p, RESULT, 64 - p)
+    store64(COUNT, count + 1)
+  }
+  return
+}
+fn calc-skip-ws() -> void {
+  while load64(POS) < load64(LEN) && load8(load64(SRC) + load64(POS)) == 32 {
+    store64(POS, load64(POS) + 1)
+  }
+  return
+}
+
+fn calc-parse-expr() -> Int {
+  let lhs = calc-parse-term()
+  while load64(ERR) == 0 {
+    calc-skip-ws()
+    if load64(POS) >= load64(LEN) { return lhs }
+    let op = load8(load64(SRC) + load64(POS))
+    if op == 43 {
+      store64(POS, load64(POS) + 1)
+      lhs = lhs + calc-parse-term()
+    } else if op == 45 {
+      store64(POS, load64(POS) + 1)
+      lhs = lhs - calc-parse-term()
+    } else {
+      return lhs
+    }
+  }
+  return lhs
+}
+
+fn calc-parse-term() -> Int {
+  let lhs = calc-parse-unary()
+  while load64(ERR) == 0 {
+    calc-skip-ws()
+    if load64(POS) >= load64(LEN) { return lhs }
+    let op = load8(load64(SRC) + load64(POS))
+    if op == 42 {
+      store64(POS, load64(POS) + 1)
+      lhs = lhs * calc-parse-unary()
+    } else if op == 47 {
+      store64(POS, load64(POS) + 1)
+      let rhs = calc-parse-unary()
+      if rhs == 0 { store64(ERR, 2); return 0 }
+      lhs = lhs / rhs
+    } else if op == 37 {
+      store64(POS, load64(POS) + 1)
+      let rhs = calc-parse-unary()
+      if rhs == 0 { store64(ERR, 2); return 0 }
+      lhs = lhs % rhs
+    } else {
+      return lhs
+    }
+  }
+  return lhs
+}
+
+fn calc-parse-unary() -> Int {
+  calc-skip-ws()
+  if load64(POS) >= load64(LEN) { store64(ERR, 1); return 0 }
+  let ch = load8(load64(SRC) + load64(POS))
+  if ch == 45 {
+    store64(POS, load64(POS) + 1)
+    return -calc-parse-unary()
+  }
+  if ch == 43 {
+    store64(POS, load64(POS) + 1)
+    return calc-parse-unary()
+  }
+  if ch == 40 {
+    store64(POS, load64(POS) + 1)
+    let v = calc-parse-expr()
+    calc-skip-ws()
+    if load64(POS) >= load64(LEN) || load8(load64(SRC) + load64(POS)) != 41 {
+      store64(ERR, 1)
+      return 0
+    }
+    store64(POS, load64(POS) + 1)
+    return v
+  }
+  if ch < 48 || ch > 57 {
+    store64(ERR, 1)
+    return 0
+  }
+  let val = 0
+  while load64(POS) < load64(LEN) {
+    let d = load8(load64(SRC) + load64(POS))
+    if d < 48 || d > 57 { return val }
+    val = val * 10 + (d - 48)
+    store64(POS, load64(POS) + 1)
+  }
+  return val
+}
+
+fn desk-calc-eval(s: Int, len: Int, require-op: Int) -> Int {
+  store64(ERR, 0)
+  if len <= 0 { store64(ERR, 1); return 0 }
+  if require-op != 0 {
+    let has-op = 0
+    let i = 0
+    while i < len {
+      let c = load8(s + i)
+      if c == 43 || c == 45 || c == 42 || c == 47 || c == 37 || c == 40 {
+        has-op = 1
+      }
+      i += 1
+    }
+    if has-op == 0 { store64(ERR, 1); return 0 }
+  }
+  store64(SRC, s)
+  store64(POS, 0)
+  store64(LEN, len)
+  let res = calc-parse-expr()
+  calc-skip-ws()
+  if load64(POS) != load64(LEN) {
+    store64(ERR, 1)
+    return 0
+  }
+  return res
+}

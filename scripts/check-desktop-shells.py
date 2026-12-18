@@ -98,6 +98,7 @@ def parse_args():
     p.add_argument("--image", required=True, help="Path to packed standard.bin")
     p.add_argument("--out-dir", required=True, help="Directory for PNG screenshots")
     p.add_argument("--qemu", default="qemu-system-x86_64")
+    p.add_argument("--window-probe", action="store_true", help="Run the instrumented Calculator isolation image")
     return p.parse_args()
 
 
@@ -164,6 +165,8 @@ def check_shells(args, short_tiles):
         "-serial", f"unix:{serial_sock_path},server=on,wait=off",
         "-monitor", f"unix:{mon_sock_path},server=on,wait=off",
     ]
+    if args.window_probe:
+        cmd += ["-d", "int", "-D", str(out_dir / "interrupts.log")]
     proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         for p in (serial_sock_path, mon_sock_path):
@@ -232,6 +235,33 @@ def check_shells(args, short_tiles):
             mouse("mouse_button 0")
 
         selected = (228, 228, 231)
+        if args.window_probe:
+            send_and_wait_frame(b"desktop gnome-apps\n", "desktop-sci: frame ready")
+            initial = shot("initial").region(1000, 120, 306, 96)
+            click(1007, 260, "focus=Calculator")
+            send_and_wait_frame(b"7*6\r", "focus=Calculator")
+            answer = shot("answer", lambda f: f.region(1000, 120, 306, 96) != initial)
+            click(1550, 720, "focus=System Monitor")
+            serial.sendall(b"c99\r")
+            click(1100, 80, "focus=Calculator")
+            assert shot("refocused").region(1000, 120, 306, 96) == answer.region(1000, 120, 306, 96)
+            send_and_wait_frame(b"!", "window: CPL3 activation aborted")
+            failed = shot("fault", lambda f: f.region(1190, 180, 116, 36) != answer.region(1190, 180, 116, 36))
+            click(1310, 80, "focus=System Monitor")
+            send_and_wait_frame(b"\x11", "desktop-sci: exited")
+            send_and_wait_frame(b"desktop gnome-apps\n", "desktop-sci: frame ready")
+            shot("relaunched", lambda f: f.region(1000, 120, 306, 96) == initial)
+            pointer = (960, 540)
+            click(1007, 260, "focus=Calculator")
+            send_and_wait_frame(b"42\r", "focus=Calculator")
+            shot("recovered", lambda f: f.region(1190, 180, 116, 36) == answer.region(1190, 180, 116, 36)
+                 and f.region(1190, 180, 116, 36) != failed.region(1190, 180, 116, 36))
+            send_and_wait_frame(b"\x11", "desktop-sci: exited")
+            trace = (out_dir / "interrupts.log").read_text()
+            assert any("v=0e e=0005 i=0 cpl=3 IP=001b:000000006d" in line and "CR2=0000000000100000" in line
+                       for line in trace.splitlines()), "missing user protection fault at supervisor trampoline"
+            print("PASS: Calculator focus, CPL3 page denial, close, relaunch and recovery")
+            return
         if short_tiles:
             send_and_wait_frame(b"write tasks.txt keep-my-text\n", "written")
             # Each first search gets the short third tile in the right column.
@@ -675,5 +705,6 @@ def check_shells(args, short_tiles):
 
 if __name__ == "__main__":
     args = parse_args()
-    check_shells(args, short_tiles=True)
+    if not args.window_probe:
+        check_shells(args, short_tiles=True)
     check_shells(args, short_tiles=False)
