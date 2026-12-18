@@ -409,6 +409,27 @@ def check_shells(args, short_tiles):
             wait_for(serial, buf, "space> ", timeout=10)
             send_and_wait_frame(b"cat tasks.txt\n", "space> ")
             assert "keep-my-text" in buf[0], buf[0]
+
+            # The same 4096-byte prefix must render identically. Only the
+            # longer saved file should add the partial label to the footer.
+            send_and_wait_frame(b"desktop orbit\n", "desktop-sci: frame ready")
+            pointer = (960, 540)
+            for size, payload in ((4096, b"123456789abcdef\r" * 256), (4097, b"Z")):
+                send_and_wait_frame(b"\x0ftext editor\r", "focus=Text Editor")
+                send_and_wait_frame(payload, f"modified=1 bytes={size}")
+                send_and_wait_frame(b"\x13", f"modified=0 bytes={size}")
+                send_and_wait_frame(b"\x0fnotes.txt\r", "focus=Files")
+                send_and_wait_frame(b"\r", "read=4096 scroll=0")
+                frame = shot(f"reader-{size}")
+                if size == 4096:
+                    body = frame.region(575, 340, 175, 370)
+                    assert max(body) > 180 and max(frame.region(658, 741, 40, 16)) < 80
+                    key_frame("down", "read=4096 scroll=1", "reader-down")
+                    click(1295, 266, "focus=Files")
+                else:
+                    assert frame.region(575, 340, 175, 370) == body
+                    assert max(frame.region(658, 741, 40, 16)) > 100
+            send_and_wait_frame(b"\x11", "desktop-sci: exited")
             serial.close()
             mon.close()
             return
@@ -712,8 +733,9 @@ def check_shells(args, short_tiles):
         send_and_wait_frame(b"\r", "focus=Reader ws=0 placement=0 read=82")
         shot("reader-notes")
         send_and_wait_frame(b"\x06", "read=82 scroll=0")
-        key_frame("down", "read=82 scroll=1", "reader-scrolled")
-        key_frame("up", "read=82 scroll=0", "reader-top")
+        down = key_frame("down", "read=82 scroll=1", "reader-scrolled")
+        top = key_frame("up", "read=82 scroll=0", "reader-top")
+        assert max(top.region(798, 906, 120, 20)) > 180 > max(down.region(798, 906, 120, 20))
         send_and_wait_frame(b"\x06\x0fREADME.md\r", "focus=Files ws=0 placement=0 selected=1")
         text_file = shot("files-text")
         binary = key_frame("up", "selected=0", "files-binary")
