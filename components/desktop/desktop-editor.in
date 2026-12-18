@@ -108,7 +108,7 @@ fn notes-tabs(x: Int, y: Int, width: Int, mx: Int) -> Int {
   return 0
 }
 
-fn notes-matches(name: Int, inode: Int, expected: Int) -> Int {
+fn file-matches(name: Int, inode: Int, expected: Int) -> Int {
   if inode < 0 { return 0 }
   let len = desk-cstr-len(expected, NOTES-MAX)
   if load64(sf-inode-addr(inode) + DSF-IN-SIZE) != len { return 0 }
@@ -128,7 +128,7 @@ fn notes-unchanged() -> Int {
   // Only the initial notes.txt tab can start without a backing file.
   if inode < 0 { return 1 }
   if load64(sf-inode-addr(inode) + DSF-IN-CTIME) != doc.created { return 0 }
-  return notes-matches(doc.name, inode, doc.original)
+  return file-matches(doc.name, inode, doc.original)
 }
 
 fn notes-save() -> void {
@@ -142,7 +142,7 @@ fn notes-save() -> void {
   desk-cstr-copy(doc.status, desk-cstr-ptr("Save failed"), 16)
   if fs-write-file(doc.name, doc.buf, doc.len) < 0 { return }
   let inode = sf-lookup-path(doc.name)
-  if notes-matches(doc.name, inode, doc.buf) != 0 {
+  if file-matches(doc.name, inode, doc.buf) != 0 {
     documents[tab].inode = inode
     documents[tab].created = load64(sf-inode-addr(inode) + DSF-IN-CTIME)
     desk-cstr-copy(doc.original, doc.buf, NOTES-MAX)

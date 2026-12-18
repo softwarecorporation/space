@@ -23,6 +23,9 @@ var tasks-top: Int = 0
 var tasks-input: Int = 0
 var tasks-input-len: Int = 0
 var tasks-save-buf: Int = 0
+var tasks-original: Int = 0
+var tasks-inode: Int = -1
+var tasks-status: Int = 0
 
 fn hex-load-selected() -> void {
   hex-len = 0
@@ -34,15 +37,12 @@ fn hex-load-selected() -> void {
   return
 }
 
-fn tasks-add-item(done: Int, s: Int) -> void {
-  if tasks-count >= TASKS-MAX { return }
-  store32(tasks-done + tasks-count * 4, done)
-  desk-cstr-copy(tasks-text + tasks-count * TASKS-TEXT-LEN, s, TASKS-TEXT-LEN)
-  tasks-count += 1
-  return
-}
-
-fn tasks-save() -> void {
+fn tasks-save() -> Int {
+  let name = desk-cstr-ptr("tasks.txt")
+  let inode = sf-lookup-path(name)
+  tasks-status = desk-cstr-ptr("File changed. Not saved.")
+  if inode != tasks-inode { return 0 }
+  if inode >= 0 && file-matches(name, inode, tasks-original) == 0 { return 0 }
   let pos = 0
   let i = 0
   while i < tasks-count && pos + 64 < 1024 {
@@ -62,44 +62,58 @@ fn tasks-save() -> void {
     store8(tasks-save-buf + pos, 10); pos += 1
     i += 1
   }
-  fs-write-file(desk-cstr-ptr("tasks.txt"), tasks-save-buf, pos)
+  store8(tasks-save-buf + pos, 0)
+  tasks-status = desk-cstr-ptr("Save failed")
+  if fs-write-file(name, tasks-save-buf, pos) < 0 { return 0 }
+  inode = sf-lookup-path(name)
+  if file-matches(name, inode, tasks-save-buf) == 0 { return 0 }
+  tasks-inode = inode
+  desk-cstr-copy(tasks-original, tasks-save-buf, 1024)
+  tasks-status = 0
   files-scan-root()
-  return
+  return 1
 }
 
 fn tasks-load() -> void {
   tasks-count = 0
-  let n = fs-read-file(desk-cstr-ptr("tasks.txt"), tasks-save-buf, 1020)
+  tasks-selected = 0
+  tasks-top = 0
+  tasks-status = 0
+  let name = desk-cstr-ptr("tasks.txt")
+  tasks-inode = sf-lookup-path(name)
+  let n = fs-read-file(name, tasks-original, 1023)
+  if tasks-inode < 0 && n < 0 { return }
+  tasks-status = desk-cstr-ptr("Cannot load tasks.txt. Read only.")
+  if tasks-inode < 0 || n < 0 || n != load64(sf-inode-addr(tasks-inode) + DSF-IN-SIZE) { return }
+  store8(tasks-original + n, 0)
+  if desk-cstr-len(tasks-original, 1024) != n { return }
   if n > 0 {
     let pos = 0
-    while pos < n && tasks-count < TASKS-MAX {
+    while pos < n {
+      if tasks-count == TASKS-MAX { return }
       let st = pos
-      while pos < n && load8(tasks-save-buf + pos) != 10 { pos += 1 }
+      while pos < n && load8(tasks-original + pos) != 10 { pos += 1 }
       let len = pos - st
-      if len >= 4 && load8(tasks-save-buf + st) == 91 && load8(tasks-save-buf + st + 2) == 93 {
-        let done = 0
-        if load8(tasks-save-buf + st + 1) == 120 { done = 1 }
-        let dst = tasks-text + tasks-count * TASKS-TEXT-LEN
-        let k = 0
-        while k + 4 < len && k + 1 < TASKS-TEXT-LEN {
-          store8(dst + k, load8(tasks-save-buf + st + 4 + k))
-          k += 1
-        }
-        store8(dst + k, 0)
-        store32(tasks-done + tasks-count * 4, done)
-        tasks-count += 1
+      if len < 5 || len - 4 >= TASKS-TEXT-LEN { return }
+      let line = tasks-original + st
+      let state = load8(line + 1)
+      if state != 32 && state != 120 { return }
+      if load8(line) != 91 || load8(line + 2) != 93 || load8(line + 3) != 32 { return }
+      let dst = tasks-text + tasks-count * TASKS-TEXT-LEN
+      let k = 0
+      while k + 4 < len {
+        store8(dst + k, load8(line + 4 + k))
+        k += 1
       }
-      if pos < n && load8(tasks-save-buf + pos) == 10 { pos += 1 }
+      store8(dst + k, 0)
+      let done = 0
+      if state == 120 { done = 1 }
+      store32(tasks-done + tasks-count * 4, done)
+      tasks-count += 1
+      pos += 1
     }
   }
-  if tasks-count == 0 {
-    tasks-add-item(1, desk-cstr-ptr("Boot Space OS"))
-    tasks-add-item(1, desk-cstr-ptr("Try Orbit and Alpenglowed"))
-    tasks-add-item(0, desk-cstr-ptr("Inspect test.sci in Hex Inspector"))
-    tasks-add-item(0, desk-cstr-ptr("Try inline shell (> mem) in Alpenglowed"))
-    tasks-add-item(0, desk-cstr-ptr("Choose a desktop shell in Settings"))
-    tasks-save()
-  }
+  tasks-status = 0
   return
 }
 
@@ -113,9 +127,11 @@ fn apps-extra-init() -> void {
   tasks-text = desk-alloc(TASKS-MAX * TASKS-TEXT-LEN)
   tasks-input = desk-alloc(64)
   tasks-save-buf = desk-alloc(1024)
+  tasks-original = desk-alloc(1024)
   store8(tasks-input, 0)
   tasks-input-len = 0
   tasks-load()
+  if tasks-status != 0 { tasks-original = 0; tasks-count = 0 }
   return
 }
 
@@ -246,19 +262,21 @@ fn tasks-toggle(index: Int) -> void {
   tasks-selected = index
   let slot = tasks-done + index * 4
   store32(slot, 1 - load32(slot))
-  tasks-save()
+  if tasks-save() == 0 { store32(slot, 1 - load32(slot)) }
   desk-dirty = 1
   return
 }
 
 fn tasks-submit() -> void {
   if tasks-input-len == 0 || tasks-count >= TASKS-MAX { return }
-  tasks-add-item(0, tasks-input)
+  store32(tasks-done + tasks-count * 4, 0)
+  desk-cstr-copy(tasks-text + tasks-count * TASKS-TEXT-LEN, tasks-input, TASKS-TEXT-LEN)
+  tasks-count += 1
+  desk-dirty = 1
+  if tasks-save() == 0 { tasks-count -= 1; return }
   tasks-selected = tasks-count - 1
   tasks-input-len = 0
   store8(tasks-input, 0)
-  tasks-save()
-  desk-dirty = 1
   return
 }
 
@@ -276,7 +294,11 @@ fn app-render-tasks(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   }
 
   // Header + progress bar
-  desk-text(cx + pad, cy + 16, desk-cstr-ptr("Up / Down   Select      Enter   Toggle"), 13, app-muted())
+  let label = desk-cstr-ptr("Up / Down   Select      Enter   Toggle")
+  if tasks-count == 0 { label = desk-cstr-ptr("No tasks yet") }
+  if tasks-status != 0 { label = tasks-status }
+  desk-text(cx + pad, cy + 16, label, 13, app-muted())
+  if tasks-original == 0 { return }
   let cw1 = desk-text-dec(cx + cw - pad - 104, cy + 18, done-c, 13, 0x909094)
   let cw2 = desk-text(cx + cw - pad - 104 + cw1, cy + 18, desk-cstr-ptr(" / "), 13, app-muted())
   let cw3 = desk-text-dec(cx + cw - pad - 104 + cw1 + cw2, cy + 18, tasks-count, 13, app-fg())
@@ -329,6 +351,7 @@ fn app-render-tasks(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
 }
 
 fn app-click-tasks(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> void {
+  if tasks-original == 0 { return }
   let pad = 20
   let iw = cw - pad * 2
   // Toggle checklist row
@@ -347,6 +370,7 @@ fn app-click-tasks(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> void
 }
 
 fn app-key-tasks(ch: Int) -> void {
+  if tasks-original == 0 { return }
   if ch == 128 || ch == 131 {
     if ch == 128 && tasks-selected > 0 { tasks-selected -= 1 }
     if ch == 131 && tasks-selected + 1 < tasks-count { tasks-selected += 1 }

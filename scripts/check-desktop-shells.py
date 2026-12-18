@@ -233,6 +233,7 @@ def check_shells(args, short_tiles):
 
         selected = (228, 228, 231)
         if short_tiles:
+            send_and_wait_frame(b"write tasks.txt keep-my-text\n", "written")
             # Each first search gets the short third tile in the right column.
             send_and_wait_frame(b"desktop alpenglowed\n", "desktop-sci: frame ready")
             send_and_wait_frame(b"clocks\r", "bar=0 q=6 focus=Clocks")
@@ -256,11 +257,20 @@ def check_shells(args, short_tiles):
             for y in (993, 1019):
                 assert max(graph.region(1004, y, 500, 18)) > 140, "missing app capability row"
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
+            wait_for(serial, buf, "space> ", timeout=10)
+            send_and_wait_frame(b"cat tasks.txt\n", "space> ")
+            assert "keep-my-text" in buf[0], buf[0]
             serial.close()
             mon.close()
             return
 
         print("[1/7] Booted standard.bin to shell")
+        # First launch creates README.md. Supply the next Files entry ourselves
+        # and exercise five desktop launches in the same boot.
+        send_and_wait_frame(b"desktop orbit\n", "desktop-sci: frame ready")
+        send_and_wait_frame(b"\x11", "desktop-sci: exited")
+        wait_for(serial, buf, "space> ", timeout=10)
+        send_and_wait_frame(b"write fixture.txt sample\n", "written")
         # Launch Orbit desktop
         buf[0] = ""
         serial.sendall(b"desktop orbit\n")
@@ -595,8 +605,11 @@ def check_shells(args, short_tiles):
         click(140, 192, "focus=Hex Inspector")
         assert shot("gnome-extra-hex").region(240, 150, 640, 300) != extra.region(240, 150, 640, 300)
         click(1050, 187, "focus=Tasks")
+        send_and_wait_frame(b"one\rtwo\rthree\rfour\rfive\r", "focus=Tasks")
+        populated = shot("tasks-populated")
+        click(1050, 187, "focus=Tasks")
         toggled = shot("gnome-extra-tasks-toggle")
-        assert toggled.region(960, 175, 24, 24) != extra.region(960, 175, 24, 24)
+        assert toggled.region(960, 175, 24, 24) != populated.region(960, 175, 24, 24)
         send_and_wait_frame(b"ship-qa\r", "focus=Tasks")
         shot("gnome-extra-tasks-added", lambda f: f.region(990, 380, 180, 30) != toggled.region(990, 380, 180, 30))
         send_and_wait_frame(b"seven\reight\rnine\rten\r", "focus=Tasks")
@@ -617,9 +630,9 @@ def check_shells(args, short_tiles):
         buf[0] = ""
         serial.sendall(b"cat tasks.txt\n")
         wait_for(serial, buf, "space> ", timeout=10)
-        assert "[ ] Boot Space OS\n" in buf[0].replace("\r", "") and "[ ] ship-qa" in buf[0], buf[0]
-        assert "[ ] Try inline shell" in buf[0], buf[0]
-        assert "[x] nine" in buf[0] and "[ ] ten" in buf[0] and "[x] Choose a desktop shell" in buf[0], buf[0]
+        assert "[x] one\n" in buf[0].replace("\r", "") and "[ ] ship-qa" in buf[0], buf[0]
+        assert "[ ] four" in buf[0], buf[0]
+        assert "[x] nine" in buf[0] and "[ ] ten" in buf[0] and "[x] five" in buf[0], buf[0]
         print("[7/7] Exercised all 13 apps and verified saved tasks through SpaciousFS")
 
         # Open Settings from a filtered bar. Reselecting the active desktop must
@@ -662,6 +675,5 @@ def check_shells(args, short_tiles):
 
 if __name__ == "__main__":
     args = parse_args()
-    # A fifth desktop load in one boot exhausts the SCI export registry.
     check_shells(args, short_tiles=True)
     check_shells(args, short_tiles=False)
