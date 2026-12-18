@@ -10,7 +10,7 @@ async function handler(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const pathname = url.pathname.replace(/\/+$/, "") || "/";
 
-  if (pathname === "/" || pathname === "/console") {
+  if (pathname === "/") {
     return renderResponse(request);
   }
 

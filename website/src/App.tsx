@@ -18,7 +18,6 @@ export default function App() {
       </section>
       <footer>
         <span id="hint">Files last until you reload</span>
-        <a href="/console/" target="_blank" rel="noopener noreferrer">32-bit shell</a>
         <span>built with crepuscularity + moonshine</span>
       </footer>
     </main>

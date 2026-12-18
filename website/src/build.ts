@@ -9,10 +9,12 @@ const distDir = resolve(root, "dist");
 export async function buildSite(outDir: string = distDir): Promise<string> {
   await rm(outDir, { recursive: true, force: true });
   await mkdir(outDir, { recursive: true });
-  await cp(publicDir, outDir, { recursive: true });
+  for (const dir of ["fonts", "v64"]) {
+    await cp(resolve(publicDir, dir), resolve(outDir, dir), { recursive: true });
+  }
 
   const bundle = await Bun.build({
-    entrypoints: ["desktop.js", "shell.js"].map(file => resolve(import.meta.dir, file)),
+    entrypoints: [resolve(import.meta.dir, "desktop.js")],
     external: ["/v64/libv86.mjs"],
     outdir: outDir,
     target: "browser",
@@ -26,9 +28,8 @@ export async function buildSite(outDir: string = distDir): Promise<string> {
 
   const html = await renderDocument(new Request("http://localhost/"));
   await writeFile(resolve(outDir, "index.html"), html, "utf8");
-  const guest = await renderDocument(new Request("http://localhost/console/"));
-  await mkdir(resolve(outDir, "console"));
-  await writeFile(resolve(outDir, "console/index.html"), guest, "utf8");
+  // Without a top-level 404, Cloudflare Pages serves the desktop for every path.
+  await writeFile(resolve(outDir, "404.html"), '<title>Not Found</title><a href="/">Return to Space</a>');
   return outDir;
 }
 

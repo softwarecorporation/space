@@ -21,14 +21,6 @@ const home: RouteArtifact = {
   clientEntries: [`/desktop.js?v=${desktopVersion}`],
 };
 
-const guest: RouteArtifact = {
-  ...home,
-  id: "console",
-  path: "/console/",
-  file: resolve(import.meta.dir, "Console.tsx"),
-  clientEntries: ["/shell.js"],
-};
-
 const headTags = [
   '<meta charset="utf-8">',
   '<meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -37,14 +29,11 @@ const headTags = [
 ].join("");
 
 export async function renderDocument(request: Request): Promise<string> {
-  const isGuest = new URL(request.url).pathname.replace(/\/+$/, "") === "/console";
-  const title = isGuest ? "Space | 32-bit shell" : "Space 0.1.0";
-  const description = isGuest
-    ? "Run a separate 32-bit Space kernel in v86 with a serial shell and temporary files."
-    : "Run Space’s Orbit and Alpenglowed desktops, 13 windowed apps and SpaciousFS in your browser.";
+  const title = "Space 0.1.0";
+  const description = "Run Space’s Orbit and Alpenglowed desktops, 13 windowed apps and SpaciousFS in your browser.";
   const context: RenderContext = {
     request,
-    route: isGuest ? guest : home,
+    route: home,
     params: {},
     data: null,
     signal: request.signal,

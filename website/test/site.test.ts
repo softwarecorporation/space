@@ -3,7 +3,7 @@ import { createBunServer } from "@tschk/moonshine-deploy-bun";
 import { tryServeStatic } from "@tschk/moonshine-server";
 import { resolve } from "node:path";
 import { buildSite } from "../src/build";
-import { renderDocument, renderResponse } from "../src/document";
+import { renderResponse } from "../src/document";
 
 const outDir = resolve(import.meta.dir, "..", "dist");
 const staticDir = await buildSite(outDir);
@@ -12,7 +12,7 @@ async function handler(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const pathname = url.pathname.replace(/\/+$/, "") || "/";
 
-  if (pathname === "/" || pathname === "/console") {
+  if (pathname === "/") {
     return renderResponse(request);
   }
 
@@ -38,7 +38,8 @@ describe("space site", () => {
       expect(html).toContain("Orbit and Alpenglowed");
       expect(html).toContain("13 windowed apps");
       expect(html).toContain("SpaciousFS");
-      expect(html).toContain('href="/console/"');
+      expect(html).toBe(await Bun.file(resolve(outDir, "index.html")).text());
+      expect(html).not.toContain("/console");
       expect(html).not.toContain("/shell.js");
       const desktop = html.match(/src="(\/desktop\.js\?v=[a-f0-9]{16})"/)?.[1];
       expect(desktop).toBeDefined();
@@ -59,50 +60,19 @@ describe("space site", () => {
     }
   });
 
-  test("carries every element the shell mounts against", async () => {
-    const html = await renderDocument(new Request("http://localhost/console/"));
-    expect(html).toBe(await Bun.file(resolve(outDir, "console/index.html")).text());
-    expect(html).toContain("loading Space shell");
-    expect(html).toContain("<meter");
-    expect(html).toContain("/shell.js");
-    for (const id of [
-      "screen_container",
-      "terminal",
-      "boot_status",
-      "boot_message",
-      "boot_progress",
-    ]) {
-      expect(html).toContain(`id="${id}"`);
-    }
-  });
-
-  test("serves the bundled shell without bare imports", async () => {
-    const server = createBunServer({ fetch: handler, port: 0, staticDir });
-    try {
-      const res = await fetch(`${server.url.origin}/shell.js`);
-      expect(res.status).toBe(200);
-      const source = await res.text();
-      expect(source).not.toMatch(/^import[\s\S]*?["']ghostty-web["']/m);
-    } finally {
-      await server.stop(true);
-    }
-  });
-
   test("builds a deployable dist", async () => {
-    expect(await Bun.file(resolve(outDir, "index.html")).exists()).toBe(true);
-    expect(await Bun.file(resolve(outDir, "shell.js")).exists()).toBe(true);
-    expect(
-      await Bun.file(
-        resolve(outDir, "fonts", "geist-mono-latin-400-normal.woff2"),
-      ).exists(),
-    ).toBe(true);
+    for (const path of ["404.html", "fonts/geist-mono-latin-400-normal.woff2", "v64/libv86.mjs", "v64/v86.wasm", "v64/LICENSE.txt"]) {
+      expect(Bun.file(resolve(outDir, path)).size).toBeGreaterThan(0);
+    }
   });
 
-  test("unknown path returns 404", async () => {
+  test("retired and unknown paths return 404", async () => {
     const server = createBunServer({ fetch: handler, port: 0, staticDir });
     try {
-      const res = await fetch(`${server.url.origin}/nope`);
-      expect(res.status).toBe(404);
+      for (const path of ["/nope", "/console", "/console/", "/console/index.html", "/shell.js", "/v86/space-multiboot.bin"]) {
+        const res = await fetch(`${server.url.origin}${path}`);
+        expect(res.status).toBe(404);
+      }
     } finally {
       await server.stop(true);
     }
