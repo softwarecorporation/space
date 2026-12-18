@@ -266,6 +266,11 @@ fn out-commit-mode(w: Int, h: Int, bpp: Int, pitch: Int, scale-num: Int, scale-d
 // or refuse before touching hardware if validation fails. Recovers previous
 // mode if VBE readback disagrees.
 fn out-set-bga-mode(port: Int, w: Int, h: Int, scale-num: Int, scale-den: Int) -> Int {
+  if gpu-pixels != 0 {
+    serial-write-cstr(port, "space: fixed VirtIO GPU scanout, BGA mode unavailable")
+    serial-nl(port)
+    return 0
+  }
   if out-validate-mode(w, h, 32, w * 4, scale-num, scale-den, out-transform) == 0 {
     serial-write-cstr(port, "space: output mode refused ")
     serial-write-dec-wide(port, w)

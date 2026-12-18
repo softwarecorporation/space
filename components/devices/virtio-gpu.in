@@ -1,0 +1,197 @@
+package space.display
+
+// Modern VirtIO PCI, bus 0 function 0. Only VERSION_1 and split controlq;
+// no virgl, cursorq, interrupts or host-visible blob memory. The display
+// owner retains the identity-mapped queue and backing until device reset.
+const GPU-GET-DISPLAY-INFO = 0x100
+const GPU-RESOURCE-CREATE-2D = 0x101
+const GPU-SET-SCANOUT = 0x103
+const GPU-RESOURCE-FLUSH = 0x104
+const GPU-TRANSFER-TO-HOST-2D = 0x105
+const GPU-RESOURCE-ATTACH-BACKING = 0x106
+
+var gpu-common: Int = 0
+var gpu-notify: Int = 0
+var gpu-multiplier: Int = 0
+var gpu-notify-size: Int = 0
+var gpu-queue: Int = 0
+var gpu-index: Int = 0
+var gpu-pixels: Int = 0
+var gpu-failed: Int = 0
+
+fn gpu-capabilities(dev: Int) -> Int {
+  gpu-common = 0
+  gpu-notify = 0
+  let cap = pci-read32(0, dev, 0, 0x34) & 255
+  let left = 48
+  while cap != 0 && left > 0 {
+    if cap < 64 || (cap & 3) != 0 { return 0 }
+    let header = pci-read32(0, dev, 0, cap)
+    let kind = (header >> 24) & 255
+    if (header & 255) == 9 && (kind == 1 || kind == 2) {
+      let size = (header >> 16) & 255
+      if size < 16 || cap + size > 256 { return 0 }
+      let bar = pci-read32(0, dev, 0, cap + 4) & 255
+      let offset = pci-read32(0, dev, 0, cap + 8)
+      let length = pci-read32(0, dev, 0, cap + 12)
+      if bar > 5 || offset + length > 0x100000000 { return 0 }
+      let base = pci-bar-mmio(0, dev, 0, 16 + bar * 4, offset + length)
+      if base <= 0 || base > 0x100000000 - offset - length { return 0 }
+      if kind == 1 {
+        if length < 56 || (offset & 3) != 0 { return 0 }
+        gpu-common = base + offset
+      } else {
+        if size < 20 || length < 2 || (offset & 1) != 0 { return 0 }
+        gpu-notify = base + offset
+        gpu-notify-size = length
+        gpu-multiplier = pci-read32(0, dev, 0, cap + 16)
+      }
+    }
+    cap = (header >> 8) & 255
+    left -= 1
+  }
+  if cap != 0 || gpu-common == 0 || gpu-notify == 0 { return 0 }
+  return 1
+}
+
+fn gpu-start() -> Int {
+  let c = gpu-common
+  store8(c + 20, 0)
+  let spins = 100000
+  while load8(c + 20) != 0 {
+    spins -= 1
+    if spins == 0 { return 0 }
+  }
+  store8(c + 20, 1) // ACKNOWLEDGE
+  store8(c + 20, 3) // DRIVER
+  store32(c, 1)
+  if (load32(c + 4) & 1) == 0 { return 0 }
+  store32(c + 8, 0)
+  store32(c + 12, 0)
+  store32(c + 8, 1)
+  store32(c + 12, 1)
+  store8(c + 20, 11) // FEATURES_OK
+  if load8(c + 20) != 11 { return 0 }
+
+  store16(c + 22, 0)
+  if load16(c + 24) < 8 || load16(c + 28) != 0 { return 0 }
+  let delta = load16(c + 30) * gpu-multiplier
+  if delta + 2 > gpu-notify-size || (delta & 1) != 0 { return 0 }
+  gpu-notify += delta
+  // Eight descriptors at 0, available ring at 128, used at 160,
+  // request at 256 and response at 320. One chain in flight at a time.
+  let q = alloc(768)
+  if q == 0 { return 0 }
+  mem-fill8(q, 0, 768)
+  gpu-queue = q
+  gpu-index = 0
+  store64(q, q + 256)
+  store16(q + 12, 1)
+  store16(q + 14, 1)
+  store64(q + 16, q + 320)
+  store16(q + 28, 2)
+  store16(q + 128, 1)
+  store16(c + 24, 8)
+  store32(c + 32, q)
+  store32(c + 36, 0)
+  store32(c + 40, q + 128)
+  store32(c + 44, 0)
+  store32(c + 48, q + 160)
+  store32(c + 52, 0)
+  store16(c + 28, 1)
+  store8(c + 20, 15) // DRIVER_OK
+  if load8(c + 20) != 15 { return 0 }
+  serial-write-cstr(com1(), "space: virtio-gpu VERSION_1 controlq ready (2D only)\n")
+  return 1
+}
+
+fn gpu-command(op: Int, bytes: Int) -> Int {
+  let q = gpu-queue
+  let expected = 0x1100
+  let length = 24
+  if op == GPU-GET-DISPLAY-INFO { expected = 0x1101; length = 408 }
+  store32(q + 256, op)
+  store32(q + 8, bytes)
+  store32(q + 24, length)
+  store32(q + 320, 0)
+  // Every available slot names descriptor zero. x86 orders the descriptor
+  // writes before the index and the subsequent MMIO doorbell.
+  let used = q + 164 + (gpu-index & 7) * 8
+  gpu-index = (gpu-index + 1) & 65535
+  store16(q + 130, gpu-index)
+  store16(gpu-notify, 0)
+  let spins = 10000000
+  while load16(q + 162) != gpu-index {
+    spins -= 1
+    if spins == 0 { return 0 }
+  }
+  if load32(used) != 0 || load32(used + 4) != length || load32(q + 320) != expected { return 0 }
+  return 1
+}
+
+fn gpu-scanout(w: Int, h: Int) -> Int {
+  if gpu-start() == 0 { return 0 }
+  if gpu-command(GPU-GET-DISPLAY-INFO, 24) == 0 { return 0 }
+  if load32(gpu-queue + 320 + 40) == 0 { return 0 }
+  let body = gpu-queue + 256 + 24
+  store32(body, 1)
+  store32(body + 4, 2) // B8G8R8X8_UNORM
+  store32(body + 8, w)
+  store32(body + 12, h)
+  if gpu-command(GPU-RESOURCE-CREATE-2D, 40) == 0 { return 0 }
+  let bytes = w * h * 4
+  let pixels = alloc(bytes)
+  if pixels == 0 { return 0 }
+  mem-fill8(pixels, 0, bytes)
+  store32(body + 4, 1)
+  store64(body + 8, pixels)
+  store32(body + 16, bytes)
+  if gpu-command(GPU-RESOURCE-ATTACH-BACKING, 48) == 0 { return 0 }
+  store64(body, 0)
+  store32(body + 8, w)
+  store32(body + 12, h)
+  store32(body + 16, 0)
+  store32(body + 20, 1)
+  if gpu-command(GPU-SET-SCANOUT, 48) == 0 { return 0 }
+  serial-write-cstr(com1(), "space: virtio-gpu resource 1 attached to scanout 0\n")
+  return pixels
+}
+
+fn gpu-init(w: Int, h: Int) -> Int {
+  for dev in 0..32 {
+    if pci-read32(0, dev, 0, 0) == 0x10501AF4 {
+      let cmd = pci-read32(0, dev, 0, 4) & 65535
+      pci-write32(0, dev, 0, 4, cmd & -7)
+      if gpu-capabilities(dev) != 0 {
+        pci-write32(0, dev, 0, 4, cmd | 6)
+        gpu-pixels = gpu-scanout(w, h)
+        if gpu-pixels != 0 { return gpu-pixels }
+        store8(gpu-common + 20, 0)
+      }
+      pci-write32(0, dev, 0, 4, cmd)
+      serial-write-cstr(com1(), "space: virtio-gpu unavailable, trying VGA\n")
+      return 0
+    }
+  }
+  return 0
+}
+
+fn gpu-present(x: Int, y: Int, w: Int, h: Int, pitch: Int) -> Int {
+  if gpu-failed != 0 { return -1 }
+  let body = gpu-queue + 256 + 24
+  store32(body, x)
+  store32(body + 4, y)
+  store32(body + 8, w)
+  store32(body + 12, h)
+  store64(body + 16, y * pitch + x * 4)
+  store32(body + 24, 1)
+  if gpu-command(GPU-TRANSFER-TO-HOST-2D, 56) != 0 {
+    store64(body + 16, 1)
+    if gpu-command(GPU-RESOURCE-FLUSH, 48) != 0 { return 0 }
+  }
+  // Never reuse a chain after a timeout or malformed completion.
+  gpu-failed = 1
+  store8(gpu-common + 20, 0)
+  serial-write-cstr(com1(), "space: virtio-gpu presentation failed\n")
+  return -1
+}

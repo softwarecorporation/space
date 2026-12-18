@@ -63,6 +63,11 @@ const PS2-STATUS = 0x64
 
 // --- Kernel & APP-API v1 dynamic imports (bound by sci-loader before entry) -
 interrupt fn fb-init(mb-info: Int) -> Int {}
+interrupt fn fb-surface() -> Int {}
+interrupt fn fb-surface-width() -> Int {}
+interrupt fn fb-surface-height() -> Int {}
+interrupt fn fb-surface-pitch() -> Int {}
+interrupt fn fb-present() -> Int {}
 interrupt fn comp-clip-clear() -> void {}
 interrupt fn ttf-draw-char-aa(x: Int, y: Int, cp: Int, px: Int, color: Int) -> Int {}
 interrupt fn ttf-advance-px(cp: Int, px: Int) -> Int {}
@@ -371,7 +376,10 @@ fn app-desktop-entry(cap-info: Int) -> Int {
   let args = api-args(cap-info)
 
   desk-chrome-init(heap-base, heap-size)
-  desk-fb-discover()
+  if desk-fb-discover() != 0 {
+    api-writeline(COM1, "desktop-sci: framebuffer unavailable")
+    return -1
+  }
   wm-init()
   apps-init()
   apps-extra-init()
@@ -402,6 +410,7 @@ fn app-desktop-entry(cap-info: Int) -> Int {
   }
 
   let last-tick = ticks-now()
+  let result = 0
   while desk-running != 0 {
     desk-poll-input()
     let now = ticks-now()
@@ -416,6 +425,11 @@ fn app-desktop-entry(cap-info: Int) -> Int {
         alp-render()
       }
       if host-pointer == 0 { desk-draw-cursor(ptr-x, ptr-y) }
+      if fb-present() != 0 {
+        api-writeline(COM1, "desktop-sci: presentation failed")
+        result = -1
+        break
+      }
       last-tick = ticks-now()
       desk-dirty = 0
       desk-frame-count += 1
@@ -484,5 +498,5 @@ fn app-desktop-entry(cap-info: Int) -> Int {
 
   if wm-find-role(APP-CALC) >= 0 { calc-event(WINDOW-CLOSE, 0, 0) }
   api-writeline(COM1, "desktop-sci: exited")
-  return 0
+  return result
 }

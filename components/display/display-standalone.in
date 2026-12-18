@@ -142,7 +142,8 @@ fn display-entry(cap-info: Int) -> Int {
       display-heap-init(heap-base, heap-size)
     }
   }
-  let rc = fb-init(0)
+  // The kernel display owns the VirtIO queue for the entire boot.
+  let rc = fb-init-vga(0)
   if rc == 0 {
     serial-write-cstr(port, "display: framebuffer initialized")
     serial-nl(port)

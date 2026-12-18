@@ -122,6 +122,7 @@ fn dsp-composite() -> void {
   }
 
   dsp-draw-cursor()
+  if gpu-pixels != 0 { gpu-present(0, 0, fb-width, fb-height, fb-pitch) }
   return
 }
 

@@ -32,11 +32,11 @@ const APP-RADIX = 11
 const APP-CALENDAR = 12
 const APP-COUNT = 13
 
-// Direct framebuffer geometry (discovered from BGA VBE + PCI BAR0 after fb-init).
+// The display owner supplies the active surface, including any stride padding.
 var desk-fb-addr: Int = 0
-var desk-fb-w: Int = 1920
-var desk-fb-h: Int = 1080
-var desk-fb-pitch: Int = 7680
+var desk-fb-w: Int = 0
+var desk-fb-h: Int = 0
+var desk-fb-pitch: Int = 0
 var desk-heap-ptr: Int = 0
 var desk-heap-end: Int = 0
 
@@ -156,51 +156,14 @@ fn desk-topbar-h() -> Int {
   return UI-HEADER-SM
 }
 
-// --- direct BGA/PCI linear framebuffer discovery ----------------------------
-
-fn desk-vbe-read(idx: Int) -> Int {
-  outw(0x01CE, idx)
-  return inw(0x01CF)
-}
-
-fn desk-pci-read32(bus: Int, dev: Int, func: Int, off: Int) -> Int {
-  let addr = 0x80000000 | (bus << 16) | (dev << 11) | (func << 8) | (off & 0xFC)
-  outl(0xCF8, addr)
-  return inl(0xCFC)
-}
-
 fn desk-fb-discover() -> Int {
-  fb-init(0)
+  if fb-init(0) != 0 { return -1 }
+  desk-fb-addr = fb-surface()
+  if desk-fb-addr == 0 { return -1 }
+  desk-fb-w = fb-surface-width()
+  desk-fb-h = fb-surface-height()
+  desk-fb-pitch = fb-surface-pitch()
   comp-clip-clear()
-  let w = desk-vbe-read(0x01)
-  let h = desk-vbe-read(0x02)
-  if w < 640 || w > 4096 || h < 480 || h > 4096 {
-    w = 1920
-    h = 1080
-  }
-  desk-fb-w = w
-  desk-fb-h = h
-  desk-fb-pitch = w * 4
-  let virt-w = desk-vbe-read(0x06)
-  if virt-w >= w && virt-w <= 8192 {
-    desk-fb-pitch = virt-w * 4
-  }
-  desk-fb-addr = 0
-  let dev = 0
-  while dev < 32 {
-    let vid = desk-pci-read32(0, dev, 0, 0) & 0xFFFF
-    if vid == 0x1234 || vid == 0x1B36 {
-      let bar = desk-pci-read32(0, dev, 0, 0x10) & 0xFFFFFFF0
-      if bar != 0 {
-        desk-fb-addr = bar
-        dev = 32
-      }
-    }
-    dev += 1
-  }
-  if desk-fb-addr == 0 {
-    desk-fb-addr = 0xFD000000
-  }
   return 0
 }
 

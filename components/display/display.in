@@ -1,6 +1,7 @@
 package space.display
 
 import "../../protocol/display.in"
+import "../devices/virtio-gpu.in"
 import "font.in"
 import "display-output.in"
 import "display-text.in"
@@ -37,10 +38,8 @@ var comp-dragging: Int = 0
 
 
 
-// VBE framebuffer driver for the Space nanokernel.
-// Reads VBE mode info from the Multiboot1 info structure, maps the framebuffer
-// memory (identity-mapped in the first 4 GiB by the boot trampoline), and
-// provides drawing primitives: pixels, rectangles, lines, and bitmap text.
+// VirtIO GPU backing or a VGA linear framebuffer, identity-mapped in the
+// first 4 GiB by the boot trampoline. Only VirtIO needs an explicit transfer.
 //
 // The framebuffer is a linear pixel array. Each pixel is 32 bits (BGRA or RGBX
 // depending on the VBE mode). The pitch (bytes per scanline) may differ from
@@ -125,11 +124,69 @@ fn fb-enable-vga-pci() -> void {
   return
 }
 
-// Initialize the framebuffer using Bochs VBE I/O ports.
-// Sets a 1920x1080x32 graphics mode with linear framebuffer.
-// Falls back to multiboot VBE info if I/O ports don't respond.
-// Returns 0 on success, -1 if VBE is unavailable.
 fn fb-init(mb-info: Int) -> Int {
+  if fb-ready != 0 { return 0 }
+  let w = 1920
+  let h = 1080
+  let pixels = gpu-init(w, h)
+  if pixels == 0 { return fb-init-vga(mb-info) }
+  if out-commit-mode(w, h, 32, w * 4, 100, 100, OUT-TRANSFORM-NORMAL) == 0 { return -1 }
+  fb-addr = pixels
+  return fb-finish-init()
+}
+
+// Classic and the SCI shell run exclusively. During an SCI session the
+// compositor backbuffer holds the last presented frame, including cursor.
+var fb-have-frame: Int = 0
+
+fn fb-surface() -> Int {
+  if fb-ready == 0 || gpu-failed != 0 { return 0 }
+  fb-have-frame = 0
+  return fb-addr
+}
+
+fn fb-surface-width() -> Int { return fb-width }
+fn fb-surface-height() -> Int { return fb-height }
+fn fb-surface-pitch() -> Int { return fb-pitch }
+
+fn fb-present() -> Int {
+  if fb-ready == 0 || gpu-failed != 0 { return -1 }
+  if gpu-pixels == 0 { return 0 }
+  if comp-backbuf == 0 { return -1 }
+  if fb-have-frame == 0 {
+    mem-copy64(comp-backbuf, gpu-pixels, fb-size / 8)
+    fb-have-frame = 1
+    return gpu-present(0, 0, fb-width, fb-height, fb-pitch)
+  }
+  // The shell repaints everything. Compare pixel pairs so unchanged rows
+  // and columns outside the bounding box stay off the virtqueue.
+  let left = fb-pitch
+  let right = 0
+  let top = fb-height
+  let bottom = 0
+  let y = 0
+  while y < fb-height {
+    let row = y * fb-pitch
+    let x = 0
+    while x < fb-pitch {
+      let off = row + x
+      let pair = load64(gpu-pixels + off)
+      if pair != load64(comp-backbuf + off) {
+        store64(comp-backbuf + off, pair)
+        if x < left { left = x }
+        if x + 8 > right { right = x + 8 }
+        if y < top { top = y }
+        bottom = y + 1
+      }
+      x += 8
+    }
+    y += 1
+  }
+  if right == 0 { return 0 }
+  return gpu-present(left / 4, top, (right - left) / 4, bottom - top, fb-pitch)
+}
+
+fn fb-init-vga(mb-info: Int) -> Int {
   // Enable PCI VGA I/O (needed for VBE ports to work on some QEMU configs).
   fb-enable-vga-pci()
 
@@ -137,7 +194,8 @@ fn fb-init(mb-info: Int) -> Int {
   let vbe-id = vbe-read(0x00)
 
   // If VBE I/O fails, try multiboot VBE info.
-  if vbe-id == 0 {
+  if vbe-id == 0 || vbe-id == 65535 {
+    if mb-info == 0 { return -1 }
     let mb-flags = load32(mb-info + 0)
     let vbe-avail = (mb-flags >> 11) & 1
     if vbe-avail == 0 {
@@ -155,12 +213,7 @@ fn fb-init(mb-info: Int) -> Int {
     if out-commit-mode(fb-width, fb-height, fb-bpp, fb-pitch, 100, 100, OUT-TRANSFORM-NORMAL) == 0 {
       return -1
     }
-    fb-font-init()
-    text-init()
-    let ttf-raw = space-font-spacesans-init()
-    if ttf-load(ttf-raw, SPACE-FONT-SPACESANS-SIZE) != 0 { text-set-ui-face(FONT-FACE-TTF) }
-    fb-ready = 1
-    return 0
+    return fb-finish-init()
   }
 
   // VBE I/O ports work — configure mode.
@@ -215,10 +268,11 @@ fn fb-init(mb-info: Int) -> Int {
     dev = dev + 1
   }
 
-  if fb-addr == 0 {
-    return -1
-  }
+  return fb-finish-init()
+}
 
+fn fb-finish-init() -> Int {
+  if fb-addr == 0 { return -1 }
   // Initialize the font and text subsystem.
   fb-font-init()
   text-init()
@@ -450,13 +504,16 @@ fn fb-test-pattern(port: Int) -> void {
   fb-fill-rect(5 * bw, 0, bw, fb-height, FB-COLOR-YELLOW)
   fb-fill-rect(6 * bw, 0, bw, fb-height, FB-COLOR-GRAY)
   fb-fill-rect(7 * bw, 0, fb-width - 7 * bw, fb-height, FB-COLOR-WHITE)
+  if gpu-pixels != 0 {
+    if gpu-present(0, 0, fb-width, fb-height, fb-pitch) != 0 { return }
+  }
   serial-write-cstr(port, "  fb: test pattern drawn")
   serial-nl(port)
   return
 }
 
 // Wayland-style compositor for the Space nanokernel.
-// Manages windows, renders them to the VBE framebuffer, and handles
+// Manages windows, renders them to the active framebuffer, and handles
 // mouse/keyboard input. This is a minimal display server that demonstrates
 // the Space OS desktop environment.
 //
@@ -1400,13 +1457,6 @@ fn comp-cur-restore-except(dx0: Int, dy0: Int, dx1: Int, dy1: Int) -> void {
   return
 }
 
-fn comp-rect-intersects(ax0: Int, ay0: Int, ax1: Int, ay1: Int, bx0: Int, by0: Int, bx1: Int, by1: Int) -> Int {
-  if ax0 < bx1 && ax1 > bx0 && ay0 < by1 && ay1 > by0 {
-    return 1
-  }
-  return 0
-}
-
 // Blit the damage region of the backbuffer to the real framebuffer.
 fn comp-blit-region(dst: Int, x0: Int, y0: Int, x1: Int, y1: Int) -> void {
   let src = comp-backbuf
@@ -1435,16 +1485,8 @@ fn comp-blit-region(dst: Int, x0: Int, y0: Int, x1: Int, y1: Int) -> void {
 // it. Re-save behind the cursor and redraw wherever the old cursor overlapped
 // the recomposed region or the pointer moved.
 fn comp-cursor-after-damage() -> void {
-  let cur-x = mouse-x - 2
-  let cur-y = mouse-y - 2
-  let moved = cur-x != comp-prev-cx || cur-y != comp-prev-cy
-  let wiped = comp-rect-intersects(comp-prev-cx, comp-prev-cy, comp-prev-cx + 24, comp-prev-cy + 24, comp-dmg-x0, comp-dmg-y0, comp-dmg-x1, comp-dmg-y1)
-  if comp-cur-drawn != 0 {
-    if wiped == 0 {
-      // Old cursor still visible on the real fb: erase the untouched parts.
-      comp-cur-restore-except(comp-dmg-x0, comp-dmg-y0, comp-dmg-x1, comp-dmg-y1)
-    }
-  }
+  // A partial overlap still leaves part of the old pointer to erase.
+  comp-cur-restore-except(comp-dmg-x0, comp-dmg-y0, comp-dmg-x1, comp-dmg-y1)
   comp-cur-save()
   comp-render-cursor()
   comp-cur-drawn = 1
@@ -1501,11 +1543,16 @@ fn comp-fill-bg-damage() -> void {
 // backbuffer and blit just that region, then reconcile the cursor on the real
 // framebuffer. With no damage, only the cursor is refreshed.
 fn comp-render() -> void {
+  let old-x = comp-prev-cx
+  let old-y = comp-prev-cy
+  let had-cursor = comp-cur-drawn
+  let cursor-dirty = had-cursor == 0 || old-x != mouse-x - 2 || old-y != mouse-y - 2
   if comp-full-redraw != 0 || comp-bg-drawn == 0 {
     comp-dmg-full()
     comp-bg-drawn = 1
     comp-full-redraw = 0
   }
+  if comp-dmg-valid == 0 && !cursor-dirty { return }
 
   if comp-dmg-valid != 0 {
     let saved-addr = fb-addr
@@ -1549,11 +1596,7 @@ fn comp-render() -> void {
     }
 
     comp-cursor-after-damage()
-    comp-dmg-clear()
-    return
-  }
-
-  if comp-cur-drawn != 0 {
+  } else if comp-cur-drawn != 0 {
     // No changes: just update cursor on real framebuffer
     comp-cur-restore()
     comp-cur-save()
@@ -1563,6 +1606,18 @@ fn comp-render() -> void {
     comp-render-cursor()
     comp-cur-drawn = 1
   }
+  if gpu-pixels != 0 {
+    if cursor-dirty {
+      if had-cursor != 0 { comp-dmg-add(old-x, old-y, old-x + 24, old-y + 24) }
+      comp-dmg-add(comp-prev-cx, comp-prev-cy, comp-prev-cx + 24, comp-prev-cy + 24)
+    }
+    if comp-dmg-valid != 0 {
+      if gpu-present(comp-dmg-x0, comp-dmg-y0, comp-dmg-x1 - comp-dmg-x0, comp-dmg-y1 - comp-dmg-y0, fb-pitch) != 0 {
+        comp-running = 0
+      }
+    }
+  }
+  comp-dmg-clear()
   return
 }
 
@@ -1732,6 +1787,7 @@ fn comp-run(port: Int) -> void {
   comp-running = 1
   let prev-left = 0
   comp-render()
+  if comp-running == 0 { return }
   serial-write-cstr(port, "space: compositor frame ready")
   serial-nl(port)
 
@@ -1794,7 +1850,7 @@ fn comp-run(port: Int) -> void {
       // Mouse just pressed — check for window click
       comp-handle-click(mouse-x, mouse-y)
     }
-    if cur-left != 0 && comp-drag-mode >= 0 {
+    if cur-left != 0 && comp-drag-mode >= 0 && (mouse-x - 2 != comp-prev-cx || mouse-y - 2 != comp-prev-cy) {
       // Mouse held and dragging
       comp-handle-drag(mouse-x, mouse-y)
     }
