@@ -4,7 +4,7 @@ import "../../protocol/window.in"
 import "window-surface.in"
 
 // A boot slot retains its empty user tree and private frames across launches.
-// Only the state page survives successive events in one window lifetime.
+// The state page and Reader's snapshot persist between events until revocation.
 const WINDOW-RETURN = 0x40006000
 const WINDOW-STACK = 0x4F000000
 const WINDOW-PAGES = 112

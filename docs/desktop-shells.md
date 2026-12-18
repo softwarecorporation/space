@@ -109,7 +109,7 @@ switches between shells.
 11. **Reader**: use Up/Down in Files and press Enter or click Open. Reader wraps
     and scrolls a read-only snapshot of up to 4096 bytes; larger files show a partial
     label. Binary control bytes in the Files preview route to Hex Inspector instead.
-    Reader shares the desktop SCI component and never writes the editor buffer.
+    Files supplies saved bytes to Reader's separate SCI domain. Reader has no storage access.
 12. **Base Converter**: search for `Base Converter` or type `open base` in Terminal.
     Click a row or use Up/Down to enter decimal, hexadecimal or binary digits.
     Backspace removes one digit in the selected base. Space clears the value.
@@ -141,14 +141,15 @@ command is a separate 32-bit implementation with its own in-memory storage.
   membership. Minimizing preserves the record. Closing releases the slot,
   and creating a window replaces the whole record before assigning focus.
 - `components/desktop/desktop-apps.in`: Terminal, Files, Text Editor, System Monitor,
-  Settings and the host side of the three SCI window clients.
+  Settings and the host side of the five SCI window clients.
 - `components/desktop/window-clocks.in`: UTC display, stopwatch state, hit testing
   and painting. The desktop samples the RTC; the supervisor supplies elapsed ticks.
 - `components/desktop/window-calc.in`: Calculator state, history, keypad and
   evaluator, including requests from Terminal and the launcher.
 - `components/desktop/desktop-apps-extra.in`: extended windowed applications (Hex Inspector,
   SpaciousFS Tasks, Component Graph).
-- `components/desktop/desktop-reader.in`: bounded SpaciousFS snapshots and document scrolling.
+- `components/desktop/desktop-reader.in`: Files routing and bounded SpaciousFS snapshots.
+- `components/desktop/window-reader.in`: document layout, scrolling and painting at CPL3.
 - `components/desktop/desktop-calendar.in`: month browsing and the shared
   [Crepus day grid](../ui/apps/calendar/calendar-day.crepus) for Calendar and Orbit's clock.
 - `components/desktop/desktop-radix.in`: private unsigned value and input handling for
@@ -178,8 +179,8 @@ down four rows, loses the realm link and changes state when the desktop restarts
 
 ## Runtime Scope Note
 
-`app-desktop.sci` and nine app implementations still run at CPL0 on a cloned
+`app-desktop.sci` and eight app implementations still run at CPL0 on a cloned
 identity map with direct kernel imports. The desktop controls placement, chrome
-and focus. Calculator, Base Converter, Clocks and Calendar run in separate [CPL3 window domains](compositor-client-split.md#native-sci-window-clients).
+and focus. Calculator, Base Converter, Clocks, Calendar and Reader run in separate [CPL3 window domains](compositor-client-split.md#native-sci-window-clients).
 The desktop can access their memory. Clients cannot access each other's
 private pages or call the desktop's privileged imports.

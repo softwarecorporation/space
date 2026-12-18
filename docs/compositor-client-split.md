@@ -18,7 +18,7 @@ kernel-linked window demo establishes isolated SCI desktop services.
 
 ## Native SCI window clients
 
-On the standard image, Orbit and Alpenglowed use the same [four SCI clients](../sci-schema.md#desktop-window-images).
+On the standard image, Orbit and Alpenglowed use the same [five SCI clients](../sci-schema.md#desktop-window-images).
 The host sends a [bounded request](../protocol/window.in) for each event. The
 supervisor checks the desktop domain and lease generation, gates keyboard and
 local pointer input on focus, and copies only the two reply words back. Launcher
@@ -35,6 +35,15 @@ ticks. Opening seeds the month before the first input batch finishes. Calendar
 owns the browsed month and returns YYYYMM. Orbit's popover shares the grid
 code but always highlights the desktop's current date.
 
+Files reads the selected saved file. Reader's OPEN and SET carry the count
+at +8 (−1 on read failure), source size at +16, a terminated 32-byte name
+at +24 and up to 4096 inline bytes after the 104-byte host request. The
+supervisor checks the extent, clears a private page and copies only the
+reported bytes. Reader sees that page read-only and non-executable at
+`0x40009000`, with no storage grant or host address. Close and fault wipe
+the page. Reader wraps UTF-8 text using copied mono masks, renders the
+partial label and returns the snapshot length and first visible row.
+
 Each client draws its own content using a read-only glyph atlas and up to
 8 MiB of RW/NX pixel pages. It sends create, attach, full damage and commit
 through a page channel. After user execution stops, [the supervisor](../components/runtime/window-surface.in)
@@ -50,10 +59,12 @@ frame, returns `-2` and revokes the window just as it would on a fault. This
 budget covers client execution only. It assumes a functioning guest timer and
 does not bound kernel work or schedule other windows during the call.
 
-`scripts/check-window-isolation.sh` builds probe copies of the four clients.
+`scripts/check-window-isolation.sh` builds probe copies of the five clients.
 In each shell Clocks faults on a read of Calculator's entry at `0x6D000040`.
 In Alpenglowed, Calendar crosses December into January, faults on a read of
 Clocks at `0x6F000040` and reopens with the original December pixels.
+Reader faults on a snapshot write and a read of Calculator's entry. Closing
+and reopening from Files restores the same document pixels after each fault.
 Stock QEMU records CPL3 faults on a sibling code read, a supervisor read and
 a post-close pixel read. The check also compares Calculator pixels across focus
 changes and relaunch and rejects a commit wider than the assigned surface.
