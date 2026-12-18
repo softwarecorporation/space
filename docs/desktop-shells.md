@@ -31,7 +31,7 @@ as the regression baseline. When `app-desktop.sci` is packed into `standard.bin`
     supporting 8-row scrolling across apps/actions and SpaciousFS `/query`
     search, live inline arithmetic evaluation, inline shell (`> cmd`, showing `Run`
     in the action bar), empty-results feedback, and a `<selected> of <total>` footer.
-  - 2-column tiled (default) or floating window stage with silver focus border and
+  - 2-column tiled (default) or floating window stage with an accent focus border and
     tiled retiling when restoring minimized windows.
 
 Both shells center the RTC date and time on the display in a 32 px top bar.
@@ -53,7 +53,7 @@ input, hover, dragging and timed updates.
 
 In **Settings → Appearance**, select Graphite (folded planes), Lunar (a moon
 and star field) or Dusk (a mountain sunset). Each preset sets the wallpaper,
-app and terminal backgrounds and an accent tone. Choose another silver tone
+app and terminal backgrounds and an accent tone. Choose sky blue, lilac, mint, apricot or rose
 below the presets to adjust the accent alone. Orbit's Quick Settings cycles
 through the same presets. The choice lasts for the desktop session, including
 switches between shells.
@@ -62,14 +62,18 @@ switches between shells.
 
 ### Windowed Apps Inside `app-desktop.sci`
 
-1. **Terminal**: interactive command shell (`ls`, `cat`, `write`, `rm`, `calc`,
-   `mem`, `uptime`, `date`, `tile`, `float`, `open`).
-2. **Files**: preview, create and delete files on SpaciousFS. Choose Open or
-   press Enter for Reader or Hex Inspector. For text files under 16 KiB,
-   choose Edit beside Open or press Ctrl+E. Narrow windows hide the Edit
-   label but keep the shortcut. When rows extend beyond the tile, the path
+1. **Terminal**: `fetch` shows the active desktop, resolution and kernel heap.
+   Use `ls`, `pwd`, `cat`, `wc`, `vro`, `write`, `rm`, `echo`, `uname`, `calc`,
+   `mem`, `uptime`, `date`, `tile`, `float`, `clear` or `open`. Press Ctrl+Q
+   to leave the desktop for the guest shell. Save drafts first.
+2. **Files**: click once to select. Double-click or press Enter to edit text
+   under 16 KiB. Use Read or Ctrl+R for a preview. Binary files open in Hex
+   Inspector. New File opens a named draft. Ctrl+S creates the file on SpaciousFS.
+   When rows extend beyond the tile, the path
    bar shows the visible range (for example, `2-4 of 4`). Use Up and Down to scroll.
-3. **Text Editor**: start in `/notes.txt` or edit a file from Files.
+3. **Text Editor**: start in `/notes.txt`, edit a file from Files or type
+   `vro filename` in Terminal. Ctrl+F searches as you type. The arrow keys
+   cycle through matches. Enter keeps the new position and Esc restores the old one.
    Click a tab or use Ctrl+N and Ctrl+P to switch documents. Each tab
    keeps its edits, caret and scroll position. An asterisk marks unsaved edits.
    Press Ctrl+S or click its keycaps to save the active file to SpaciousFS.
@@ -87,7 +91,7 @@ switches between shells.
 5. **System Monitor**: guest uptime, free kernel heap, completed desktop paints
    and open windows by workspace. Paints count redraws, not display refreshes
    or GPU work. The Orbit calendar shows session window and indexed file counts.
-6. **Settings**: live Orbit / Alpenglowed switcher, 5 silver tones, Floating vs
+6. **Settings**: live Orbit / Alpenglowed switcher, five accent colors, Floating vs
    Auto-Tile layout, keyboard shortcuts, and About Space.
 7. **Clocks**: UTC clock and interactive stopwatch. Pause retains elapsed time;
    Reset or closing and reopening the window clears it.
@@ -109,7 +113,7 @@ switches between shells.
     and Exited means the call returned or the window closed or faulted. An exited
     object remains visible while its domain binding exists. A desktop window
     without its own component has no separate row. See [graph access](../architecture.md#components).
-11. **Reader**: use Up/Down in Files and press Enter or click Open. Reader wraps
+11. **Reader**: use Up/Down in Files and press Ctrl+R or click Read. Reader wraps
     and scrolls a read-only snapshot of up to 4096 bytes; larger files show a partial
     label. Binary control bytes in the Files preview route to Hex Inspector instead.
     Files supplies saved bytes to Reader's separate SCI domain. Reader has no storage access.
@@ -129,8 +133,9 @@ switches between shells.
 
 `runapp notes` and the windowed editor share bounded insert and erase operations
 in `components/text/text-edit.in`. The serial app also has Ctrl+F search and
-a Ctrl+E command prompt. It edits one file at a time. The browser demo's `vro <file>`
-command is a separate 32-bit implementation with its own in-memory storage.
+a Ctrl+E command prompt. It edits one file at a time. At the `space>` prompt,
+`vro [file]` opens Space's ANSI editor on the same volume as the desktop.
+Both `vro` commands use native Space editors, not the upstream V executable.
 
 ## Module Ownership
 

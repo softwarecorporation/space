@@ -1016,6 +1016,27 @@ def check_shells(args, short_tiles):
             if name == "gnome":
                 assert switched.getpixel((500, 10)) == img_gnome.getpixel((500, 10))
         send_and_wait_frame(b"\x11", "desktop-sci: exited")
+        wait_for(serial, buf, "space> ", timeout=10)
+        send_and_wait_frame(b"desktop orbit\n", "desktop-sci: frame ready")
+        pointer = (960, 540)
+        click(180, 165, "focus=Terminal")
+        send_and_wait_frame(b"fetch\rwc notes.txt\r", "focus=Terminal")
+        shot("terminal-fetch")
+        send_and_wait_frame(b"vro draft.txt\r", "modified=0 bytes=0")
+        send_and_wait_frame(b"blue red blue", "modified=1 bytes=13")
+        key_frame("ctrl-f", "focus=Text Editor", "find-start")
+        send_and_wait_frame(b"blue", "modified=1 bytes=13")
+        first = shot("find-first").region(978, 132, 200, 26)
+        second = key_frame("right", "modified=1 bytes=13", "find-next")
+        assert second.region(978, 132, 200, 26) != first
+        key_frame("right", "modified=1 bytes=13", "find-wrap")
+        shot("find-wrapped", lambda f: f.region(978, 132, 200, 26) == first)
+        key_frame("esc", "modified=1 bytes=13", "find-dismissed")
+        send_and_wait_frame(b"\x13", "modified=0 bytes=13")
+        send_and_wait_frame(b"\x11", "desktop-sci: exited")
+        wait_for(serial, buf, "space> ", timeout=10)
+        send_and_wait_frame(b"cat draft.txt\n", "space> ")
+        assert "blue red blue" in buf[0].splitlines(), buf[0]
 
         serial.close()
         mon.close()

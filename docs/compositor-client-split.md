@@ -100,8 +100,9 @@ the saved text within those bounds. Tabs share one editor domain.
 Terminal draws up to 18 lines of 88 bytes each using the read-only mono atlas.
 It edits a private prompt. The desktop independently records up to 80 bytes of
 focused input using the same editing rules. Only Enter with a matching length
-can submit that host record to the interpreter shared with Alpenglowed. A client
-reply never supplies the command or its arguments. Closing the window clears
+can submit that host record. Terminal's EVALUATE operation recognizes commands
+for both Terminal and Alpenglowed's `>` launcher. The desktop checks the proposed
+action against its own input and takes arguments only from that input. Closing the window clears
 the draft. The transcript stays in the desktop for the session.
 
 Settings opens on Desktop Shell and keeps its tab in private memory. DRAW

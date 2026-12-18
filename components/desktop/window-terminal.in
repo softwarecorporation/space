@@ -33,7 +33,7 @@ fn terminal-entry(mail: Int) -> Int {
   let op = load64(mail)
   if op == WINDOW-EVALUATE {
     let cmd = mail + WINDOW-SIZE
-    for action in TERM-HELP..(TERM-OPEN + 1) {
+    for action in TERM-HELP..(TERM-VRO + 1) {
       if terminal-matches(cmd, action) != 0 {
         store64(mail + WINDOW-STATUS, action)
         if action == TERM-WRITE {
@@ -73,13 +73,13 @@ fn terminal-entry(mail: Int) -> Int {
   for i in start..count {
     let line = mail + WINDOW-SIZE + i * TERM-LINE-LEN
     let fg = 0xDEDEE2
-    if load8(line) == 36 { fg = 0xB2B2B6 }
-    if load8(line) == 61 { fg = 0xB4B4B8 }
+    if load8(line) == 36 { fg = desk-accent() }
+    if load8(line) == 61 { fg = UI-MINT }
     terminal-line(14, y, line, cols, cell, fg)
     y += 22
   }
   y += 4
-  terminal-line(14, y, "space:~$ ", 9, cell, 0xA7A7AB)
+  terminal-line(14, y, "space:~$ ", 9, cell, desk-accent())
   let len = desk-cstr-len(WINDOW-STATE, TERM-INPUT-MAX)
   let first = 0
   if cols > 10 && len > cols - 10 { first = len - (cols - 10) }

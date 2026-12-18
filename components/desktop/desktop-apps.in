@@ -1,5 +1,6 @@
 package space.app
 
+import "../text/text-count.in"
 import "window-files-controls.in"
 import "desktop-calendar.in"
 import "desktop-editor.in"
@@ -43,6 +44,7 @@ var files-sizes: Int = 0
 var files-types: Int = 0
 var files-count: Int = 0
 var files-sel: Int = 0
+var files-click-until: Int = 0
 var files-preview: Int = 0
 var files-preview-len: Int = 0
 var files-binary: Int = 0
@@ -102,6 +104,7 @@ fn term-push-line(s: Int) -> void {
 }
 
 fn files-scan-root() -> void {
+  files-click-until = 0
   hex-stale = 1
   files-count = 0
   let ino = sf-lookup-path(desk-cstr-ptr("/"))
@@ -203,7 +206,7 @@ fn apps-init() -> void {
   term-push-line(desk-cstr-ptr("  ___/ / ____/ ___ / /___ / /___"))
   term-push-line(desk-cstr-ptr(" /____/_/   /_/  |_\\____//_____/"))
   term-push-line(desk-cstr-ptr(""))
-  term-push-line(desk-cstr-ptr(" Space OS 0.1.0    Type help for commands."))
+  term-push-line(desk-cstr-ptr(" Space OS   fetch   vro <file>   help"))
   term-push-line(desk-cstr-ptr(""))
 
   files-view = desk-alloc(WINDOW-SIZE + FILES-SNAPSHOT-SIZE)
@@ -265,8 +268,52 @@ fn term-exec-cmd(cmd: Int) -> void {
     return
   }
   if action == TERM-HELP {
-    term-push-line(desk-cstr-ptr("Built-ins: ls, cat <f>, write <f> <txt>, rm <f>, calc <expr>,"))
-    term-push-line(desk-cstr-ptr("  mem, uptime, date, tile, float, clear, open <app>"))
+    term-push-line("Files: ls, pwd, cat <file>, wc <file>, vro [file]")
+    term-push-line("       write <file> <text>, rm <file>")
+    term-push-line("System: fetch, uname, mem, uptime, date")
+    term-push-line("Shell: echo <text>, calc <expr>, tile, float, clear, open <app>")
+    return
+  }
+  if action == TERM-PWD { term-push-line("/"); return }
+  if action == TERM-UNAME { term-push-line("Space"); return }
+  if action == TERM-ECHO { term-push-line(cmd + 5); return }
+  if action == TERM-FETCH {
+    term-push-line("Space OS   x86_64   SpaciousFS")
+    if desk-shell-mode == SHELL-ALPENGLOWED { term-push-line("Desktop: Alpenglowed") }
+    else { term-push-line("Desktop: Orbit") }
+    let pos = desk-cstr-copy(term-scratch, "Display: ", 16)
+    pos += desk-fmt-dec(term-scratch + pos, desk-fb-w)
+    store8(term-scratch + pos, 120)
+    desk-fmt-dec(term-scratch + pos + 1, desk-fb-h)
+    term-push-line(term-scratch)
+    action = TERM-MEM
+  }
+  if action == TERM-WC {
+    let n = fs-read-file(cmd + 3, notes-check, NOTES-MAX)
+    if n < 0 { term-push-line("wc: cannot read file"); return }
+    if n == NOTES-MAX { term-push-line("wc: use runapp wc for larger files"); return }
+    let lines = 0
+    for i in 0..n { if load8(notes-check + i) == 10 { lines += 1 } }
+    let pos = desk-fmt-dec(term-scratch, lines)
+    pos += desk-cstr-copy(term-scratch + pos, " lines, ", 12)
+    pos += desk-fmt-dec(term-scratch + pos, text-word-count(notes-check, n))
+    pos += desk-cstr-copy(term-scratch + pos, " words, ", 12)
+    pos += desk-fmt-dec(term-scratch + pos, n)
+    desk-cstr-copy(term-scratch + pos, " bytes", 8)
+    term-push-line(term-scratch)
+    return
+  }
+  if action == TERM-VRO {
+    if load8(cmd + 3) == 0 { wm-open-app(APP-NOTES); return }
+    let name = cmd + 4
+    if load8(name) == 47 { name += 1 }
+    let n = desk-cstr-len(name, FILES-NAME-LEN)
+    if n == 0 || n > DSF-DIR-SIZE - DSF-DIR-HEAD || desk-cstr-eq(name, ".") != 0 || desk-cstr-eq(name, "..") != 0 {
+      term-push-line("vro: expected a file name in /")
+      return
+    }
+    for i in 0..n { if load8(name + i) == 47 { term-push-line("vro: expected a file name in /"); return } }
+    edit-file(name)
     return
   }
   if action == TERM-CLEAR {
@@ -416,12 +463,12 @@ fn files-can-edit() -> Int {
   return 1
 }
 
-fn files-edit-selected() -> void {
-  if files-can-edit() == 0 { return }
+fn edit-file(name: Int) -> void {
   if wm-open-app(APP-NOTES) < 0 { return }
   let before = tab-count
-  notes-open(files-names + files-sel * FILES-NAME-LEN)
+  notes-open(name)
   if tab-count > before { window-event(APP-NOTES, WINDOW-SET, documents[tab].len, 0) }
+  if desk-layout-mode == LAYOUT-TILED { wm-retile() }
   return
 }
 
@@ -437,16 +484,27 @@ fn shortcut-hover(role: Int, x: Int, y: Int, w: Int, h: Int) -> Int {
 
 fn files-apply() -> void {
   if wm-focused < 0 || windows[wm-focused].role != APP-FILES { return }
+  let until = files-click-until
+  files-click-until = 0
   let action = files-intent(files-view)
   if action != load64(files-view + WINDOW-STATUS) {
     api-writeline(COM1, "desktop-sci: refused Files request")
     return
   }
   if action > 0 {
+    if load64(files-view) == WINDOW-CLICK {
+      let now = ticks-now()
+      if action == files-sel + 1 && now < until {
+        if files-can-edit() != 0 { edit-file(files-names + files-sel * FILES-NAME-LEN) }
+        else { files-open-selected() }
+        return
+      }
+      files-click-until = now + 50
+    }
     files-sel = action - 1
     files-load-preview()
   } else if action == FILES-OPEN { files-open-selected() }
-  else if action == FILES-EDIT { files-edit-selected() }
+  else if action == FILES-EDIT { edit-file(files-names + files-sel * FILES-NAME-LEN) }
   else if action == FILES-DELETE {
     fs-delete(files-names + files-sel * FILES-NAME-LEN)
     files-scan-root()
@@ -458,9 +516,7 @@ fn files-apply() -> void {
       desk-cstr-copy(nb + p, desk-cstr-ptr(".txt"), 8)
       files-new-seq += 1
       if sf-lookup-path(nb) < 0 {
-        let body = desk-cstr-ptr("Created from Space Files app.\n")
-        fs-write-file(nb, body, desk-cstr-len(body, 64))
-        files-scan-root()
+        edit-file(nb)
         return
       }
     }
@@ -548,6 +604,7 @@ fn window-event(role: Int, op: Int, key: Int, text: Int) -> void {
     store8(message + TASKS-COUNT-OFF, tasks-count)
     store8(message + TASKS-RESULT, tasks-status)
   }
+  if role == APP-FILES && op == WINDOW-BLUR { files-click-until = 0 }
   if role == APP-FILES && (op == WINDOW-KEY || op == WINDOW-CLICK) {
     store8(message + 60, files-count)
     store8(message + 61, files-sel)

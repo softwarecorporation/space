@@ -25,7 +25,14 @@ const CARET = 8
 const TOP = 16
 const LEFT = 24
 const GOAL = 32
-const desk-num-buf = WINDOW-STATE + 1024
+// Sixteen tab records leave the last KiB of the private page for painting.
+const TAB-SIZE = 192
+const FIND-ACTIVE = 40
+const FIND-SAVED = 48
+const FIND-HIT = 80
+const FIND-QUERY = 88
+const FIND-CAP = TAB-SIZE - FIND-QUERY
+const desk-num-buf = WINDOW-STATE + EDITOR-TABS * TAB-SIZE
 
 fn editor-entry(mail: Int) -> Int {
   let op = load64(mail)
@@ -33,10 +40,10 @@ fn editor-entry(mail: Int) -> Int {
   let w = load64(mail + 16)
   let h = load64(mail + 24)
   let tab = load8(mail + EDITOR-TAB)
-  let state = WINDOW-STATE + tab * 40
+  let state = WINDOW-STATE + tab * TAB-SIZE
   let buf = EDITOR-DATA + tab * NOTES-MAX
   if op == WINDOW-OPEN || op == WINDOW-SET {
-    mem-fill64(state, 0, 5)
+    mem-fill64(state, 0, TAB-SIZE / 8)
     store64(state, arg)
     store64(state + GOAL, -1)
   } else if op == WINDOW-DRAW {
@@ -97,8 +104,68 @@ fn notes-previous(buf: Int, len: Int, caret: Int) -> Int {
   return p
 }
 
+// Printable ASCII cannot start inside a UTF-8 continuation. Visit each
+// possible start once, including overlapping matches and the original hit.
+fn notes-find(buf: Int, len: Int, query: Int, size: Int, hit: Int, step: Int) -> Int {
+  if size == 0 || size > len { return -1 }
+  let last = len - size
+  let p = hit
+  if hit < 0 && step < 0 { p = 0 }
+  for i in 0..last + 1 {
+    p += step
+    if p < 0 { p = last }
+    if p > last { p = 0 }
+    let j = 0
+    while j < size && load8(buf + p + j) == load8(query + j) { j += 1 }
+    if j == size { return p }
+  }
+  return -1
+}
+
+fn notes-copy-position(dst: Int, src: Int) -> void {
+  for i in 0..4 { store64(dst + i * 8, load64(src + i * 8)) }
+  return
+}
+
+fn notes-find-key(state: Int, buf: Int, ch: Int) -> void {
+  let query = state + FIND-QUERY
+  if load64(state + FIND-ACTIVE) == 0 {
+    notes-copy-position(state + FIND-SAVED, state + CARET)
+    store64(state + FIND-ACTIVE, 1)
+    store64(state + FIND-HIT, -1)
+    store8(query, 0)
+    return
+  }
+  if ch == 7 || ch == 27 || ch == 10 || ch == 13 {
+    if ch == 7 || ch == 27 { notes-copy-position(state + CARET, state + FIND-SAVED) }
+    store64(state + FIND-ACTIVE, 0)
+    return
+  }
+  let size = desk-cstr-len(query, FIND-CAP)
+  let hit = load64(state + FIND-HIT)
+  let step = 1
+  if ch == 128 || ch == 129 { step = -1 }
+  else if ch == 8 && size > 0 {
+    size -= 1
+    store8(query + size, 0)
+    hit = -1
+  } else if ch >= 32 && ch < 127 && size + 1 < FIND-CAP {
+    store8(query + size, ch)
+    size += 1
+    store8(query + size, 0)
+    hit = -1
+  } else if ch != 6 && ch != 130 && ch != 131 { return }
+  hit = notes-find(buf, load64(state), query, size, hit, step)
+  store64(state + FIND-HIT, hit)
+  if hit < 0 { notes-copy-position(state + CARET, state + FIND-SAVED); return }
+  store64(state + CARET, hit)
+  store64(state + GOAL, -1)
+  return
+}
+
 fn app-key-notes(state: Int, buf: Int, ch: Int) -> void {
   if ch == 14 || ch == 16 { return }
+  if ch == 6 || load64(state + FIND-ACTIVE) != 0 { notes-find-key(state, buf, ch); return }
   let len = load64(state)
   let caret = load64(state + CARET)
   if ch == 128 || ch == 131 {
@@ -144,6 +211,7 @@ fn app-key-notes(state: Int, buf: Int, ch: Int) -> void {
 
 fn app-click-notes(state: Int, buf: Int, h: Int, mx: Int, my: Int) -> void {
   if my < 6 || my >= h - 24 { return }
+  store64(state + FIND-ACTIVE, 0)
   let len = load64(state)
   let row = load64(state + TOP) + (my - 6) / 22
   let p = 0
@@ -192,6 +260,10 @@ fn app-render-notes(state: Int, buf: Int, x: Int, y: Int, w: Int, h: Int, flags:
   if col >= left + cols { left = col - cols + 1 }
   store64(state + TOP, top)
   store64(state + LEFT, left)
+  let match-end = caret
+  if load64(state + FIND-ACTIVE) != 0 && load64(state + FIND-HIT) >= 0 {
+    match-end += desk-cstr-len(state + FIND-QUERY, FIND-CAP)
+  }
   let row = 0
   p = 0
   while p <= len && row < top + rows {
@@ -210,6 +282,7 @@ fn app-render-notes(state: Int, buf: Int, x: Int, y: Int, w: Int, h: Int, flags:
       while at < end && c < cols {
         let unit = text-utf8-unit(buf, at, end - at)
         if unit == 0 { break }
+        if at >= caret && at < match-end { desk-fill(x + 58 + c * cell, ty, cell, 22, 0x365579) }
         if (unit >> 3) >= 32 { window-paint-glyph(x + 58 + c * cell, ty + 2, window-mono-glyph(unit >> 3), 0xe4e4e7) }
         at += unit & 7
         c += 1
@@ -244,6 +317,19 @@ fn app-render-notes(state: Int, buf: Int, x: Int, y: Int, w: Int, h: Int, flags:
     view-paint(VIEW-EDITOR-STATUS, x + width, footer, 72, 24, desk-cstr-ptr(""), desk-cstr-ptr(""), 0)
     view-paint(VIEW-KEYCAP, x + width, footer + 2, 32, 20, desk-cstr-ptr("Ctrl"), 0, (flags >> 1) & 1)
     view-paint(VIEW-KEYCAP, x + width + 35, footer + 2, 20, 20, desk-cstr-ptr("S"), 0, (flags >> 2) & 1)
+  }
+  if load64(state + FIND-ACTIVE) != 0 {
+    let query = state + FIND-QUERY
+    let hint = desk-cstr-ptr("Arrows: repeat   Enter: accept   Esc: cancel")
+    if load8(query) != 0 && load64(state + FIND-HIT) < 0 { hint = desk-cstr-ptr("No match") }
+    if load8(WINDOW-MAIL + EDITOR-RESULT) >= EDITOR-STALE { hint = status }
+    let room = width - 44 - desk-text-w(hint, 12)
+    if room < 96 { hint = desk-cstr-ptr(""); room = width - 44 }
+    while load8(query) != 0 && desk-text-w(query, 12) + 40 > room { query += 1 }
+    n = desk-cstr-copy(desk-num-buf, desk-cstr-ptr("Find: "), 8)
+    desk-cstr-copy(desk-num-buf + n, query, FIND-CAP)
+    view-paint(VIEW-EDITOR-STATUS, x, footer, width, 24, desk-num-buf, hint, 0)
+    return
   }
   view-paint(VIEW-EDITOR-STATUS, x, footer, width, 24, desk-num-buf, info, 0)
   return

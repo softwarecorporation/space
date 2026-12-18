@@ -25,6 +25,12 @@ const TERM-WRITE = 10
 const TERM-RM = 11
 const TERM-CALC = 12
 const TERM-OPEN = 13
+const TERM-FETCH = 14
+const TERM-PWD = 15
+const TERM-ECHO = 16
+const TERM-UNAME = 17
+const TERM-WC = 18
+const TERM-VRO = 19
 
 // Terminal searches the vocabulary. The host checks only the proposed action.
 fn terminal-matches(cmd: Int, action: Int) -> Int {
@@ -41,6 +47,15 @@ fn terminal-matches(cmd: Int, action: Int) -> Int {
   if action == TERM-RM { return desk-cstr-starts(cmd, "rm ") }
   if action == TERM-CALC { return desk-cstr-starts(cmd, "calc ") }
   if action == TERM-OPEN { return desk-cstr-starts(cmd, "open ") }
+  if action == TERM-FETCH { return desk-cstr-eq(cmd, "fetch") }
+  if action == TERM-PWD { return desk-cstr-eq(cmd, "pwd") }
+  if action == TERM-ECHO { return desk-cstr-starts(cmd, "echo ") }
+  if action == TERM-UNAME { return desk-cstr-eq(cmd, "uname") }
+  if action == TERM-WC { return desk-cstr-starts(cmd, "wc ") }
+  if action == TERM-VRO {
+    if desk-cstr-eq(cmd, "vro") != 0 { return 1 }
+    return desk-cstr-starts(cmd, "vro ")
+  }
   return 0
 }
 

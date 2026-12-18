@@ -48,7 +48,7 @@ fn notes-open(name: Int) -> void {
   let readonly = 0
   if len < 0 {
     len = 0
-    if inode >= 0 || tab-count != 0 { readonly = 1; status = EDITOR-READ-FAILED }
+    if inode >= 0 { readonly = 1; status = EDITOR-READ-FAILED }
   } else if len != size || len == NOTES-MAX || reader-is-binary(buf, len) != 0 {
     readonly = 1
   }
@@ -116,7 +116,7 @@ fn notes-unchanged() -> Int {
   let doc = documents[tab]
   let inode = sf-lookup-path(doc.name)
   if inode != doc.inode { return 0 }
-  // Only the initial notes.txt tab can start without a backing file.
+  // A new draft can create its file only while the path is still absent.
   if inode < 0 { return 1 }
   if load64(sf-inode-addr(inode) + DSF-IN-CTIME) != doc.created { return 0 }
   return file-matches(doc.name, inode, doc.original)
