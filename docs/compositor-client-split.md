@@ -79,6 +79,14 @@ can submit that host record to the interpreter shared with Alpenglowed. A client
 reply never supplies the command or its arguments. Closing the window clears
 the draft. The transcript stays in the desktop for the session.
 
+Settings opens on Desktop Shell and keeps its tab in private memory. DRAW
+packs shell, layout, wallpaper, accent and left-column percentage into the
+low five bytes of the argument, in that order. Only a successful focused
+CLICK can request a change. The desktop records the last authorized sidebar
+selection and checks both reply words against the [control](../components/desktop/window-settings-controls.in)
+at the original point and extent. The guest cannot supply a new hit area.
+The desktop applies the preset, accent, shell, layout or split itself.
+
 Each client draws its own content using a read-only glyph atlas and up to
 8 MiB of RW/NX pixel pages. It sends create, attach, full damage and commit
 through a page channel. After user execution stops, [the supervisor](../components/runtime/window-surface.in)
@@ -106,6 +114,10 @@ and reopening from Files restores the same document pixels after each fault.
 In both shells Hex Inspector switches from `test.sci` to `README.md` and back,
 faults on a snapshot write and a read of Reader at `0x6B000040`, and recovers
 the original binary rows after each reopen.
+In both shells, the desktop rejects a Settings shell request from empty space
+and a value with extra high bits from a shell card. Settings then faults on
+a read of System Monitor at `0x68000040`. Reopening restores the Desktop Shell
+tab and a real card click switches desktops.
 Stock QEMU records CPL3 faults on a sibling code read, a supervisor read and
 a post-close pixel read. The check also compares Calculator pixels across focus
 changes and relaunch and rejects a commit wider than the assigned surface.

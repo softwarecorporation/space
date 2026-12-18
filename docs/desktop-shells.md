@@ -142,8 +142,10 @@ command is a separate 32-bit implementation with its own in-memory storage.
   membership. Minimizing preserves the record. Closing releases the slot,
   and creating a window replaces the whole record before assigning focus.
 - `components/desktop/window-terminal.in`: prompt editing, scrollback rendering and cursor.
-- `components/desktop/desktop-apps.in`: the command interpreter, Files, Text Editor,
-  Settings and the host side of the SCI window clients.
+- `components/desktop/desktop-apps.in`: the command interpreter, Files, Text Editor
+  and the host side of the SCI window clients.
+- `components/desktop/window-settings.in`: Settings tabs, input and rendering.
+  The desktop validates each requested change against the focused click.
 - `components/desktop/window-clocks.in`: UTC display, stopwatch state, hit testing
   and painting. The desktop samples the RTC; the supervisor supplies elapsed ticks.
 - `components/desktop/window-calc.in`: Calculator state, history, keypad and
@@ -184,9 +186,10 @@ loses the realm link to the new desktop. The original desktop shows Exited.
 
 ## Runtime Scope Note
 
-`app-desktop.sci`, Files, Text Editor and Settings still run at CPL0 on a cloned
+`app-desktop.sci`, Files and Text Editor still run at CPL0 on a cloned
 identity map with direct kernel imports. The desktop controls placement, chrome
-and focus. Calculator, Base Converter, Clocks, Calendar, Reader, Component Graph, Hex Inspector, System Monitor, Tasks and the Terminal frontend run
+and focus. Calculator, Base Converter, Clocks, Calendar, Reader, Component Graph,
+Hex Inspector, System Monitor, Tasks, Settings and the Terminal frontend run
 in separate [CPL3 window domains](compositor-client-split.md#native-sci-window-clients).
 The desktop can access their memory. Clients cannot access each other's
 private pages or call the desktop's privileged imports.
