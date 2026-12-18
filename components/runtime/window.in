@@ -4,7 +4,7 @@ import "../../protocol/window.in"
 import "window-surface.in"
 
 // A boot slot retains its empty user tree and private frames across launches.
-// The state page and Reader's snapshot persist between events until revocation.
+// State and file snapshots persist between events until revocation.
 const WINDOW-RETURN = 0x40006000
 const WINDOW-STACK = 0x4F000000
 const WINDOW-PAGES = 112
@@ -14,9 +14,11 @@ var window-radix-slot: Int = 0
 var window-clocks-slot: Int = 0
 var window-calendar-slot: Int = 0
 var window-reader-slot: Int = 0
-var window-reader-page: Int = 0
 var window-graph-slot: Int = 0
 var window-monitor-slot: Int = 0
+var window-hex-slot: Int = 0
+const WINDOW-FILE-PAGE = 88
+const WINDOW-STACK-FRAMES = 96
 
 fn window-load(kind: Int, base: Int, name: Int) -> Int {
   let image = boot-image-find(kind)
@@ -48,7 +50,7 @@ fn window-load(kind: Int, base: Int, name: Int) -> Int {
   // mov edi,eax; xor eax,eax; syscall. No native services or I/O privilege.
   store64(stub, 0x050fc031c789)
   domain-map-user-code(domain, WINDOW-RETURN, stub)
-  let slot = alloc(88 + WINDOW-PAGES * 8)
+  let slot = alloc(WINDOW-STACK-FRAMES + WINDOW-PAGES * 8)
   store64(slot, domain)
   store64(slot + 8, entry)
   store64(slot + 16, frame-alloc())
@@ -64,14 +66,16 @@ fn window-load(kind: Int, base: Int, name: Int) -> Int {
   domain-map-user-data(domain, WINDOW-RING, load64(slot + 48))
   domain-map-user-data(domain, WINDOW-MAIL, load64(slot + 16))
   domain-map-user-data(domain, WINDOW-STATE, load64(slot + 24))
-  if kind == BOOT-IMAGE-WINDOW-READER {
-    window-reader-page = frame-alloc()
-    domain-map-user-readonly(domain, READER-DATA, window-reader-page)
+  store64(slot + WINDOW-FILE-PAGE, 0)
+  if kind == BOOT-IMAGE-WINDOW-READER || kind == BOOT-IMAGE-WINDOW-HEX {
+    let snapshot = frame-alloc()
+    store64(slot + WINDOW-FILE-PAGE, snapshot)
+    domain-map-user-readonly(domain, WINDOW-SNAPSHOT, snapshot)
     window-map-mono(domain)
   }
   for i in 0..WINDOW-PAGES {
     let page = frame-alloc()
-    store64(slot + 88 + i * 8, page)
+    store64(slot + WINDOW-STACK-FRAMES + i * 8, page)
     domain-map-user-data(domain, WINDOW-STACK + i * 4096, page)
   }
   component-publish(component, domain)
@@ -128,14 +132,27 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
   let op = load64(message)
   if op < WINDOW-OPEN || op > WINDOW-BLUR { return -1 }
   let slot = window-calc-slot
-  if kind == BOOT-IMAGE-WINDOW-READER {
+  if kind == BOOT-IMAGE-WINDOW-READER || kind == BOOT-IMAGE-WINDOW-HEX {
+    slot = window-reader-slot
+    if kind == BOOT-IMAGE-WINDOW-HEX { slot = window-hex-slot }
     if op == WINDOW-PREVIEW || op == WINDOW-EVALUATE { return -1 }
     if op == WINDOW-OPEN || op == WINDOW-SET {
-      if message > COMP-HEAP-VIRT + COMP-HEAP-SIZE - WINDOW-SIZE - READER-LIMIT { return -1 }
       let count = load64(message + 8)
-      if count < -1 || count > READER-LIMIT || load8(message + 55) != 0 { return -1 }
+      let available = COMP-HEAP-VIRT + COMP-HEAP-SIZE - WINDOW-SIZE - message
+      if kind == BOOT-IMAGE-WINDOW-READER {
+        if available < READER-LIMIT || count < -1 || count > READER-LIMIT || load8(message + 55) != 0 { return -1 }
+      } else {
+        let files = load64(message + 16)
+        let selected = load64(message + 24)
+        if available < HEX-SIZE || count < -1 || count > HEX-LIMIT || files < 0 || files > HEX-FILES { return -1 }
+        if files == 0 {
+          if selected != 0 || count != 0 { return -1 }
+        } else if selected < 0 || selected >= files { return -1 }
+        for i in 0..files {
+          if load8(message + WINDOW-SIZE + HEX-LIMIT + (i + 1) * HEX-NAME - 1) != 0 { return -1 }
+        }
+      }
     }
-    slot = window-reader-slot
   } else if kind != BOOT-IMAGE-WINDOW-CALC {
     if op == WINDOW-PREVIEW || op == WINDOW-EVALUATE || op == WINDOW-SET { return -1 }
     if kind == BOOT-IMAGE-WINDOW-RADIX { slot = window-radix-slot }
@@ -157,6 +174,9 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     } else if kind == BOOT-IMAGE-WINDOW-READER {
       window-reader-slot = window-load(kind, 0x6B000000, "Reader")
       slot = window-reader-slot
+    } else if kind == BOOT-IMAGE-WINDOW-HEX {
+      window-hex-slot = window-load(kind, 0x69000000, "Hex Inspector")
+      slot = window-hex-slot
     } else if kind == BOOT-IMAGE-WINDOW-CLOCKS {
       window-clocks-slot = window-load(kind, 0x6F000000, "Clocks")
       slot = window-clocks-slot
@@ -215,15 +235,19 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     store64(mail + MONITOR-UPTIME, ticks-now() / 100)
     store64(mail + MONITOR-FREE, mem-heap-free() / 1048576)
   }
-  if kind == BOOT-IMAGE-WINDOW-READER && (op == WINDOW-OPEN || op == WINDOW-SET) {
-    mem-fill64(window-reader-page, 0, 512)
+  let snapshot = load64(slot + WINDOW-FILE-PAGE)
+  if snapshot != 0 && (op == WINDOW-OPEN || op == WINDOW-SET) {
+    mem-fill64(snapshot, 0, 512)
     let count = load64(message + 8)
-    if count > 0 { memcpy(window-reader-page, message + WINDOW-SIZE, count) }
+    if count > 0 { memcpy(snapshot, message + WINDOW-SIZE, count) }
+    if kind == BOOT-IMAGE-WINDOW-HEX {
+      memcpy(snapshot + HEX-LIMIT, message + WINDOW-SIZE + HEX-LIMIT, load64(message + 16) * HEX-NAME)
+    }
   } else if op == WINDOW-PREVIEW || op == WINDOW-EVALUATE || op == WINDOW-SET {
     mem-copy64(mail + 64, message + 64, 2)
     store8(mail + WINDOW-STATUS - 1, 0)
   }
-  store64(load64(slot + 88 + (WINDOW-PAGES - 2) * 8) + 4088, WINDOW-RETURN)
+  store64(load64(slot + WINDOW-STACK-FRAMES + (WINDOW-PAGES - 2) * 8) + 4088, WINDOW-RETURN)
   domain-switch(0)
   if op == WINDOW-DRAW { window-loan(slot, w, h) }
   let sp = WINDOW-STACK + (WINDOW-PAGES - 1) * 4096 - 8
@@ -232,7 +256,7 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
   store64(component + 56, 3)
   store64(component + 48, rc)
   domain-switch(parent)
-  for i in 0..WINDOW-PAGES { mem-fill64(load64(slot + 88 + i * 8), 0, 512) }
+  for i in 0..WINDOW-PAGES { mem-fill64(load64(slot + WINDOW-STACK-FRAMES + i * 8), 0, 512) }
   if rc == 0 && op == WINDOW-DRAW { rc = window-present(slot, message, w, h) }
   if rc == 0 {
     if op == WINDOW-OPEN { store64(slot + 32, parent) }

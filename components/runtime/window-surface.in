@@ -3,6 +3,7 @@ package space.kernel
 // Pack the same raster masks the desktop uses, without exporting the cache
 // records (which contain kernel pointers). Immutable across all clients.
 var window-font: Int = 0
+var window-mono: Int = 0
 
 fn window-copy-glyph(dst: Int, capacity: Int, cp: Int, px: Int) -> void {
   let glyph = ttf-get-glyph(cp, px)
@@ -17,22 +18,27 @@ fn window-copy-glyph(dst: Int, capacity: Int, cp: Int, px: Int) -> void {
 // One byte per code point in the mono face bank indexes the packed masks.
 // Slot zero is the fallback, independent of the font cache's eviction order.
 fn window-map-mono(domain: Int) -> void {
-  let bytes = 0x4000 + 256 * READER-GLYPH
+  let bytes = 0x4000 + 256 * MONO-GLYPH
+  if window-mono == 0 { window-mono = window-build-mono(bytes) }
+  let pages = bytes / 4096
+  for i in 0..pages { domain-map-user-readonly(domain, WINDOW-MONO + i * 4096, window-mono + i * 4096) }
+  return
+}
+
+fn window-build-mono(bytes: Int) -> Int {
   let atlas = (alloc(bytes + 4095) + 4095) & -4096
   mem-fill64(atlas, 0, bytes / 8)
   let masks = atlas + 0x4000
-  window-copy-glyph(masks, READER-GLYPH, TTF-MONO + 63, 16)
+  window-copy-glyph(masks, MONO-GLYPH, TTF-MONO + 63, 16)
   let index = 1
   for cp in 32..16384 {
     if index < 256 && ttf-map-char(TTF-MONO + cp) != 0 {
-      window-copy-glyph(masks + index * READER-GLYPH, READER-GLYPH, TTF-MONO + cp, 16)
+      window-copy-glyph(masks + index * MONO-GLYPH, MONO-GLYPH, TTF-MONO + cp, 16)
       store8(atlas + cp, index)
       index += 1
     }
   }
-  let pages = bytes / 4096
-  for i in 0..pages { domain-map-user-readonly(domain, READER-MONO + i * 4096, atlas + i * 4096) }
-  return
+  return atlas
 }
 
 fn window-map-font(domain: Int) -> void {
@@ -55,7 +61,8 @@ fn window-map-font(domain: Int) -> void {
 }
 
 fn window-revoke(slot: Int) -> void {
-  if slot == window-reader-slot { mem-fill64(window-reader-page, 0, 512) }
+  let snapshot = load64(slot + WINDOW-FILE-PAGE)
+  if snapshot != 0 { mem-fill64(snapshot, 0, 512) }
   store64(slot + 32, 0)
   store64(slot + 72, 0)
   store64(load64(slot + 40) + 56, 3)

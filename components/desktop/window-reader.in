@@ -32,7 +32,7 @@ fn reader-entry(mail: Int) -> Int {
     store64(READER-TOP, 0)
     store64(READER-LAST, 0)
     desk-cstr-copy(READER-NAME, mail + 24, 32)
-    store64(READER-BINARY, reader-is-binary(READER-DATA, arg))
+    store64(READER-BINARY, reader-is-binary(WINDOW-SNAPSHOT, arg))
   } else if op == WINDOW-KEY {
     let top = load64(READER-TOP)
     if arg == 128 && top > 0 { store64(READER-TOP, top - 1) }
@@ -44,12 +44,6 @@ fn reader-entry(mail: Int) -> Int {
   store64(mail + WINDOW-VALUE, load64(READER-TOP))
   if op == WINDOW-DRAW { return window-commit(load64(mail + 16), load64(mail + 24)) }
   return 0
-}
-
-fn reader-glyph(cp: Int) -> Int {
-  let index = 0
-  if cp < 0x4000 { index = load8(READER-MONO + cp) & 255 }
-  return READER-MONO + 0x4000 + index * READER-GLYPH
 }
 
 fn app-render-reader(x: Int, y: Int, w: Int, h: Int) -> void {
@@ -66,7 +60,7 @@ fn app-render-reader(x: Int, y: Int, w: Int, h: Int) -> void {
     desk-text-center(x, y + h / 2, w, msg, UI-BODY, app-muted())
     return
   }
-  let cell = load64(reader-glyph(32) + 16)
+  let cell = load64(window-mono-glyph(32) + 16)
   let cols = (w - 44) / cell
   let rows = (h - 96) / 22
   if rows < 1 || cols < 1 { return }
@@ -74,14 +68,14 @@ fn app-render-reader(x: Int, y: Int, w: Int, h: Int) -> void {
   let col = 0
   let pos = 0
   while pos < reader-len {
-    let unit = text-utf8-unit(READER-DATA, pos, reader-len - pos)
+    let unit = text-utf8-unit(WINDOW-SNAPSHOT, pos, reader-len - pos)
     let cp = unit >> 3
     pos += unit & 7
     if cp == 10 { row += 1; col = 0 }
     else if cp != 13 {
       if col >= cols { row += 1; col = 0 }
       if row >= reader-top && row < reader-top + rows && cp >= 32 {
-        window-paint-glyph(x + 22 + col * cell, y + 58 + (row - reader-top) * 22, reader-glyph(cp), app-fg())
+        window-paint-glyph(x + 22 + col * cell, y + 58 + (row - reader-top) * 22, window-mono-glyph(cp), app-fg())
       }
       col += 1
     }

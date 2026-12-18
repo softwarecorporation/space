@@ -19,7 +19,7 @@ sed '/^  let key = load64(mail + 8)/a\
   if op == WINDOW-KEY && key == 33 { store64(CALENDAR-MONTH, load64(0x6F000040)); return 0 }
 ' components/desktop/window-calendar.in > "$probe/components/desktop/window-calendar.in"
 sed '/^  let arg = load64(mail + 8)/a\
-  if op == WINDOW-KEY && arg == 33 { store8(READER-DATA, 0); return 0 }\
+  if op == WINDOW-KEY && arg == 33 { store8(WINDOW-SNAPSHOT, 0); return 0 }\
   if op == WINDOW-KEY && arg == 64 { store64(READER-TOP, load64(0x6D000040)); return 0 }
 ' components/desktop/window-reader.in > "$probe/components/desktop/window-reader.in"
 sed '/^  let arg = load64(mail + 8)/a\

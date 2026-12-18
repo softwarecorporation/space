@@ -45,6 +45,12 @@ fn desk-fill(x: Int, y: Int, w: Int, h: Int, color: Int) -> void {
   return
 }
 
+fn window-mono-glyph(cp: Int) -> Int {
+  let index = 0
+  if cp < 0x4000 { index = load8(WINDOW-MONO + cp) & 255 }
+  return WINDOW-MONO + 0x4000 + index * MONO-GLYPH
+}
+
 // The font loan contains only scalar metrics and copied coverage, never
 // font cache pointers. Blend into local pixels, including clipped long input.
 fn window-paint-glyph(x: Int, y: Int, glyph: Int, color: Int) -> void {

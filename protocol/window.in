@@ -32,18 +32,27 @@ const WINDOW-GRAPH-ROWS = 120
 const WINDOW-GRAPH-STRIDE = 56
 const WINDOW-MAIL = 0x40005000
 const WINDOW-STATE = 0x40008000
-// Reader OPEN and SET extend the host message with inline bytes. Only the
-// checked prefix reaches this read-only guest page, never a filesystem handle.
+// Each file viewer has its own read-only page at this address. OPEN and SET
+// carry inline bytes at +104. Hex adds fixed-width names after the byte area.
 const READER-LIMIT = 4096
-const READER-DATA = 0x40009000
-const READER-MONO = 0x72000000
-const READER-GLYPH = 512
+const HEX-LIMIT = 512
+const HEX-FILES = 16
+const HEX-NAME = 32
+const HEX-SIZE = 1024 // 512 data bytes and sixteen 32-byte names
+const WINDOW-SNAPSHOT = 0x40009000
+const WINDOW-MONO = 0x72000000
+const MONO-GLYPH = 512
 const WINDOW-RING = 0x70000000
 const WINDOW-PIXELS = 0x70001000
 const WINDOW-LIMIT = 0x800000
 const WINDOW-FONT = 0x71000000
 const WINDOW-BANKS = 10
 const WINDOW-GLYPH = 2048
+
+fn hex-row-visible(index: Int, height: Int) -> Int {
+  if 38 + index * 36 + 34 < height - 12 { return 1 }
+  return 0
+}
 
 fn window-font-size(bank: Int) -> Int {
   if bank == 0 { return 13 }
