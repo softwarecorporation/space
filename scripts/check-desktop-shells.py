@@ -305,6 +305,11 @@ def check_shells(args, short_tiles):
             click(1888, 750, "focus=System Monitor")
             send_and_wait_frame(b"\t\r", "month=202312")
             shot("calendar-reopened", lambda f: f.region(980, 766, 900, 260) == today.region(980, 766, 900, 260))
+            send_and_wait_frame(b"\t" + b"\x08" * 8 + b"graph\r", "focus=Component Graph")
+            send_and_wait_frame(b"!", "window: CPL3 activation aborted")
+            wait_for(serial, buf, "focus=Component Graph", timeout=10)
+            click(1888, 835, "focus=Calendar")
+            key_frame("right", "month=202401", "calendar-survived-graph")
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
             send_and_wait_frame(b"desktop alpenglowed\n", "desktop-sci: frame ready")
             pointer = (960, 540)
@@ -320,6 +325,8 @@ def check_shells(args, short_tiles):
                 shot(f"reader-restored-{key[0]}", lambda f: f.region(990, 830, 650, 80) == original)
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
             trace = (out_dir / "interrupts.log").read_text()
+            assert any("v=0e e=0004 i=0 cpl=3 IP=001b:000000006a" in line and "CR2=000000006c000040" in line
+                       for line in trace.splitlines()), "Component Graph could read Calendar text"
             assert any("v=0e e=0004 i=0 cpl=3 IP=001b:000000006c" in line and "CR2=000000006f000040" in line
                        for line in trace.splitlines()), "Calendar could read Clocks text"
             for error, address in (("0007", "40009000"), ("0004", "6d000040")):
@@ -370,10 +377,10 @@ def check_shells(args, short_tiles):
             loaded = shot("alpenglowed-graph-loaded")
             # Retiling moves the graph up 172 px. The object and domain stay
             # fixed, but the waiting window no longer shows the exited state.
-            # Clocks now owns the row above Calculator and stays exited.
-            assert loaded.region(986, 670, 897, 22) == before.region(986, 842, 897, 22)
-            assert loaded.region(986, 702, 550, 22) == before.region(986, 874, 550, 22)
-            assert max(loaded.region(1805, 702, 80, 22)) > 180 > max(before.region(1805, 874, 80, 22))
+            # Graph, desktop and Clocks stay fixed above Calculator.
+            assert loaded.region(986, 638, 897, 86) == before.region(986, 810, 897, 86)
+            assert loaded.region(986, 734, 550, 22) == before.region(986, 906, 550, 22)
+            assert max(loaded.region(1805, 734, 80, 22)) > 180 > max(before.region(1805, 906, 80, 22))
             pointer = (960, 540)
             click(1888, 835, "focus=Component Graph")
             closed = shot("alpenglowed-graph-closed")
@@ -392,15 +399,16 @@ def check_shells(args, short_tiles):
             def state(frame, row):
                 return frame.region(1805, 810 + row * 32, 80, 22)
 
-            # Independent pixel checks: the same desktop object moves four rows,
-            # loses its realm edge and returns. Reused launch buffers must not
-            # rename the two clock instances or the intervening sysinfo object.
-            assert max(name(before, 0)) > 180 and name(before, 0) == name(graph, 4) == name(graph, 0)
+            # The same viewer moves four rows and loses the realm edge to the
+            # new desktop. The previous desktop moves from row one to five.
+            assert max(name(before, 0)) > 180 and name(before, 0) == name(graph, 4) != name(graph, 0)
+            assert name(before, 1) == name(graph, 5) == name(graph, 0)
             assert before.region(986, 810, 290, 22) == graph.region(986, 938, 290, 22)
             assert max(graph.region(1560, 810, 100, 22)) > 100 > max(graph.region(1560, 938, 100, 22))
-            assert state(before, 0) == state(graph, 0) != state(graph, 4)
+            assert state(before, 0) == state(graph, 4) != state(graph, 0)
+            assert state(before, 1) == state(graph, 0) != state(graph, 5)
             assert len({name(graph, i) for i in range(4)}) == 3 and name(graph, 1) == name(graph, 3)
-            assert all(state(graph, i) == state(graph, 4) for i in (1, 2, 3))
+            assert all(state(graph, i) == state(graph, 5) for i in (1, 2, 3))
             down = key_frame("down", "focus=Component Graph", "graph-down")
             assert name(down, 0) == name(graph, 1)
             up = key_frame("up", "focus=Component Graph", "graph-up")

@@ -18,7 +18,7 @@ kernel-linked window demo establishes isolated SCI desktop services.
 
 ## Native SCI window clients
 
-On the standard image, Orbit and Alpenglowed use the same [five SCI clients](../sci-schema.md#desktop-window-images).
+On the standard image, Orbit and Alpenglowed use the same [SCI clients](../sci-schema.md#desktop-window-images).
 The host sends a [bounded request](../protocol/window.in) for each event. The
 supervisor checks the desktop domain and lease generation, gates keyboard and
 local pointer input on focus, and copies only the two reply words back. Launcher
@@ -44,6 +44,11 @@ reported bytes. Reader sees that page read-only and non-executable at
 the page. Reader wraps UTF-8 text using copied mono masks, renders the
 partial label and returns the snapshot length and first visible row.
 
+Component Graph receives a snapshot of up to 63 bound domains in its draw
+mailbox. The supervisor samples before entry, so the viewer sees itself as
+Loaded and the calling desktop as Running. The client can truncate its own
+copy of a name without changing the registry. It receives no graph grant.
+
 Each client draws its own content using a read-only glyph atlas and up to
 8 MiB of RW/NX pixel pages. It sends create, attach, full damage and commit
 through a page channel. After user execution stops, [the supervisor](../components/runtime/window-surface.in)
@@ -59,10 +64,12 @@ frame, returns `-2` and revokes the window just as it would on a fault. This
 budget covers client execution only. It assumes a functioning guest timer and
 does not bound kernel work or schedule other windows during the call.
 
-`scripts/check-window-isolation.sh` builds probe copies of the five clients.
+`scripts/check-window-isolation.sh` builds probe copies of the clients.
 In each shell Clocks faults on a read of Calculator's entry at `0x6D000040`.
 In Alpenglowed, Calendar crosses December into January, faults on a read of
 Clocks at `0x6F000040` and reopens with the original December pixels.
+Component Graph then faults reading Calendar at `0x6C000040`. Calendar still
+responds to the next month key in the same session.
 Reader faults on a snapshot write and a read of Calculator's entry. Closing
 and reopening from Files restores the same document pixels after each fault.
 Stock QEMU records CPL3 faults on a sibling code read, a supervisor read and

@@ -23,6 +23,7 @@ PROFILES = {
     'clocks': ('space.app/Clocks', 'clocks-entry'),
     'calendar': ('space.app/Calendar', 'calendar-entry'),
     'reader': ('space.app/Reader', 'reader-entry'),
+    'graph': ('space.app/ComponentGraph', 'graph-entry'),
 }
 
 

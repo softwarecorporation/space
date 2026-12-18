@@ -3,7 +3,7 @@ package space.app
 import "task-row.generated.in"
 
 // ============================================================================
-// Space SCI Native Desktop Apps (Part 2): Hex Inspector, Tasks, Component Graph
+// Space SCI Native Desktop Apps (Part 2): Hex Inspector, Tasks
 // ============================================================================
 
 const TASKS-MAX = 10
@@ -118,8 +118,6 @@ fn tasks-load() -> void {
 }
 
 fn apps-extra-init() -> void {
-  graph-name = desk-alloc(32)
-  graph-top = 0
   hex-buf = desk-alloc(HEX-BUF-MAX + 16)
   hex-line = desk-alloc(96)
   hex-sel = 0
@@ -398,87 +396,6 @@ fn app-key-tasks(ch: Int) -> void {
     tasks-input-len += 1
     store8(tasks-input + tasks-input-len, 0)
     desk-dirty = 1
-  }
-  return
-}
-
-// ============================================================================
-// 10. Component Graph: domain bindings and the realm's current object link
-// ============================================================================
-
-interrupt fn component-graph-read(domain: Int, field: Int) -> Int {}
-var graph-name: Int = 0
-var graph-top: Int = 0
-var graph-last: Int = 0
-
-fn app-render-graph(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
-  desk-fill(cx, cy, cw, ch, app-bg())
-  let high = component-graph-read(0, 0)
-  let count = 0
-  let d = high
-  while d > 0 {
-    if component-graph-read(d, 0) > 0 { count += 1 }
-    d -= 1
-  }
-  if ch < 30 { return }
-  if high < 0 { desk-text(cx + 18, cy + 10, "Graph access denied", 14, app-muted()); return }
-  if count == 0 { desk-text(cx + 18, cy + 10, "No bound components", 14, app-muted()); return }
-  let step = 46
-  if ch < 330 { step = 32 }
-  let rows = (ch - 48) / step
-  if rows < 1 || cw < 410 { desk-text(cx + 18, cy + 10, "Enlarge to view graph", 14, app-muted()); return }
-  graph-last = count - rows
-  if graph-last < 0 { graph-last = 0 }
-  if graph-top > graph-last { graph-top = graph-last }
-  let left = cx + 22
-  let right = cx + cw - 22
-  let node = left + cw / 4
-  let name = node + 70
-  let link = right - cw / 3
-  desk-text(left, cy + 12, "Domain", 13, app-muted())
-  desk-text(node, cy + 12, "Object", 13, app-muted())
-  desk-text(name, cy + 12, "Component", 13, app-muted())
-  if graph-last > 0 && cw > 640 { desk-text(link, cy + 12, "Up / Down to scroll", 13, app-muted()) }
-  desk-text-right(right, cy + 12, "State", 13, app-muted())
-  let seen = 0
-  d = high
-  while d > 0 && seen < graph-top + rows {
-    let id = component-graph-read(d, 0)
-    if id > 0 && seen >= graph-top {
-      let state = component-graph-read(d, 1)
-      let realm = component-graph-read(d, 2)
-      let n = 0
-      while n < 31 {
-        let b = component-graph-read(d, 3 + n)
-        if b <= 0 { break }
-        store8(graph-name + n, b)
-        n += 1
-      }
-      store8(graph-name + n, 0)
-      let top = cy + 38 + (seen - graph-top) * step
-      let y = top + (step - 15) / 2
-      desk-hline(left, top, right - left, app-border())
-      desk-text-dec(left, y, d, 15, app-fg())
-      desk-hline(left + 36, y + 8, node - left - 62, app-muted())
-      desk-text(node - 30, y, "→", 15, app-muted())
-      desk-text-dec(node, y, id, 15, app-fg())
-      let end = right - 80
-      if realm > 0 && cw > 640 {
-        end = link - 12
-        let w = desk-text(link, y, "←  Realm ", 15, app-muted())
-        desk-text-dec(link + w, y, realm, 15, app-muted())
-      }
-      while n > 0 && desk-text-w(graph-name, 15) > end - name {
-        n -= 1
-        store8(graph-name + n, 0)
-      }
-      desk-text(name, y, graph-name, 15, app-fg())
-      if state == 1 { desk-text-right(right, y, "Loaded", 15, app-fg()) }
-      if state == 2 { desk-text-right(right, y, "Running", 15, desk-accent()) }
-      if state == 3 { desk-text-right(right, y, "Exited", 15, app-muted()) }
-    }
-    if id > 0 { seen += 1 }
-    d -= 1
   }
   return
 }

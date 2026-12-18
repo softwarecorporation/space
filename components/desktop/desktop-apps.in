@@ -239,6 +239,7 @@ fn apps-init() -> void {
 
   clock-view = desk-alloc(WINDOW-SIZE)
   calendar-view = desk-alloc(WINDOW-SIZE)
+  graph-view = desk-alloc(WINDOW-SIZE)
   return
 }
 
@@ -717,6 +718,7 @@ var calc-view: Int = 0
 var radix-view: Int = 0
 var clock-view: Int = 0
 var calendar-view: Int = 0
+var graph-view: Int = 0
 var calc-query: Int = 0
 
 fn window-message(role: Int) -> Int {
@@ -724,6 +726,7 @@ fn window-message(role: Int) -> Int {
   if role == APP-RADIX { return radix-view }
   if role == APP-CLOCK { return clock-view }
   if role == APP-CALENDAR { return calendar-view }
+  if role == APP-GRAPH { return graph-view }
   return calc-view
 }
 
@@ -732,6 +735,7 @@ fn window-kind(role: Int) -> Int {
   if role == APP-RADIX { return BOOT-IMAGE-WINDOW-RADIX }
   if role == APP-CLOCK { return BOOT-IMAGE-WINDOW-CLOCKS }
   if role == APP-CALENDAR { return BOOT-IMAGE-WINDOW-CALENDAR }
+  if role == APP-GRAPH { return BOOT-IMAGE-WINDOW-GRAPH }
   if role == APP-CALC { return BOOT-IMAGE-WINDOW-CALC }
   return 0
 }
@@ -1092,7 +1096,6 @@ fn app-render(role: Int, cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   if role == APP-SETTINGS { app-render-settings(cx, cy, cw, ch); return }
   if role == APP-HEX { app-render-hex(cx, cy, cw, ch); return }
   if role == APP-TASKS { app-render-tasks(cx, cy, cw, ch); return }
-  app-render-graph(cx, cy, cw, ch)
   return
 }
 
@@ -1114,12 +1117,6 @@ fn app-key(role: Int, ch: Int) -> void {
     else if ch == 131 && files-sel + 1 < files-count { files-sel += 1 }
     else { return }
     files-load-preview()
-    desk-dirty = 1
-    return
-  }
-  if role == APP-GRAPH {
-    if ch == 128 && graph-top > 0 { graph-top -= 1 }
-    if ch == 131 && graph-top < graph-last { graph-top += 1 }
     desk-dirty = 1
     return
   }

@@ -87,7 +87,7 @@ std_only = ["user-hello.sci", "user-echo.sci", "dynmod.sci", "app-desktop.sci"]
 
 for name, entry in [("window-calc.sci", 0x6D000040), ("window-radix.sci", 0x6E000040),
                     ("window-clocks.sci", 0x6F000040), ("window-calendar.sci", 0x6C000040),
-                    ("window-reader.sci", 0x6B000040)]:
+                    ("window-reader.sci", 0x6B000040), ("window-graph.sci", 0x6A000040)]:
     window = build / name
     _, imports = inspect_sci(window)
     assert not imports, f"{name} imports trusted code: {imports}"

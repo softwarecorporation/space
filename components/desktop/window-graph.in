@@ -1,0 +1,92 @@
+package space.app
+
+import "../../protocol/window.in"
+import "window-paint.in"
+
+component ComponentGraph {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+  capability memory: PixelMemory(map)
+  capability display: PixelDisplay(present)
+  export entry: GraphEntry
+}
+
+interface GraphEntry { fn graph-entry(mail: Int) -> Int }
+
+const GRAPH-TOP = WINDOW-STATE
+const GRAPH-NUM = WINDOW-STATE + 8
+
+fn graph-number(x: Int, y: Int, value: Int) -> void {
+  desk-fmt-dec(GRAPH-NUM, value)
+  desk-text(x, y, GRAPH-NUM, 15, app-fg())
+  return
+}
+
+fn graph-entry(mail: Int) -> Int {
+  let op = load64(mail)
+  let first = load64(GRAPH-TOP)
+  if op == WINDOW-OPEN || op == WINDOW-CLICK { return 0 }
+  if op == WINDOW-KEY {
+    let key = load64(mail + 8)
+    if key == 128 && first > 0 { store64(GRAPH-TOP, first - 1) }
+    if key == 131 { store64(GRAPH-TOP, first + 1) }
+    return 0
+  }
+  if op != WINDOW-DRAW { return -1 }
+  let w = load64(mail + 16)
+  let h = load64(mail + 24)
+  let count = load64(mail + WINDOW-GRAPH-COUNT)
+  desk-fill(0, 0, w, h, app-bg())
+  let step = 46
+  if h < 330 { step = 32 }
+  let rows = (h - 48) / step
+  if count < 0 { desk-text(18, 10, "Graph access denied", 14, app-muted()) }
+  else if count == 0 { desk-text(18, 10, "No bound components", 14, app-muted()) }
+  else if rows < 1 || w < 410 { desk-text(18, 10, "Enlarge to view graph", 14, app-muted()) }
+  else {
+    if first + rows > count { first = count - rows }
+    if first < 0 { first = 0 }
+    store64(GRAPH-TOP, first)
+    let right = w - 22
+    let node = 22 + w / 4
+    let name = node + 70
+    let link = right - w / 3
+    desk-text(22, 12, "Domain", 13, app-muted())
+    desk-text(node, 12, "Object", 13, app-muted())
+    desk-text(name, 12, "Component", 13, app-muted())
+    if count > rows && w > 640 { desk-text(link, 12, "Up / Down to scroll", 13, app-muted()) }
+    desk-text-right(right, 12, "State", 13, app-muted())
+    let i = first
+    while i < count && i < first + rows {
+      let row = mail + WINDOW-GRAPH-ROWS + i * WINDOW-GRAPH-STRIDE
+      let state = load32(row + 4)
+      let realm = load64(row + 16)
+      let label = row + 24
+      let top = 38 + (i - first) * step
+      let y = top + (step - 15) / 2
+      desk-hline(22, top, right - 22, app-border())
+      graph-number(22, y, load32(row))
+      desk-hline(58, y + 8, node - 84, app-muted())
+      desk-text(node - 30, y, ">", 15, app-muted())
+      graph-number(node, y, load64(row + 8))
+      let end = right - 80
+      if realm > 0 && w > 640 {
+        end = link - 12
+        let width = desk-text(link, y, "<-- Realm ", 15, app-muted())
+        graph-number(link + width, y, realm)
+      }
+      let n = desk-cstr-len(label, 31)
+      while n > 0 && desk-text-w(label, 15) > end - name {
+        n -= 1
+        store8(label + n, 0)
+      }
+      desk-text(name, y, label, 15, app-fg())
+      if state == 1 { desk-text-right(right, y, "Loaded", 15, app-fg()) }
+      if state == 2 { desk-text-right(right, y, "Running", 15, desk-accent()) }
+      if state == 3 { desk-text-right(right, y, "Exited", 15, app-muted()) }
+      i += 1
+    }
+  }
+  return window-commit(w, h)
+}

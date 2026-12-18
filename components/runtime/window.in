@@ -15,6 +15,7 @@ var window-clocks-slot: Int = 0
 var window-calendar-slot: Int = 0
 var window-reader-slot: Int = 0
 var window-reader-page: Int = 0
+var window-graph-slot: Int = 0
 
 fn window-load(kind: Int, base: Int, name: Int) -> Int {
   let image = boot-image-find(kind)
@@ -84,6 +85,37 @@ fn window-return-trap(frame: Int) -> Int {
   return 1
 }
 
+// Sample while the caller is still the authorized desktop. The client gets
+// a disposable copy, never a live object pointer or a graph selector syscall.
+fn window-graph-snapshot(mail: Int) -> void {
+  let d = component-graph-read(0, 0)
+  store64(mail + WINDOW-GRAPH-COUNT, -1)
+  if d < 0 || d > (4096 - WINDOW-GRAPH-ROWS) / WINDOW-GRAPH-STRIDE { return }
+  let count = 0
+  while d > 0 {
+    let id = component-graph-read(d, 0)
+    if id > 0 {
+      let row = mail + WINDOW-GRAPH-ROWS + count * WINDOW-GRAPH-STRIDE
+      store32(row, d)
+      store32(row + 4, component-graph-read(d, 1))
+      store64(row + 8, id)
+      store64(row + 16, component-graph-read(d, 2))
+      let n = 0
+      while n < 31 {
+        let b = component-graph-read(d, 3 + n)
+        if b <= 0 { break }
+        store8(row + 24 + n, b)
+        n += 1
+      }
+      store8(row + 24 + n, 0)
+      count += 1
+    }
+    d -= 1
+  }
+  store64(mail + WINDOW-GRAPH-COUNT, count)
+  return
+}
+
 fn sci-window-call(kind: Int, message: Int) -> Int {
   let parent = domain-get-current()
   if parent <= 0 { return -1 }
@@ -108,6 +140,7 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     if kind == BOOT-IMAGE-WINDOW-RADIX { slot = window-radix-slot }
     else if kind == BOOT-IMAGE-WINDOW-CLOCKS { slot = window-clocks-slot }
     else if kind == BOOT-IMAGE-WINDOW-CALENDAR { slot = window-calendar-slot }
+    else if kind == BOOT-IMAGE-WINDOW-GRAPH { slot = window-graph-slot }
     else { return -1 }
   }
   if slot == 0 {
@@ -125,9 +158,12 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     } else if kind == BOOT-IMAGE-WINDOW-CLOCKS {
       window-clocks-slot = window-load(kind, 0x6F000000, "Clocks")
       slot = window-clocks-slot
-    } else {
+    } else if kind == BOOT-IMAGE-WINDOW-CALENDAR {
       window-calendar-slot = window-load(kind, 0x6C000000, "Calendar")
       slot = window-calendar-slot
+    } else {
+      window-graph-slot = window-load(kind, 0x6A000000, "Component Graph")
+      slot = window-graph-slot
     }
     domain-switch(parent)
     if slot == 0 { return -1 }
@@ -169,6 +205,7 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     if kind == BOOT-IMAGE-WINDOW-CLOCKS { store64(mail + WINDOW-TICKS, ticks-now()) }
   }
   mem-copy64(mail, message, 8)
+  if kind == BOOT-IMAGE-WINDOW-GRAPH && op == WINDOW-DRAW { window-graph-snapshot(mail) }
   if kind == BOOT-IMAGE-WINDOW-READER && (op == WINDOW-OPEN || op == WINDOW-SET) {
     mem-fill64(window-reader-page, 0, 512)
     let count = load64(message + 8)

@@ -387,8 +387,10 @@ The loader binds this view only while the root launches the packaged desktop.
 `component-graph-read` rechecks the root's `cap-graph` against the realm and
 the caller's current slot against that running desktop object on every read.
 It returns only the domain bound, object IDs, state or one printable name byte
-at a time. Denial returns `-1` even for the bound. The desktop receives no
-graph or channel grant. This check governs the query, not arbitrary CPL0 code.
+at a time. Denial returns `-1` even for the bound. The supervisor copies these
+fields into the viewer's private [draw mailbox](protocol/window.in) before
+entering CPL3. Neither the desktop nor the viewer receives a graph or channel
+grant. This check governs the query, not arbitrary CPL0 code.
 
 ---
 
@@ -519,7 +521,7 @@ Preinstalled apps (boot-image kinds 9–13, 15–19, and 50–53 packed into bot
 | 51 | wc | line, word, byte, and longest-line counts (`components/text/text-count.in`) | serial+fs |
 | 52 | tree | recursive SpaciousFS directory tree listing | serial+fs |
 | 53 | diff | line-by-line comparison of two SpaciousFS files | serial+fs |
-| 54–58 | [window clients](sci-schema.md#desktop-window-images) | Calculator, Base Converter, Clocks, Calendar and Reader in separate CPL3 domains (`standard.bin`) | memory+display |
+| 54–59 | [window clients](sci-schema.md#desktop-window-images) | Calculator, Base Converter, Clocks, Calendar, Reader and Component Graph in separate CPL3 domains (`standard.bin`) | memory+display |
 
 `scripts/check-image-variants.sh` boots both images and drives every CLI app,
 pinning deterministic outputs (prime count 9592, checksums, counts, diffs,

@@ -136,6 +136,7 @@ fn wm-seat-focus() -> void {
   wm-seat-role(APP-CLOCK)
   wm-seat-role(APP-CALENDAR)
   wm-seat-role(APP-READER)
+  wm-seat-role(APP-GRAPH)
   return
 }
 

@@ -15,13 +15,16 @@ for path, names in [
     ('core/object.in', ['cap-has-rights', 'cap-check', 'cap-revoke', 'obj-id', 'obj-link']),
     ('core/libc.in', ['strncpy']),
     ('runtime/supervisor.in', ['component-publish', 'component-graph-read']),
+    ('runtime/window.in', ['window-graph-snapshot']),
 ]:
     text = (root / path).read_text()
     for name in names:
         start = text.index('fn ' + name + '(')
         functions.append(text[start:text.index('\n}', start) + 2])
 
-source = 'var memory:[Int]=[' + ','.join(['0'] * 2048) + '];\n' + '''
+layout = (root.parent / 'protocol/window.in').read_text().splitlines()
+source = '\n'.join(line for line in layout if line.startswith('const WINDOW-GRAPH-')) + '\n'
+source += 'var memory:[Int]=[' + ','.join(['0'] * 2048) + '];\n' + '''
 const DOMAIN-ACTIVE=1; const MAX-DOMAINS=64;
 var domain-table:Int=100; var domain-count:Int=4; var caller:Int=3;
 var cap-table-base:Int=300; var cap-count:Int=3; var current-cap:Int=2;
@@ -31,11 +34,14 @@ fn domain-get-current()->Int{return caller;}
 fn cap-graph()->Int{return 8;}
 fn load64(p:Int)->Int{return memory[p];}
 fn store64(p:Int,v:Int)->Void{memory[p]=v;}
+fn store32(p:Int,v:Int)->Void{memory[p]=v;}
 fn load8(p:Int)->Int{return memory[p];}
 fn store8(p:Int,v:Int)->Void{memory[p]=v;}
 fn alloc(n:Int)->Int{let p=heap;heap+=n;return p;}
 ''' + '\n'.join(functions) + '''
 fn denied()->Int{
+  window-graph-snapshot(1500);
+  if load64(1612)!=-1{return 0;}
   let d=0;
   while d<5 {
     let f=-1;
@@ -59,6 +65,11 @@ fn main()->Int{
   if component-graph-read(1,1)!=1 || component-graph-read(3,1)!=2{return 2;}
   if component-graph-read(1,3)!=65 || component-graph-read(1,4)!=63 || component-graph-read(3,3)!=66{return 3;}
   if component-graph-read(3,2)!=9 || component-graph-read(1,2)!=0{return 4;}
+  window-graph-snapshot(1500);
+  if load64(1612)!=2 || load64(1620)!=3 || load64(1624)!=2 || load64(1628)!=52 || load64(1636)!=9{return 15;}
+  if load64(1676)!=1 || load64(1684)!=41 || load8(1700)!=65 || load8(1701)!=63 || load8(1702)!=0{return 16;}
+  store8(1700,90);
+  if component-graph-read(1,3)!=65{return 17;}
   obj-link(500,600);store64(656,3);
   if component-graph-read(3,2)!=0 || component-graph-read(1,2)!=9 || component-graph-read(1,1)!=3{return 5;}
   if component-graph-read(-1,0)!=0 || component-graph-read(2,0)!=0 || component-graph-read(4,0)!=0 || component-graph-read(1,34)!=0{return 6;}

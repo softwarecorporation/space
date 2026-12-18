@@ -20,6 +20,11 @@ const WINDOW-SIZE = 104
 // draws also receive seconds since midnight in the low word. Only Clocks
 // receives a 100 Hz sample in the guest mailbox.
 const WINDOW-TICKS = 104
+// Graph draw: signed row count followed by up to 63 records. Each holds
+// domain/state (u32), object/realm IDs (u64) and a 32-byte terminated name.
+const WINDOW-GRAPH-COUNT = 112
+const WINDOW-GRAPH-ROWS = 120
+const WINDOW-GRAPH-STRIDE = 56
 const WINDOW-MAIL = 0x40005000
 const WINDOW-STATE = 0x40008000
 // Reader OPEN and SET extend the host message with inline bytes. Only the
@@ -32,7 +37,7 @@ const WINDOW-RING = 0x70000000
 const WINDOW-PIXELS = 0x70001000
 const WINDOW-LIMIT = 0x800000
 const WINDOW-FONT = 0x71000000
-const WINDOW-BANKS = 9
+const WINDOW-BANKS = 10
 const WINDOW-GLYPH = 2048
 
 fn window-font-size(bank: Int) -> Int {
@@ -44,5 +49,6 @@ fn window-font-size(bank: Int) -> Int {
   if bank == 5 { return 12 }
   if bank == 6 { return 14 }
   if bank == 7 { return 34 }
-  return 46
+  if bank == 8 { return 46 }
+  return 15
 }
