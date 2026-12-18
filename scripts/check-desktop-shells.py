@@ -250,6 +250,8 @@ def check_shells(args, short_tiles):
             click(1100, 80, "focus=Calculator")
             assert shot("refocused").region(1000, 120, 306, 96) == answer.region(1000, 120, 306, 96)
             send_and_wait_frame(b"!", "window: CPL3 activation aborted")
+            # The abort precedes repaint. A half-cleared framebuffer also loses the result.
+            wait_for(serial, buf, "focus=Calculator", timeout=10)
             failed = shot("fault", lambda f: f.region(1190, 180, 116, 36) != answer.region(1190, 180, 116, 36))
             click(1310, 80, "focus=System Monitor")
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
