@@ -203,6 +203,7 @@ fn fb-draw-char(x:Int,y:Int,ch:Int,c:Int)->Void{return;}
             "text-glyph-advance",
             "text-utf8-decode",
             "text-utf8-bounded",
+            "text-utf8-unit",
             "text-font-code",
             "text-pair-px",
             "text-measure-run",

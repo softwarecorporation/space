@@ -20,59 +20,54 @@ fn text-utf8-decode(str: Int, idx: Int) -> Int {
 }
 
 fn text-utf8-bounded(str: Int, idx: Int, remaining: Int) -> Int {
-  text-utf8-bytes = 1
-  if remaining <= 0 { text-utf8-bytes = 0; return 0 }
+  let unit = text-utf8-unit(str, idx, remaining)
+  text-utf8-bytes = unit & 7
+  return unit >> 3
+}
+
+// RX-only SCI clients need the byte count without writing a global.
+fn text-utf8-unit(str: Int, idx: Int, remaining: Int) -> Int {
+  if remaining <= 0 { return 0 }
   let b0 = load8(str + idx) & 0xFF
-  if b0 == 0 {
-    text-utf8-bytes = 0
-    return 0
-  }
-  if b0 < 0x80 {
-    text-utf8-bytes = 1
-    return b0
-  }
+  if b0 == 0 { return 0 }
+  if b0 < 0x80 { return (b0 << 3) | 1 }
+  let invalid = (TEXT-CP-REPLACEMENT << 3) | 1
   // 2-byte sequence: 110xxxxx 10xxxxxx (0xC2..0xDF)
   if remaining >= 2 && b0 >= 0xC2 && b0 <= 0xDF {
     let b1 = load8(str + idx + 1) & 0xFF
     if (b1 & 0xC0) == 0x80 {
-      text-utf8-bytes = 2
-      return ((b0 & 0x1F) << 6) | (b1 & 0x3F)
+      let cp = ((b0 & 0x1F) << 6) | (b1 & 0x3F)
+      return (cp << 3) | 2
     }
-    text-utf8-bytes = 1
-    return TEXT-CP-REPLACEMENT
+    return invalid
   }
   // 3-byte sequence: 1110xxxx 10xxxxxx 10xxxxxx (0xE0..0xEF)
   if remaining >= 3 && b0 >= 0xE0 && b0 <= 0xEF {
     let b1 = load8(str + idx + 1) & 0xFF
-    if b1 == 0 { return TEXT-CP-REPLACEMENT }
+    if b1 == 0 { return invalid }
     let b2 = load8(str + idx + 2) & 0xFF
     if (b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80 {
       let cp = ((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F)
       if cp >= 0x800 && (cp < 0xD800 || cp > 0xDFFF) {
-        text-utf8-bytes = 3
-        return cp
+        return (cp << 3) | 3
       }
     }
-    text-utf8-bytes = 1
-    return TEXT-CP-REPLACEMENT
+    return invalid
   }
   // 4-byte sequence: 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx (0xF0..0xF4)
   if remaining >= 4 && b0 >= 0xF0 && b0 <= 0xF4 {
     let b1 = load8(str + idx + 1) & 0xFF
-    if b1 == 0 { return TEXT-CP-REPLACEMENT }
+    if b1 == 0 { return invalid }
     let b2 = load8(str + idx + 2) & 0xFF
-    if b2 == 0 { return TEXT-CP-REPLACEMENT }
+    if b2 == 0 { return invalid }
     let b3 = load8(str + idx + 3) & 0xFF
     if (b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80 && (b3 & 0xC0) == 0x80 {
       let cp = ((b0 & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F)
       if cp >= 0x10000 && cp <= 0x10FFFF {
-        text-utf8-bytes = 4
-        return cp
+        return (cp << 3) | 4
       }
     }
-    text-utf8-bytes = 1
-    return TEXT-CP-REPLACEMENT
+    return invalid
   }
-  text-utf8-bytes = 1
-  return TEXT-CP-REPLACEMENT
+  return invalid
 }
