@@ -39,7 +39,7 @@ body {
 .desktop a { color: #fafafa; text-underline-offset: .22em; }
 .desktop footer span:last-child { margin-left: auto; }
 .desktop section { display: grid; place-items: center; container-type: size; }
-#display { width: min(100cqw, 177.7778cqh); aspect-ratio: 16/9; }
+#display { position: relative; width: min(100cqw, 177.7778cqh); aspect-ratio: 16/9; }
 #display canvas {
   width: 100% !important;
   height: 100% !important;
@@ -47,7 +47,8 @@ body {
   cursor: default;
   outline-offset: -1px;
 }
-#display canvas:focus-visible { outline: 1px solid #74747b; }
+#display canvas[aria-hidden] { position: absolute; inset: 0; pointer-events: none; }
+#display canvas:focus-visible, #display canvas:focus-visible + canvas { outline: 1px solid #74747b; }
 #startup button { font: inherit; margin-left: .6em; padding: .5em 1em; }
 
 @media (max-width: 850px), (max-height: 500px) {

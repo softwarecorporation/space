@@ -18,6 +18,10 @@ bun run dev
 
 At the serial prompt, the browser pauses automatic VGA sampling and sends `desktop orbit host-pointer`. It copies VGA pixels synchronously at `desktop-sci: frame ready` and each `desktop-sci: frame done` line. Sampling on an independent browser timer can expose the wallpaper while Space is still drawing windows. The host draws the cursor, sends settled hover positions and coalesces drag motion between frames. Button presses and releases send their coordinates immediately.
 
+For a 32-bit linear SVGA frame at offset zero, `desktop.js` uploads the visible BGRX bytes from the pinned emulator's `svga_memory` to one WebGL2 texture. The fragment shader flips the rows, exchanges red and blue and sets opaque alpha. This skips v86's Wasm pixel conversion. Space still draws the desktop in software and uploads a full frame per marker. The browser chooses the graphics backend.
+
+The original canvas owns input throughout. If WebGL2 is unavailable, the mode changes or the context is lost, the next completed frame uses v86's 2D adapter. When upgrading v86, check the memory layout against `src/vga.js`, drag a window, switch shells and force context loss with `WEBGL_lose_context` on the overlay. Dismiss the command bar and verify that the same session responds on the original canvas.
+
 To reproduce the vendored emulator, run `sh scripts/rebuild-v64.sh /tmp/space-v64-new` with a new output path and the tool versions listed in the script. It checks both SHA-256 hashes. Keep the notices in `public/v64/LICENSE.txt` with the runtime.
 
 `scripts/build-space-v86-32.sh` builds the separate console:

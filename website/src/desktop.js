@@ -104,6 +104,70 @@ function connectInput() {
   };
 }
 
+// The pinned v86 adapter normally converts BGRX to RGBA in Wasm before
+// putImageData. Sample its linear scanout directly on completed frames only.
+function createScanout(vga) {
+  const { width, height } = canvas;
+  const compatible = () => vga?.svga_enabled && vga.svga_bpp === 32 &&
+    vga.svga_width === width && vga.svga_height === height &&
+    vga.svga_offset === 0 && vga.svga_memory?.length >= width * height * 4;
+  if (!compatible()) return;
+
+  const output = document.createElement("canvas");
+  output.width = width;
+  output.height = height;
+  const gl = output.getContext("webgl2", {
+    alpha: false, antialias: false, depth: false, failIfMajorPerformanceCaveat: true,
+  });
+  if (!gl) return;
+
+  const program = gl.createProgram();
+  if (!program) return;
+  function attach(type, source) {
+    const shader = gl.createShader(type);
+    if (!shader) return;
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    gl.attachShader(program, shader);
+    gl.deleteShader(shader);
+  }
+  attach(gl.VERTEX_SHADER, `#version 300 es
+    void main() {
+      vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+      gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+    }`);
+  attach(gl.FRAGMENT_SHADER, `#version 300 es
+    precision highp float;
+    uniform highp sampler2D screen;
+    out vec4 color;
+    void main() {
+      ivec2 p = ivec2(gl_FragCoord.xy);
+      p.y = textureSize(screen, 0).y - 1 - p.y;
+      color = vec4(texelFetch(screen, p, 0).bgr, 1.0);
+    }`);
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
+  gl.useProgram(program);
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
+  if (gl.getError() !== gl.NO_ERROR) return;
+
+  // Keep v86's 2D canvas as the focus and pointer target, including on loss.
+  output.setAttribute("aria-hidden", "true");
+  display.append(output);
+  return () => {
+    if (!compatible() || gl.isContextLost()) {
+      output.remove();
+      return false;
+    }
+    // v86 recreates the view when the Wasm memory grows.
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE,
+      vga.svga_memory.subarray(0, width * height * 4));
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    return true;
+  };
+}
+
 async function boot() {
   const { V86 } = await import("/v64/libv86.mjs");
   vm = new V86({
@@ -124,18 +188,25 @@ async function boot() {
   let line = "";
   let launched = false;
   let flushDrag;
+  let scanout;
+  function present() {
+    if (scanout?.()) return;
+    scanout = undefined;
+    vm.screen_adapter.update_graphical();
+  }
   vm.add_listener("serial0-output-byte", byte => {
     if (byte === 13) return;
     if (byte === 10) {
       if (line === "desktop-sci: frame ready") {
         clearTimeout(timeout);
         window.removeEventListener("unhandledrejection", bootError);
-        vm.screen_adapter.update_graphical();
+        scanout = createScanout(vm.v86?.cpu?.devices?.vga);
+        present();
         startup.hidden = true;
         display.hidden = false;
         flushDrag = connectInput();
       } else if (line.startsWith("desktop-sci: frame done ")) {
-        vm.screen_adapter.update_graphical();
+        present();
         flushDrag();
       } else if (line === "desktop-sci: exited") {
         stop("Desktop closed.");

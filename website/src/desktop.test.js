@@ -9,11 +9,20 @@ test("present only completed desktop frames and preserve the final drag position
   };
   const display = { hidden: true, querySelector: () => canvas };
   const startup = { querySelector: () => ({}) };
-  globalThis.document = { querySelector: id => ({ "#display": display, "#startup": startup })[id] ?? {} };
+  const getContext = mock(() => null);
+  globalThis.document = {
+    querySelector: id => ({ "#display": display, "#startup": startup })[id] ?? {},
+    createElement: () => ({ getContext }),
+  };
   globalThis.window = new EventTarget();
   const events = [];
   let output;
+  const vga = {
+    svga_enabled: true, svga_bpp: 32, svga_offset: 0,
+    svga_width: 1920, svga_height: 1080, svga_memory: { length: 16 << 20 },
+  };
   class Guest {
+    v86 = { cpu: { devices: { vga } } };
     screen_adapter = { pause: () => events.push("pause"), update_graphical: () => events.push("paint") };
     bus = { send: (name, data) => events.push([name, ...data]) };
     serial0_send(command) { events.push(command); }
@@ -30,7 +39,9 @@ test("present only completed desktop frames and preserve the final drag position
     output("space> desktop orbit host-pointer\r\ndesktop-sci: ready mode=orbit\r\n");
     expect(events).toEqual(["pause", "desktop orbit host-pointer\n"]);
     expect(display.hidden).toBe(true);
+    expect(getContext).not.toHaveBeenCalled();
     output("desktop-sci: frame ready\r\n");
+    expect(getContext).toHaveBeenCalledWith("webgl2", expect.anything());
     expect(display.hidden).toBe(false);
     expect(events.pop()).toBe("paint");
     events.length = 0;
@@ -46,6 +57,7 @@ test("present only completed desktop frames and preserve the final drag position
     canvas.onlostpointercapture(pointer(510));
     output("desktop-sci: frame done m=0\r\n");
     expect(events.slice(-3)).toEqual([["mouse-delta", 30, -6], ["mouse-click", false, false, false], "paint"]);
+    expect(getContext).toHaveBeenCalledTimes(1);
   } finally {
     globalThis.document = document;
     globalThis.window = window;
