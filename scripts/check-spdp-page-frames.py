@@ -9,7 +9,7 @@ import tempfile
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--in', dest='compiler', required=True)
 args = parser.parse_args()
-text = (Path(__file__).resolve().parent.parent / 'components/core/channel.in').read_text()
+text = (Path(__file__).resolve().parent.parent / 'protocol/page-channel.in').read_text()
 functions = []
 for name in ('chan-page-frame-header-valid', 'chan-page-frame-valid', 'chan-page-send-frame', 'chan-page-recv-frame'):
     start = text.index('fn ' + name + '(')

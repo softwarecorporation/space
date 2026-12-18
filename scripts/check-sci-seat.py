@@ -26,7 +26,7 @@ snapshot_declarations = (
 functions = [snapshot_declarations]
 for filename, names in [
     (
-        "components/core/channel.in",
+        "protocol/page-channel.in",
         [
             "chan-page-frame-header-valid",
             "chan-page-send-frame",
