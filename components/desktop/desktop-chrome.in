@@ -91,7 +91,7 @@ fn desk-apply-preset(i: Int) -> void {
 
 
 fn desk-accent() -> Int {
-  return desk-silver(desk-accent-idx)
+  return desk-accent-color(desk-accent-idx)
 }
 
 

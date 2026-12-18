@@ -10,6 +10,13 @@ const UI-ACTIVE = 0x00E4E4E7
 const UI-TEXT = 0x00F4F4F5
 const UI-INK = 0x000E0E10
 
+// Accents double as text on dark surfaces and fills behind UI-INK.
+const UI-SKY = 0x0084C5FF
+const UI-LILAC = 0x00C4AAFF
+const UI-MINT = 0x0077DFBA
+const UI-APRICOT = 0x00FFB477
+const UI-ROSE = 0x00FF97B6
+
 // Logical pixels at 100%.
 const UI-GAP-SM = 8
 const UI-GAP-MD = 12

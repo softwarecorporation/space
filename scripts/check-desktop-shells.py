@@ -235,6 +235,7 @@ def check_shells(args, short_tiles):
             mouse("mouse_button 0")
 
         selected = (228, 228, 231)
+        accent = (132, 197, 255)
         if args.window_probe:
             send_and_wait_frame(b"desktop gnome-apps\n", "desktop-sci: frame ready")
             initial = shot("initial").region(1000, 120, 306, 96)
@@ -296,7 +297,7 @@ def check_shells(args, short_tiles):
             wait_for(serial, buf, "focus=System Monitor", timeout=10)
             shot("monitor-fault", lambda f: f.region(990, 720, 200, 80) != monitor.region(990, 720, 200, 80))
             send_and_wait_frame(b"\t\r", "bar=0 q=6 focus=Clocks")
-            shot("alpenglowed-clocks-recovered", lambda f: f.getpixel((1555, 957)) == selected)
+            shot("alpenglowed-clocks-recovered", lambda f: f.getpixel((1555, 957)) == accent)
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
             send_and_wait_frame(b"desktop alpenglowed\n", "desktop-sci: frame ready")
             pointer = (960, 540)
@@ -510,7 +511,7 @@ def check_shells(args, short_tiles):
             send_and_wait_frame(b"desktop alpenglowed\n", "desktop-sci: frame ready")
             send_and_wait_frame(b"clocks\r", "bar=0 q=6 focus=Clocks")
             idle = shot("alpenglowed-clocks")
-            assert idle.getpixel((1555, 957)) == selected
+            assert idle.getpixel((1555, 957)) == accent
             label = idle.region(1570, 946, 54, 22)
             zero = idle.region(1575, 875, 175, 44)
             click(1555, 957, "focus=Clocks")
@@ -859,7 +860,7 @@ def check_shells(args, short_tiles):
         click(56, 16, "ws=1")
         second = shot("alpenglowed-workspace")
         # Sample left of the pointer, which overlaps the underline.
-        assert second.getpixel((48, 30)) == tiled.getpixel((16, 30)) == (228, 228, 231)
+        assert second.getpixel((48, 30)) == tiled.getpixel((16, 30)) == accent
         assert second.getpixel((24, 30)) != tiled.getpixel((24, 30))
         click(24, 16, "ws=0")
         click(1868, 16, "bar=1")
@@ -998,13 +999,13 @@ def check_shells(args, short_tiles):
         send_and_wait_frame(b"settings\r", "bar=0 q=8 focus=Settings")
         pointer = (960, 540)
         click(1060, 850, "bar=0 q=8 focus=Settings")
-        shot("switch-desktop-shell", lambda f: f.getpixel((1380, 1028)) == selected)
+        shot("switch-desktop-shell", lambda f: f.getpixel((1380, 1028)) == accent)
         click(1260, 1028, "focus=Settings")
-        shot("alpenglowed-floating", lambda f: f.getpixel((1206, 1028)) == selected and
-             f.getpixel((1380, 1028)) != selected)
+        shot("alpenglowed-floating", lambda f: f.getpixel((1206, 1028)) == accent and
+             f.getpixel((1380, 1028)) != accent)
         click(1450, 1028, "focus=Settings")
-        shot("alpenglowed-retiled", lambda f: f.getpixel((1206, 1028)) != selected and
-             f.getpixel((1380, 1028)) == selected)
+        shot("alpenglowed-retiled", lambda f: f.getpixel((1206, 1028)) != accent and
+             f.getpixel((1380, 1028)) == accent)
         for name, x, y, expected in [
             ("reselect", 1695, 890, "m=1 ov=0 qs=0 cal=0 bar=0 q=8 focus=Settings"),
             ("gnome", 1330, 890, "m=0 ov=0 qs=0 cal=0 bar=0 q=0 focus=Settings"),

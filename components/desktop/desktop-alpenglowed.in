@@ -81,7 +81,7 @@ fn alp-render-topbar() -> void {
     let fg = UI-MUTED
     if ws == wm-active-ws {
       fg = UI-TEXT
-      desk-fill(x + 6, UI-HEADER-SM - 2, ALP-WS-W - 12, 2, UI-ACTIVE)
+      desk-fill(x + 6, UI-HEADER-SM - 2, ALP-WS-W - 12, 2, desk-accent())
     }
     desk-fmt-dec(desk-num-buf, ws + 1)
     desk-text-center(x, y, ALP-WS-W, desk-num-buf, UI-BODY, fg)
@@ -104,7 +104,7 @@ fn alp-render-topbar() -> void {
   return
 }
 
-// Alpenglowed Minimal Window Frame (32px header, silver active border).
+// Alpenglowed Minimal Window Frame (32px header, accented focus border).
 fn alp-render-window(idx: Int) -> void {
   let wx = windows[idx].x
   let wy = windows[idx].y
@@ -115,7 +115,7 @@ fn alp-render-window(idx: Int) -> void {
   if idx == wm-focused && alp-bar-open == 0 { focused = 1 }
 
   let bd = ALP-BORDER
-  if focused != 0 { bd = UI-ACTIVE }
+  if focused != 0 { bd = desk-accent() }
   desk-window-header(idx, 10, 32)
 
   desk-text-center(wx + ww - 28, wy + 8, 20, desk-cstr-ptr("×"), 15, ALP-TEXT-SEC)

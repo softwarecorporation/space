@@ -72,12 +72,12 @@ fn desk-preset-name(i: Int) -> Int {
   return desk-cstr-ptr("Graphite")
 }
 
-fn desk-silver(i: Int) -> Int {
-  if i == 1 { return UI-TEXT }
-  if i == 2 { return 0x00CCCCD2 }
-  if i == 3 { return 0x00B8B8C0 }
-  if i == 4 { return UI-MUTED }
-  return UI-ACTIVE
+fn desk-accent-color(i: Int) -> Int {
+  if i == 1 { return UI-LILAC }
+  if i == 2 { return UI-MINT }
+  if i == 3 { return UI-APRICOT }
+  if i == 4 { return UI-ROSE }
+  return UI-SKY
 }
 
 fn desk-ink(bg: Int) -> Int {

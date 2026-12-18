@@ -90,12 +90,12 @@ fn app-render-settings(cx: Int, cy: Int, cw: Int, ch: Int, prefs: Int) -> void {
       view-paint(VIEW-APPEARANCE-PRESET, mx, y, mw, PRESET-HEIGHT, desk-preset-name(p), detail, selected)
     }
     if ch < 296 { return }
-    desk-text(mx, cy + 224, desk-cstr-ptr("Accent tone"), 15, app-fg())
+    desk-text(mx, cy + 224, desk-cstr-ptr("Accent color"), 15, app-fg())
     for s in 0..5 {
       let sx = mx + 18 + s * 46
       if s == desk-accent-idx { desk-fill-circle(sx, cy + 268, 18, UI-TEXT) }
       desk-fill-circle(sx, cy + 268, 16, UI-INK)
-      desk-fill-circle(sx, cy + 268, 13, desk-silver(s))
+      desk-fill-circle(sx, cy + 268, 13, desk-accent-color(s))
     }
     return
   }
