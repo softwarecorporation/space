@@ -383,11 +383,37 @@ def check_shells(args, short_tiles):
             assert "safe" in buf[0] and "safeX" not in buf[0] and "forged" not in buf[0], buf[0]
             send_and_wait_frame(b"cat tasks.txt\n", "space> ")
             assert "[ ] " + "a" * 48 in buf[0], buf[0]
+            for mode, shell, search, x, y, close_x, switch_x, target in (
+                (0, "orbit", b"\x0fsettings\r", 396, 228, 1236, 1050, "alpenglowed"),
+                (1, "alpenglowed", b"settings\r", 966, 734, 1888, 1330, "orbit"),
+            ):
+                send_and_wait_frame(f"desktop {shell}\n".encode(), "desktop-sci: frame ready")
+                pointer = (960, 540)
+                send_and_wait_frame(search, "focus=Settings")
+                title = (x + 222, y + 48, 145, 34)
+                initial = shot(f"{shell}-settings").region(*title)
+                assert max(initial) > 180
+                for key, px, py in ((b"@", x + 204, y + 90), (b"#", switch_x, y + 156)):
+                    send_and_wait_frame(key, f"m={mode} ov=0")
+                    click(px, py, "desktop-sci: refused Settings request")
+                    shot(f"{shell}-refused-{key[0]}", lambda f: f.region(*title) == initial)
+                click(x + 60, y + 70, "focus=Settings")
+                shot(f"{shell}-settings-appearance", lambda f: f.region(*title) != initial)
+                send_and_wait_frame(b"!", "window: CPL3 activation aborted")
+                wait_for(serial, buf, "focus=Settings", timeout=10)
+                shot(f"{shell}-settings-fault", lambda f: max(f.region(*title)) < 100)
+                click(close_x, y + 16, "desktop-sci: frame done")
+                send_and_wait_frame(b"\t\r" if mode else search, "focus=Settings")
+                shot(f"{shell}-settings-restored", lambda f: f.region(*title) == initial)
+                click(switch_x, y + 156, f"desktop-sci: switched mode={target}")
+                send_and_wait_frame(b"\x11", "desktop-sci: exited")
             trace = (out_dir / "interrupts.log").read_text()
             assert any("v=0e e=0004 i=0 cpl=3 IP=001b:0000000065" in line and "CR2=0000000067000040" in line
                        for line in trace.splitlines()), "Terminal could read Tasks text"
             assert any("v=0e e=0004 i=0 cpl=3 IP=001b:0000000067" in line and "CR2=0000000068000040" in line
                        for line in trace.splitlines()), "Tasks could read Monitor text"
+            assert sum("v=0e e=0004 i=0 cpl=3 IP=001b:0000000066" in line and "CR2=0000000068000040" in line
+                       for line in trace.splitlines()) >= 2
             assert any("v=0e e=0004 i=0 cpl=3 IP=001b:0000000068" in line and "CR2=000000006f000040" in line
                        for line in trace.splitlines()), "System Monitor could read Clocks text"
             for error, address in (("0007", "40009000"), ("0004", "6b000040")):
