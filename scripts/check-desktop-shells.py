@@ -1026,11 +1026,17 @@ def check_shells(args, short_tiles):
         send_and_wait_frame(b"blue red blue", "modified=1 bytes=13")
         key_frame("ctrl-f", "focus=Text Editor", "find-start")
         send_and_wait_frame(b"blue", "modified=1 bytes=13")
-        first = shot("find-first").region(978, 132, 200, 26)
-        second = key_frame("right", "modified=1 bytes=13", "find-next")
-        assert second.region(978, 132, 200, 26) != first
-        key_frame("right", "modified=1 bytes=13", "find-wrap")
-        shot("find-wrapped", lambda f: f.region(978, 132, 200, 26) == first)
+
+        # Query edits don't change the document byte count. Wait for all four
+        # highlighted cells above the glyphs, not an arbitrary frame of typing.
+        def highlighted_columns(frame):
+            return [i for i in range(13) if frame.getpixel((984 + 10 * i, 135)) == (54, 85, 121)]
+
+        first = shot("find-first", lambda f: highlighted_columns(f) == [0, 1, 2, 3])
+        mon_cmd(mon, "sendkey right")
+        shot("find-next", lambda f: highlighted_columns(f) == [9, 10, 11, 12])
+        mon_cmd(mon, "sendkey right")
+        shot("find-wrapped", lambda f: f.region(978, 132, 200, 26) == first.region(978, 132, 200, 26))
         key_frame("esc", "modified=1 bytes=13", "find-dismissed")
         send_and_wait_frame(b"\x13", "modified=0 bytes=13")
         send_and_wait_frame(b"\x11", "desktop-sci: exited")
