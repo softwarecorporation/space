@@ -89,7 +89,8 @@ for name, entry in [("window-calc.sci", 0x6D000040), ("window-radix.sci", 0x6E00
                     ("window-clocks.sci", 0x6F000040), ("window-calendar.sci", 0x6C000040),
                     ("window-reader.sci", 0x6B000040), ("window-graph.sci", 0x6A000040),
                     ("window-hex.sci", 0x69000040), ("window-monitor.sci", 0x68000040),
-                    ("window-tasks.sci", 0x67000040), ("window-terminal.sci", 0x65000040)]:
+                    ("window-tasks.sci", 0x67000040),
+                    ("window-settings.sci", 0x66000040), ("window-terminal.sci", 0x65000040)]:
     window = build / name
     _, imports = inspect_sci(window)
     assert not imports, f"{name} imports trusted code: {imports}"

@@ -3,6 +3,7 @@ package space.app
 import "../crepus-view.in"
 import "window-view.in"
 import "desktop-icons.in"
+import "window-settings-controls.in"
 
 // ============================================================================
 // Space SCI Desktop Chrome, Framebuffer Primitives, Icons, RTC & Math Engine
@@ -12,11 +13,6 @@ import "desktop-icons.in"
 // heap buffers (no slice indexing) so the component binds cleanly with zero
 // implicit abort imports.
 
-const SHELL-GNOME = 0
-const SHELL-ALPENGLOWED = 1
-
-const LAYOUT-FLOATING = 0
-const LAYOUT-TILED = 1
 
 // The display owner supplies the active surface, including any stride padding.
 var desk-fb-addr: Int = 0
@@ -106,11 +102,6 @@ fn desk-contains-ci(hay: Int, needle: Int) -> Int {
   return 0
 }
 
-fn desk-preset-name(i: Int) -> Int {
-  if i == 1 { return desk-cstr-ptr("Lunar") }
-  if i == 2 { return desk-cstr-ptr("Dusk") }
-  return desk-cstr-ptr("Graphite")
-}
 
 fn desk-apply-preset(i: Int) -> void {
   desk-wall-idx = i
@@ -121,22 +112,11 @@ fn desk-apply-preset(i: Int) -> void {
   return
 }
 
-fn desk-silver(i: Int) -> Int {
-  if i == 1 { return UI-TEXT }
-  if i == 2 { return 0x00CCCCD2 }
-  if i == 3 { return 0x00B8B8C0 }
-  if i == 4 { return UI-MUTED }
-  return UI-ACTIVE
-}
 
 fn desk-accent() -> Int {
   return desk-silver(desk-accent-idx)
 }
 
-fn desk-ink(bg: Int) -> Int {
-  if bg == desk-accent() { return UI-INK }
-  return UI-TEXT
-}
 
 fn desk-topbar-h() -> Int {
   return UI-HEADER-SM

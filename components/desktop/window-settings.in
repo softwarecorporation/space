@@ -1,0 +1,196 @@
+package space.app
+
+import "../../protocol/window.in"
+import "../crepus-view.in"
+import "window-paint.in"
+import "window-view.in"
+import "desktop-icons.in"
+import "window-settings-controls.in"
+import "appearance-preset.generated.in"
+
+component Settings {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+  capability memory: PixelMemory(map)
+  capability display: PixelDisplay(present)
+  export entry: SettingsEntry
+}
+
+interface SettingsEntry { fn settings-entry(mail: Int) -> Int }
+
+const SETTINGS-TAB = WINDOW-STATE
+
+fn settings-entry(mail: Int) -> Int {
+  let op = load64(mail)
+  let arg = load64(mail + 8)
+  let w = load64(mail + 16)
+  let h = load64(mail + 24)
+  if op == WINDOW-OPEN { store64(SETTINGS-TAB, 1) }
+  else if op == WINDOW-CLICK {
+    let hit = settings-hit(load64(SETTINGS-TAB), w, h, arg >> 32, arg & 0xFFFFFFFF)
+    let action = hit & -256
+    let value = hit & 255
+    if action == SETTINGS-PAGE { store64(SETTINGS-TAB, value) }
+    store64(mail + WINDOW-STATUS, action)
+    store64(mail + WINDOW-VALUE, value)
+  } else if op == WINDOW-DRAW {
+    app-render-settings(0, 0, w, h, arg)
+    return window-commit(w, h)
+  } else if op != WINDOW-KEY { return -1 }
+  return 0
+}
+
+fn app-render-settings(cx: Int, cy: Int, cw: Int, ch: Int, prefs: Int) -> void {
+  let settings-tab = load64(SETTINGS-TAB)
+  let desk-num-buf = WINDOW-STATE + 8
+  let desk-shell-mode = prefs & 255
+  let desk-layout-mode = (prefs >> 8) & 255
+  let desk-wall-idx = (prefs >> 16) & 255
+  let desk-accent-idx = (prefs >> 24) & 255
+  let wm-left-percent = (prefs >> 32) & 255
+  let sb-w = 196
+  desk-fill(cx, cy, sb-w, ch, app-sidebar-bg())
+  desk-fill(cx + sb-w, cy, cw - sb-w, ch, app-bg())
+  desk-vline(cx + sb-w, cy, ch, app-border())
+
+  // Sidebar categories
+  let cats-y = cy + 18
+  let i = 0
+  while i < 4 {
+    let ry = cats-y + i * 42
+    if i == settings-tab {
+      desk-fill-rrect(cx + 10, ry, sb-w - 20, 36, 8, desk-accent())
+    }
+    let fg = app-fg()
+    if i == settings-tab {
+      fg = UI-INK
+    }
+    let lbl = desk-cstr-ptr("Appearance")
+    if i == 1 { lbl = desk-cstr-ptr("Desktop Shell") }
+    if i == 2 { lbl = desk-cstr-ptr("Multitasking") }
+    if i == 3 { lbl = desk-cstr-ptr("About Space") }
+    desk-text(cx + 24, ry + 10, lbl, 14, fg)
+    i += 1
+  }
+
+  let mx = cx + sb-w + 26
+  let mw = cw - sb-w - 52
+
+  if settings-tab == 0 {
+    desk-text(mx, cy + 22, desk-cstr-ptr("Appearance"), 20, app-fg())
+    for p in 0..3 {
+      let y = cy + PRESET-TOP + p * PRESET-STEP
+      if y + PRESET-HEIGHT > cy + ch { return }
+      let detail = desk-cstr-ptr("Folded planes")
+      if p == 1 { detail = desk-cstr-ptr("Moon and stars") }
+      if p == 2 { detail = desk-cstr-ptr("Mountain sunset") }
+      let selected = 0
+      if p == desk-wall-idx { selected = 1 }
+      view-paint(VIEW-APPEARANCE-PRESET, mx, y, mw, PRESET-HEIGHT, desk-preset-name(p), detail, selected)
+    }
+    if ch < 296 { return }
+    desk-text(mx, cy + 224, desk-cstr-ptr("Accent tone"), 15, app-fg())
+    for s in 0..5 {
+      let sx = mx + 18 + s * 46
+      if s == desk-accent-idx { desk-fill-circle(sx, cy + 268, 18, UI-TEXT) }
+      desk-fill-circle(sx, cy + 268, 16, UI-INK)
+      desk-fill-circle(sx, cy + 268, 13, desk-silver(s))
+    }
+    return
+  }
+  if settings-tab == 1 {
+    // Desktop Shell Selector Cards (Orbit vs Alpenglowed)
+    desk-text(mx, cy + 22, desk-cstr-ptr("Desktop Environment"), 20, app-fg())
+    if ch >= 312 { desk-text(mx, cy + 48, desk-cstr-ptr("Switch desktops without closing your windows."), 13, app-muted()) }
+
+    let card-w = (mw - 18) / 2
+    let card-y = cy + shell-card-top(ch)
+    let card-h = 138
+
+    // Orbit card
+    desk-fill-rrect(mx, card-y, card-w, card-h, 12, app-card-bg())
+    let gb = app-border()
+    if desk-shell-mode == SHELL-GNOME { gb = desk-accent() }
+    desk-stroke-rrect(mx, card-y, card-w, card-h, 12, gb)
+    if desk-shell-mode == SHELL-GNOME { desk-stroke-rrect(mx + 1, card-y + 1, card-w - 2, card-h - 2, 11, gb) }
+    // Mini Orbit preview
+    desk-fill-rrect(mx + 14, card-y + 14, card-w - 28, 66, 8, 0x29292D)
+    desk-fill(mx + 14, card-y + 14, card-w - 28, 10, 0x000000)
+    desk-fill-rrect(mx + 22, card-y + 17, 16, 4, 2, 0x00FFFFFF)
+    desk-fill-rrect(mx + (card-w / 2) - 46, card-y + 62, 92, 14, 5, 0x00242424)
+    desk-fill-rrect(mx + 34, card-y + 30, card-w - 68, 28, 5, 0x00303030)
+    desk-text(mx + 14, card-y + 92, desk-cstr-ptr("Orbit"), 15, app-fg())
+    desk-text(mx + 14, card-y + 112, desk-cstr-ptr("Top bar, Overview, Dash"), 12, app-muted())
+
+    // Alpenglowed card
+    let ax = mx + card-w + 18
+    desk-fill-rrect(ax, card-y, card-w, card-h, 12, app-card-bg())
+    let ab = app-border()
+    if desk-shell-mode == SHELL-ALPENGLOWED { ab = desk-accent() }
+    desk-stroke-rrect(ax, card-y, card-w, card-h, 12, ab)
+    if desk-shell-mode == SHELL-ALPENGLOWED { desk-stroke-rrect(ax + 1, card-y + 1, card-w - 2, card-h - 2, 11, ab) }
+    // Mini Alpenglowed preview
+    desk-fill-rrect(ax + 14, card-y + 14, card-w - 28, 66, 8, 0x00161619)
+    desk-fill-rrect(ax + 22, card-y + 20, 32, 8, 4, 0x00242429)
+    desk-fill-rrect(ax + 58, card-y + 20, 26, 8, 4, 0x00242429)
+    desk-fill-rrect(ax + 38, card-y + 34, card-w - 76, 36, 6, 0x001C1C20)
+    desk-stroke-rrect(ax + 38, card-y + 34, card-w - 76, 36, 6, desk-accent())
+    desk-text(ax + 14, card-y + 92, desk-cstr-ptr("Alpenglowed"), 15, app-fg())
+    desk-text(ax + 14, card-y + 112, desk-cstr-ptr("Search and two-column tiling"), 12, app-muted())
+
+    // Window Layout Toggle
+    let ly = cy + layout-button-top(ch)
+    if ly + 36 > cy + ch { return }
+    if ch >= 280 { desk-text(mx, ly - 28, desk-cstr-ptr("Window Layout"), 15, app-fg()) }
+    let b1-col = app-card-bg()
+    let b2-col = app-card-bg()
+    if desk-layout-mode == LAYOUT-FLOATING { b1-col = desk-accent() }
+    else { b2-col = desk-accent() }
+    desk-fill-rrect(mx, ly, 160, 36, 9, b1-col)
+    desk-stroke-rrect(mx, ly, 160, 36, 9, app-border())
+    desk-text-center(mx, ly + 10, 160, desk-cstr-ptr("Floating"), 14, desk-ink(b1-col))
+    desk-fill-rrect(mx + 174, ly, 180, 36, 9, b2-col)
+    desk-stroke-rrect(mx + 174, ly, 180, 36, 9, app-border())
+    desk-text-center(mx + 174, ly + 10, 180, desk-cstr-ptr("Auto-Tile (2-Col)"), 14, desk-ink(b2-col))
+    return
+  }
+
+  if settings-tab == 2 {
+    desk-text(mx, cy + 22, desk-cstr-ptr("Multitasking & Workspaces"), 20, app-fg())
+    desk-text(mx, cy + 54, desk-cstr-ptr("Left column width in tiled mode"), 14, app-muted())
+    let i = 0
+    while i < 3 {
+      let pct = 40 + i * 10
+      let fill = app-card-bg()
+      if pct == wm-left-percent { fill = desk-accent() }
+      let x = mx + i * 104
+      desk-fill-rrect(x, cy + 80, 96, 34, 8, fill)
+      let len = desk-fmt-dec(desk-num-buf, pct)
+      store8(desk-num-buf + len, 37)
+      store8(desk-num-buf + len + 1, 0)
+      desk-text-center(x, cy + 88, 96, desk-num-buf, 15, desk-ink(fill))
+      i += 1
+    }
+    if ch < 294 { return }
+    cy += 22
+    desk-fill-rrect(mx, cy + 130, mw, 108, 12, app-card-bg())
+    desk-stroke-rrect(mx, cy + 130, mw, 108, 12, app-border())
+    desk-text(mx + 18, cy + 148, desk-cstr-ptr("Tab / F1       Toggle Activities Overview or Command Bar"), 14, app-fg())
+    desk-text(mx + 18, cy + 176, desk-cstr-ptr("F5             Toggle Floating / 2-Column Tiling"), 14, app-fg())
+    desk-text(mx + 18, cy + 204, desk-cstr-ptr("Esc            Dismiss overlay (second Esc exits desktop)"), 14, app-fg())
+    return
+  }
+
+  // About Space
+  desk-text(mx, cy + 22, desk-cstr-ptr("About Space OS"), 20, app-fg())
+  desk-fill-rrect(mx, cy + 64, mw, 210, 12, app-card-bg())
+  desk-stroke-rrect(mx, cy + 64, mw, 210, 12, app-border())
+  desk-text(mx + 18, cy + 84, desk-cstr-ptr("Operating System     Space OS 0.1.0 (x86_64)"), 14, app-fg())
+  desk-text(mx + 18, cy + 114, desk-cstr-ptr("Language             Inauguration"), 14, app-fg())
+  desk-text(mx + 18, cy + 144, desk-cstr-ptr("Desktops             Orbit and Alpenglowed"), 14, app-fg())
+  desk-text(mx + 18, cy + 174, desk-cstr-ptr("Typography           Geist and Geist Mono"), 14, app-fg())
+  desk-text(mx + 18, cy + 204, desk-cstr-ptr("Storage              SpaciousFS Volume (Capability-Granted)"), 14, app-fg())
+  desk-text(mx + 18, cy + 234, desk-cstr-ptr("Display Output       1920 x 1080 x 32-bit Linear Framebuffer"), 14, app-fg())
+  return
+}

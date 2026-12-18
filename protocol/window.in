@@ -67,7 +67,7 @@ const WINDOW-RING = 0x70000000
 const WINDOW-PIXELS = 0x70001000
 const WINDOW-LIMIT = 0x800000
 const WINDOW-FONT = 0x71000000
-const WINDOW-BANKS = 10
+const WINDOW-BANKS = 11
 const WINDOW-GLYPH = 2048
 
 fn hex-row-visible(index: Int, height: Int) -> Int {
@@ -85,5 +85,6 @@ fn window-font-size(bank: Int) -> Int {
   if bank == 6 { return 14 }
   if bank == 7 { return 34 }
   if bank == 8 { return 46 }
-  return 15
+  if bank == 9 { return 15 }
+  return 20
 }

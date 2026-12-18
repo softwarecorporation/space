@@ -25,6 +25,7 @@ PROFILES = {
     'reader': ('space.app/Reader', 'reader-entry'),
     'graph': ('space.app/ComponentGraph', 'graph-entry'),
     'monitor': ('space.app/SystemMonitor', 'monitor-entry'),
+    'settings': ('space.app/Settings', 'settings-entry'),
     'hex': ('space.app/HexInspector', 'hex-entry'),
     'tasks': ('space.app/Tasks', 'tasks-entry'),
     'terminal': ('space.app/Terminal', 'terminal-entry'),

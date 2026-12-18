@@ -16,6 +16,7 @@ var window-calendar-slot: Int = 0
 var window-reader-slot: Int = 0
 var window-graph-slot: Int = 0
 var window-monitor-slot: Int = 0
+var window-settings-slot: Int = 0
 var window-hex-slot: Int = 0
 const WINDOW-FILE-PAGE = 88
 const WINDOW-STACK-FRAMES = 96
@@ -173,6 +174,7 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
       }
       slot = window-terminal-slot
     }
+    else if kind == BOOT-IMAGE-WINDOW-SETTINGS { slot = window-settings-slot }
     else { return -1 }
   }
   if slot == 0 {
@@ -199,6 +201,9 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     } else if kind == BOOT-IMAGE-WINDOW-GRAPH {
       window-graph-slot = window-load(kind, 0x6A000000, "Component Graph")
       slot = window-graph-slot
+    } else if kind == BOOT-IMAGE-WINDOW-SETTINGS {
+      window-settings-slot = window-load(kind, 0x66000000, "Settings")
+      slot = window-settings-slot
     } else if kind == BOOT-IMAGE-WINDOW-MONITOR {
       window-monitor-slot = window-load(kind, 0x68000000, "System Monitor")
       slot = window-monitor-slot

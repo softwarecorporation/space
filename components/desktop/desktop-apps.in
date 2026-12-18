@@ -1,6 +1,5 @@
 package space.app
 
-import "appearance-preset.generated.in"
 import "keycap.generated.in"
 import "files-open.generated.in"
 import "files-edit.generated.in"
@@ -51,13 +50,6 @@ var files-binary: Int = 0
 var files-blk-buf: Int = 0
 var files-status: Int = 0
 var files-new-seq: Int = 1
-
-
-// --- Settings state ---
-var settings-tab: Int = 1 // 0=Appearance, 1=Desktop Shell, 2=Multitasking, 3=About
-const PRESET-TOP = 62
-const PRESET-STEP = 48
-const PRESET-HEIGHT = 40
 
 // --- Shell-adaptive theme colors for app interiors ---
 fn app-bg() -> Int {
@@ -244,6 +236,7 @@ fn apps-init() -> void {
   calendar-view = desk-alloc(WINDOW-SIZE)
   graph-view = desk-alloc(WINDOW-SIZE)
   monitor-view = desk-alloc(WINDOW-SIZE)
+  settings-view = desk-alloc(WINDOW-SIZE)
   return
 }
 
@@ -664,6 +657,8 @@ var clock-view: Int = 0
 var calendar-view: Int = 0
 var graph-view: Int = 0
 var monitor-view: Int = 0
+var settings-view: Int = 0
+var settings-scope: Int = 1
 var calc-query: Int = 0
 
 fn window-message(role: Int) -> Int {
@@ -676,6 +671,7 @@ fn window-message(role: Int) -> Int {
   if role == APP-SYSMON { return monitor-view }
   if role == APP-TASKS { return tasks-view }
   if role == APP-TERMINAL { return term-view }
+  if role == APP-SETTINGS { return settings-view }
   return calc-view
 }
 
@@ -689,6 +685,7 @@ fn window-kind(role: Int) -> Int {
   if role == APP-SYSMON { return BOOT-IMAGE-WINDOW-MONITOR }
   if role == APP-TASKS { return BOOT-IMAGE-WINDOW-TASKS }
   if role == APP-TERMINAL { return BOOT-IMAGE-WINDOW-TERMINAL }
+  if role == APP-SETTINGS { return BOOT-IMAGE-WINDOW-SETTINGS }
   if role == APP-CALC { return BOOT-IMAGE-WINDOW-CALC }
   return 0
 }
@@ -729,7 +726,34 @@ fn window-event(role: Int, op: Int, key: Int, text: Int) -> void {
     }
   }
   if rc == 0 && role == APP-TASKS && (op == WINDOW-KEY || op == WINDOW-CLICK) { tasks-apply() }
+  if role == APP-SETTINGS && rc == 0 {
+    if op == WINDOW-OPEN { settings-scope = 1 }
+    if op == WINDOW-CLICK { settings-apply-click(message, key) }
+  }
   desk-dirty = 1
+  return
+}
+
+// Only a successful, lease-checked click can authorize a desktop change.
+// The reply cannot choose the hit area, the active scope or the argument.
+fn settings-apply-click(message: Int, point: Int) -> void {
+  if wm-focused < 0 || windows[wm-focused].role != APP-SETTINGS { return }
+  let hit = settings-hit(settings-scope, load64(message + 16), load64(message + 24), point >> 32, point & 0xFFFFFFFF)
+  let action = load64(message + WINDOW-STATUS)
+  let value = load64(message + WINDOW-VALUE)
+  if action != (hit & -256) || value != (hit & 255) {
+    api-writeline(COM1, "desktop-sci: refused Settings request")
+    return
+  }
+  if action == SETTINGS-PAGE { settings-scope = value }
+  else if action == SETTINGS-PRESET { desk-apply-preset(value) }
+  else if action == SETTINGS-ACCENT { desk-accent-idx = value }
+  else if action == SETTINGS-SPLIT { wm-size-columns(value) }
+  else if action == SETTINGS-SHELL { desk-switch-shell(value) }
+  else if action == SETTINGS-LAYOUT {
+    desk-layout-mode = value
+    if value == LAYOUT-TILED { wm-retile() }
+  }
   return
 }
 
@@ -741,6 +765,9 @@ fn window-render(role: Int, cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   if role == APP-TERMINAL { arg = term-line-count }
   if role == APP-CLOCK || role == APP-CALENDAR { arg = (rtc-year * 10000 + rtc-month * 100 + rtc-day) << 32 }
   if role == APP-CLOCK { arg |= rtc-hour * 3600 + rtc-min * 60 + rtc-sec }
+  if role == APP-SETTINGS {
+    arg = desk-shell-mode | (desk-layout-mode << 8) | (desk-wall-idx << 16) | (desk-accent-idx << 24) | (wm-left-percent << 32)
+  }
   if role == APP-SYSMON {
     for i in 0..WM-MAX-WINS {
       if windows[i].active != 0 { arg |= (windows[i].workspace + 1) << (windows[i].role * 4) }
@@ -780,232 +807,6 @@ fn window-click(role: Int, cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int)
 }
 
 // ============================================================================
-// 6. Settings App (Live Shell Switcher: Orbit <-> Alpenglowed + Appearance)
-// ============================================================================
-
-fn shell-card-top(ch: Int) -> Int {
-  if ch < 312 { return 54 }
-  return 78
-}
-
-fn layout-button-top(ch: Int) -> Int {
-  if ch < 280 { return 206 }
-  return shell-card-top(ch) + 138 + 52
-}
-
-fn app-render-settings(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
-  let sb-w = 196
-  desk-glass(cx, cy, sb-w, ch, 0, UI-SURFACE)
-  desk-fill(cx + sb-w, cy, cw - sb-w, ch, app-bg())
-  desk-vline(cx + sb-w, cy, ch, app-border())
-
-  // Sidebar categories
-  let cats-y = cy + 18
-  let i = 0
-  while i < 4 {
-    let ry = cats-y + i * 42
-    if i == settings-tab {
-      desk-fill-rrect(cx + 10, ry, sb-w - 20, 36, 8, desk-accent())
-    }
-    let fg = app-fg()
-    if i == settings-tab {
-      fg = UI-INK
-    }
-    let lbl = desk-cstr-ptr("Appearance")
-    if i == 1 { lbl = desk-cstr-ptr("Desktop Shell") }
-    if i == 2 { lbl = desk-cstr-ptr("Multitasking") }
-    if i == 3 { lbl = desk-cstr-ptr("About Space") }
-    desk-text(cx + 24, ry + 10, lbl, 14, fg)
-    i += 1
-  }
-
-  let mx = cx + sb-w + 26
-  let mw = cw - sb-w - 52
-
-  if settings-tab == 0 {
-    desk-text(mx, cy + 22, desk-cstr-ptr("Appearance"), 20, app-fg())
-    for p in 0..3 {
-      let y = cy + PRESET-TOP + p * PRESET-STEP
-      if y + PRESET-HEIGHT > cy + ch { return }
-      let detail = desk-cstr-ptr("Folded planes")
-      if p == 1 { detail = desk-cstr-ptr("Moon and stars") }
-      if p == 2 { detail = desk-cstr-ptr("Mountain sunset") }
-      let selected = 0
-      if p == desk-wall-idx { selected = 1 }
-      view-paint(VIEW-APPEARANCE-PRESET, mx, y, mw, PRESET-HEIGHT, desk-preset-name(p), detail, selected)
-    }
-    if ch < 296 { return }
-    desk-text(mx, cy + 224, desk-cstr-ptr("Accent tone"), 15, app-fg())
-    for s in 0..5 {
-      let sx = mx + 18 + s * 46
-      if s == desk-accent-idx { desk-fill-circle(sx, cy + 268, 18, UI-TEXT) }
-      desk-fill-circle(sx, cy + 268, 16, UI-INK)
-      desk-fill-circle(sx, cy + 268, 13, desk-silver(s))
-    }
-    return
-  }
-  if settings-tab == 1 {
-    // Desktop Shell Selector Cards (Orbit vs Alpenglowed)
-    desk-text(mx, cy + 22, desk-cstr-ptr("Desktop Environment"), 20, app-fg())
-    if ch >= 312 { desk-text(mx, cy + 48, desk-cstr-ptr("Switch desktops without closing your windows."), 13, app-muted()) }
-
-    let card-w = (mw - 18) / 2
-    let card-y = cy + shell-card-top(ch)
-    let card-h = 138
-
-    // Orbit card
-    desk-fill-rrect(mx, card-y, card-w, card-h, 12, app-card-bg())
-    let gb = app-border()
-    if desk-shell-mode == SHELL-GNOME { gb = desk-accent() }
-    desk-stroke-rrect(mx, card-y, card-w, card-h, 12, gb)
-    if desk-shell-mode == SHELL-GNOME { desk-stroke-rrect(mx + 1, card-y + 1, card-w - 2, card-h - 2, 11, gb) }
-    // Mini Orbit preview
-    desk-fill-rrect(mx + 14, card-y + 14, card-w - 28, 66, 8, 0x29292D)
-    desk-fill(mx + 14, card-y + 14, card-w - 28, 10, 0x000000)
-    desk-fill-rrect(mx + 22, card-y + 17, 16, 4, 2, 0x00FFFFFF)
-    desk-fill-rrect(mx + (card-w / 2) - 46, card-y + 62, 92, 14, 5, 0x00242424)
-    desk-fill-rrect(mx + 34, card-y + 30, card-w - 68, 28, 5, 0x00303030)
-    desk-text(mx + 14, card-y + 92, desk-cstr-ptr("Orbit"), 15, app-fg())
-    desk-text(mx + 14, card-y + 112, desk-cstr-ptr("Top bar, Overview, Dash"), 12, app-muted())
-
-    // Alpenglowed card
-    let ax = mx + card-w + 18
-    desk-fill-rrect(ax, card-y, card-w, card-h, 12, app-card-bg())
-    let ab = app-border()
-    if desk-shell-mode == SHELL-ALPENGLOWED { ab = desk-accent() }
-    desk-stroke-rrect(ax, card-y, card-w, card-h, 12, ab)
-    if desk-shell-mode == SHELL-ALPENGLOWED { desk-stroke-rrect(ax + 1, card-y + 1, card-w - 2, card-h - 2, 11, ab) }
-    // Mini Alpenglowed preview
-    desk-fill-rrect(ax + 14, card-y + 14, card-w - 28, 66, 8, 0x00161619)
-    desk-fill-rrect(ax + 22, card-y + 20, 32, 8, 4, 0x00242429)
-    desk-fill-rrect(ax + 58, card-y + 20, 26, 8, 4, 0x00242429)
-    desk-fill-rrect(ax + 38, card-y + 34, card-w - 76, 36, 6, 0x001C1C20)
-    desk-stroke-rrect(ax + 38, card-y + 34, card-w - 76, 36, 6, desk-accent())
-    desk-text(ax + 14, card-y + 92, desk-cstr-ptr("Alpenglowed"), 15, app-fg())
-    desk-text(ax + 14, card-y + 112, desk-cstr-ptr("Search and two-column tiling"), 12, app-muted())
-
-    // Window Layout Toggle
-    let ly = cy + layout-button-top(ch)
-    if ly + 36 > cy + ch { return }
-    if ch >= 280 { desk-text(mx, ly - 28, desk-cstr-ptr("Window Layout"), 15, app-fg()) }
-    let b1-col = app-card-bg()
-    let b2-col = app-card-bg()
-    if desk-layout-mode == LAYOUT-FLOATING { b1-col = desk-accent() }
-    else { b2-col = desk-accent() }
-    desk-fill-rrect(mx, ly, 160, 36, 9, b1-col)
-    desk-stroke-rrect(mx, ly, 160, 36, 9, app-border())
-    desk-text-center(mx, ly + 10, 160, desk-cstr-ptr("Floating"), 14, desk-ink(b1-col))
-    desk-fill-rrect(mx + 174, ly, 180, 36, 9, b2-col)
-    desk-stroke-rrect(mx + 174, ly, 180, 36, 9, app-border())
-    desk-text-center(mx + 174, ly + 10, 180, desk-cstr-ptr("Auto-Tile (2-Col)"), 14, desk-ink(b2-col))
-    return
-  }
-
-  if settings-tab == 2 {
-    desk-text(mx, cy + 22, desk-cstr-ptr("Multitasking & Workspaces"), 20, app-fg())
-    desk-text(mx, cy + 54, desk-cstr-ptr("Left column width in tiled mode"), 14, app-muted())
-    let i = 0
-    while i < 3 {
-      let pct = 40 + i * 10
-      let fill = app-card-bg()
-      if pct == wm-left-percent { fill = desk-accent() }
-      let x = mx + i * 104
-      desk-fill-rrect(x, cy + 80, 96, 34, 8, fill)
-      let len = desk-fmt-dec(desk-num-buf, pct)
-      store8(desk-num-buf + len, 37)
-      store8(desk-num-buf + len + 1, 0)
-      desk-text-center(x, cy + 88, 96, desk-num-buf, 15, desk-ink(fill))
-      i += 1
-    }
-    if ch < 294 { return }
-    cy += 22
-    desk-fill-rrect(mx, cy + 130, mw, 108, 12, app-card-bg())
-    desk-stroke-rrect(mx, cy + 130, mw, 108, 12, app-border())
-    desk-text(mx + 18, cy + 148, desk-cstr-ptr("Tab / F1       Toggle Activities Overview or Command Bar"), 14, app-fg())
-    desk-text(mx + 18, cy + 176, desk-cstr-ptr("F5             Toggle Floating / 2-Column Tiling"), 14, app-fg())
-    desk-text(mx + 18, cy + 204, desk-cstr-ptr("Esc            Dismiss overlay (second Esc exits desktop)"), 14, app-fg())
-    return
-  }
-
-  // About Space
-  desk-text(mx, cy + 22, desk-cstr-ptr("About Space OS"), 20, app-fg())
-  desk-fill-rrect(mx, cy + 64, mw, 210, 12, app-card-bg())
-  desk-stroke-rrect(mx, cy + 64, mw, 210, 12, app-border())
-  desk-text(mx + 18, cy + 84, desk-cstr-ptr("Operating System     Space OS 0.1.0 (x86_64)"), 14, app-fg())
-  desk-text(mx + 18, cy + 114, desk-cstr-ptr("Language             Inauguration"), 14, app-fg())
-  desk-text(mx + 18, cy + 144, desk-cstr-ptr("Desktops             Orbit and Alpenglowed"), 14, app-fg())
-  desk-text(mx + 18, cy + 174, desk-cstr-ptr("Typography           Geist and Geist Mono"), 14, app-fg())
-  desk-text(mx + 18, cy + 204, desk-cstr-ptr("Storage              SpaciousFS Volume (Capability-Granted)"), 14, app-fg())
-  desk-text(mx + 18, cy + 234, desk-cstr-ptr("Display Output       1920 x 1080 x 32-bit Linear Framebuffer"), 14, app-fg())
-  return
-}
-
-fn app-click-settings(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> void {
-  let sb-w = 196
-  if mx >= cx && mx < cx + sb-w {
-    let idx = (my - (cy + 18)) / 42
-    if idx >= 0 && idx < 4 {
-      settings-tab = idx
-      desk-dirty = 1
-    }
-    return
-  }
-  if settings-tab == 2 && my >= cy + 80 && my < cy + 114 {
-    let dx = mx - cx - sb-w - 26
-    if dx >= 0 && dx < 312 && dx % 104 < 96 { wm-size-columns(40 + (dx / 104) * 10) }
-    return
-  }
-  let rx = cx + sb-w + 26
-  let mw = cw - sb-w - 52
-  if settings-tab == 0 {
-    for p in 0..3 {
-      let y = cy + PRESET-TOP + p * PRESET-STEP
-      if y + PRESET-HEIGHT > cy + ch { return }
-      if view-contains(rx, y, mw, PRESET-HEIGHT, mx, my) != 0 {
-        desk-apply-preset(p)
-        return
-      }
-    }
-    if ch >= 296 && view-contains(rx, cy + 250, 230, 36, mx, my) != 0 && (mx - rx) % 46 < 36 {
-      desk-accent-idx = (mx - rx) / 46
-      desk-dirty = 1
-    }
-    return
-  }
-  if settings-tab == 1 {
-    let card-w = (mw - 18) / 2
-    let card-y = cy + shell-card-top(ch)
-    let card-h = 138
-    if my >= card-y && my < card-y + card-h {
-      if mx >= rx && mx < rx + card-w {
-        desk-switch-shell(SHELL-GNOME)
-        return
-      }
-      if mx >= rx + card-w + 18 && mx < rx + mw {
-        desk-switch-shell(SHELL-ALPENGLOWED)
-        return
-      }
-    }
-    let ly = cy + layout-button-top(ch)
-    if ly + 36 > cy + ch { return }
-    if my >= ly && my < ly + 36 {
-      if mx >= rx && mx < rx + 160 {
-        desk-layout-mode = LAYOUT-FLOATING
-        desk-dirty = 1
-        return
-      }
-      if mx >= rx + 174 && mx < rx + 354 {
-        desk-layout-mode = LAYOUT-TILED
-        wm-retile()
-        desk-dirty = 1
-        return
-      }
-    }
-  }
-  return
-}
-
-// ============================================================================
 // Unified App Dispatchers
 // ============================================================================
 
@@ -1013,7 +814,6 @@ fn app-render(role: Int, cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   if role == APP-FILES { app-render-files(cx, cy, cw, ch); return }
   if role == APP-NOTES { app-render-notes(cx, cy, cw, ch); return }
   if window-kind(role) != 0 { window-render(role, cx, cy, cw, ch); return }
-  if role == APP-SETTINGS { app-render-settings(cx, cy, cw, ch); return }
   return
 }
 
@@ -1022,7 +822,6 @@ fn app-click(role: Int, cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) ->
   if role == APP-NOTES { app-click-notes(cx, cy, cw, ch, mx, my); return }
   if role == APP-HEX { hex-click(mx - cx, my - cy, ch); return }
   if window-kind(role) != 0 { window-click(role, cx, cy, cw, ch, mx, my); return }
-  if role == APP-SETTINGS { app-click-settings(cx, cy, cw, ch, mx, my); return }
   return
 }
 

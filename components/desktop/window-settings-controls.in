@@ -1,0 +1,86 @@
+package space.app
+
+const SHELL-GNOME = 0
+const SHELL-ALPENGLOWED = 1
+const LAYOUT-FLOATING = 0
+const LAYOUT-TILED = 1
+
+const PRESET-TOP = 62
+const PRESET-STEP = 48
+const PRESET-HEIGHT = 40
+
+// A click can request one operation. The low byte is its bounded argument.
+const SETTINGS-PAGE = 256
+const SETTINGS-PRESET = 512
+const SETTINGS-ACCENT = 768
+const SETTINGS-SHELL = 1024
+const SETTINGS-LAYOUT = 1280
+const SETTINGS-SPLIT = 1536
+
+fn shell-card-top(ch: Int) -> Int {
+  if ch < 312 { return 54 }
+  return 78
+}
+
+fn layout-button-top(ch: Int) -> Int {
+  if ch < 280 { return 206 }
+  return shell-card-top(ch) + 138 + 52
+}
+
+// Run independently on each side of the SCI boundary. The desktop uses
+// its original point, dimensions and last authorized sidebar selection.
+fn settings-hit(page: Int, w: Int, h: Int, x: Int, y: Int) -> Int {
+  if x < 0 || y < 0 || x >= w || y >= h { return 0 }
+  if x >= 10 && x < 186 && y >= 18 && y < 186 && (y - 18) % 42 < 36 {
+    return SETTINGS-PAGE + (y - 18) / 42
+  }
+  let dx = x - 222
+  if dx < 0 { return 0 }
+  let width = w - 248
+  if page == 0 {
+    for p in 0..3 {
+      let top = PRESET-TOP + p * PRESET-STEP
+      if top + PRESET-HEIGHT > h { return 0 }
+      if dx < width && y >= top && y < top + PRESET-HEIGHT { return SETTINGS-PRESET + p }
+    }
+    if h >= 296 && dx < 230 && y >= 250 && y < 286 {
+      let sx = dx % 46 - 18
+      let sy = y - 268
+      if sx * sx + sy * sy <= 324 { return SETTINGS-ACCENT + dx / 46 }
+    }
+  } else if page == 1 {
+    let top = shell-card-top(h)
+    let card = (width - 18) / 2
+    if y >= top && y < top + 138 && top + 138 <= h {
+      if dx < card { return SETTINGS-SHELL + SHELL-GNOME }
+      if dx >= card + 18 && dx < card * 2 + 18 { return SETTINGS-SHELL + SHELL-ALPENGLOWED }
+    }
+    let ly = layout-button-top(h)
+    if ly + 36 <= h && y >= ly && y < ly + 36 {
+      if dx < 160 { return SETTINGS-LAYOUT + LAYOUT-FLOATING }
+      if dx >= 174 && dx < 354 { return SETTINGS-LAYOUT + LAYOUT-TILED }
+    }
+  } else if page == 2 && y >= 80 && y < 114 && h >= 114 {
+    if dx < 312 && dx % 104 < 96 { return SETTINGS-SPLIT + 40 + (dx / 104) * 10 }
+  }
+  return 0
+}
+
+fn desk-preset-name(i: Int) -> Int {
+  if i == 1 { return desk-cstr-ptr("Lunar") }
+  if i == 2 { return desk-cstr-ptr("Dusk") }
+  return desk-cstr-ptr("Graphite")
+}
+
+fn desk-silver(i: Int) -> Int {
+  if i == 1 { return UI-TEXT }
+  if i == 2 { return 0x00CCCCD2 }
+  if i == 3 { return 0x00B8B8C0 }
+  if i == 4 { return UI-MUTED }
+  return UI-ACTIVE
+}
+
+fn desk-ink(bg: Int) -> Int {
+  if bg == desk-accent() { return UI-INK }
+  return UI-TEXT
+}
