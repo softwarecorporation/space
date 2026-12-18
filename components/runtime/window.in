@@ -174,6 +174,11 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
       if count < 0 || count > NOTES-MAX { return -1 }
     }
     slot = window-editor-slot
+  } else if kind == BOOT-IMAGE-WINDOW-TERMINAL && op == WINDOW-EVALUATE {
+    if message > COMP-HEAP-VIRT + COMP-HEAP-SIZE - WINDOW-SIZE - TERM-INPUT-MAX - 1 { return -1 }
+    let n = load64(message + 8)
+    if n < 1 || n > TERM-INPUT-MAX { return -1 }
+    slot = window-terminal-slot
   } else if kind != BOOT-IMAGE-WINDOW-CALC {
     if op == WINDOW-PREVIEW || op == WINDOW-EVALUATE || op == WINDOW-SET { return -1 }
     if kind == BOOT-IMAGE-WINDOW-RADIX { slot = window-radix-slot }
@@ -326,6 +331,10 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     if kind == BOOT-IMAGE-WINDOW-HEX {
       memcpy(snapshot + HEX-LIMIT, message + WINDOW-SIZE + HEX-LIMIT, load64(message + 16) * HEX-NAME)
     }
+  } else if kind == BOOT-IMAGE-WINDOW-TERMINAL && op == WINDOW-EVALUATE {
+    let n = load64(message + 8)
+    memcpy(mail + WINDOW-SIZE, message + WINDOW-SIZE, n)
+    store8(mail + WINDOW-SIZE + n, 0)
   } else if op == WINDOW-PREVIEW || op == WINDOW-EVALUATE || op == WINDOW-SET {
     mem-copy64(mail + 64, message + 64, 2)
     store8(mail + WINDOW-STATUS - 1, 0)

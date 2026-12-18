@@ -32,6 +32,7 @@ const DSF-TYPE-DIR = 2
 var term-lines: Int = 0
 var term-line-count: Int = 0
 var term-input: Int = 0
+var term-query: Int = 0
 var term-view: Int = 0
 var term-scratch: Int = 0
 
@@ -191,6 +192,7 @@ fn apps-init() -> void {
   term-view = desk-alloc(WINDOW-SIZE + TERM-MAX-LINES * TERM-LINE-LEN)
   term-lines = term-view + WINDOW-SIZE
   mem-fill64(term-lines, 0, TERM-MAX-LINES * TERM-LINE-LEN / 8)
+  term-query = desk-alloc(WINDOW-SIZE + TERM-INPUT-MAX + 1)
   term-input = desk-alloc(TERM-INPUT-MAX + 1)
   term-scratch = desk-alloc(512)
   store8(term-input, 0)
@@ -249,16 +251,29 @@ fn term-exec-cmd(cmd: Int) -> void {
   desk-cstr-copy(term-scratch + p, cmd, 88 - p)
   term-push-line(term-scratch)
 
-  if desk-cstr-eq(cmd, desk-cstr-ptr("help")) != 0 {
+  store64(term-query, WINDOW-EVALUATE)
+  store64(term-query + 8, desk-cstr-len(cmd, TERM-INPUT-MAX))
+  desk-cstr-copy(term-query + WINDOW-SIZE, cmd, TERM-INPUT-MAX + 1)
+  if sci-window-call(BOOT-IMAGE-WINDOW-TERMINAL, term-query) != 0 {
+    term-push-line(desk-cstr-ptr("Terminal unavailable"))
+    return
+  }
+  let action = load64(term-query + WINDOW-STATUS)
+  let value = load64(term-query + WINDOW-VALUE)
+  if terminal-matches(cmd, action) == 0 {
+    term-push-line(desk-cstr-ptr("unknown command (try: help)"))
+    return
+  }
+  if action == TERM-HELP {
     term-push-line(desk-cstr-ptr("Built-ins: ls, cat <f>, write <f> <txt>, rm <f>, calc <expr>,"))
     term-push-line(desk-cstr-ptr("  mem, uptime, date, tile, float, clear, open <app>"))
     return
   }
-  if desk-cstr-eq(cmd, desk-cstr-ptr("clear")) != 0 {
+  if action == TERM-CLEAR {
     term-line-count = 0
     return
   }
-  if desk-cstr-eq(cmd, desk-cstr-ptr("ls")) != 0 {
+  if action == TERM-LS {
     files-scan-root()
     if files-count == 0 {
       term-push-line(desk-cstr-ptr("(empty directory)"))
@@ -278,7 +293,7 @@ fn term-exec-cmd(cmd: Int) -> void {
     }
     return
   }
-  if desk-cstr-starts(cmd, desk-cstr-ptr("cat ")) != 0 {
+  if action == TERM-CAT {
     let fname = cmd + 4
     let n = fs-read-file(fname, term-scratch, 240)
     if n < 0 {
@@ -304,19 +319,15 @@ fn term-exec-cmd(cmd: Int) -> void {
     }
     return
   }
-  if desk-cstr-starts(cmd, desk-cstr-ptr("write ")) != 0 {
+  if action == TERM-WRITE {
     let rest = cmd + 6
-    let sp = 0
-    while load8(rest + sp) > 32 && sp < 30 {
-      store8(term-scratch + sp, load8(rest + sp))
-      sp += 1
-    }
-    store8(term-scratch + sp, 0)
-    if load8(rest + sp) != 32 {
+    if value < 1 || value > 30 || value >= load64(term-query + 8) - 6 || load8(rest + value) != 32 {
       term-push-line(desk-cstr-ptr("usage: write <file> <text>"))
       return
     }
-    let body = rest + sp + 1
+    for i in 0..value { if load8(rest + i) <= 32 { return } }
+    desk-cstr-copy(term-scratch, rest, value + 1)
+    let body = rest + value + 1
     let blen = desk-cstr-len(body, 120)
     if fs-write-file(term-scratch, body, blen) >= 0 {
       files-scan-root()
@@ -326,7 +337,7 @@ fn term-exec-cmd(cmd: Int) -> void {
     }
     return
   }
-  if desk-cstr-starts(cmd, desk-cstr-ptr("rm ")) != 0 {
+  if action == TERM-RM {
     if fs-delete(cmd + 3) >= 0 {
       files-scan-root()
       term-push-line(desk-cstr-ptr("deleted file"))
@@ -335,7 +346,7 @@ fn term-exec-cmd(cmd: Int) -> void {
     }
     return
   }
-  if desk-cstr-starts(cmd, desk-cstr-ptr("calc ")) != 0 {
+  if action == TERM-CALC {
     let expr = cmd + 5
     let v = desk-calc-eval(expr, desk-cstr-len(expr, 64), 0)
     if desk-calc-err != 0 {
@@ -347,7 +358,7 @@ fn term-exec-cmd(cmd: Int) -> void {
     }
     return
   }
-  if desk-cstr-eq(cmd, desk-cstr-ptr("mem")) != 0 {
+  if action == TERM-MEM {
     let kb = mem-heap-free() / 1024
     let p2 = desk-cstr-copy(term-scratch, desk-cstr-ptr("kernel heap free: "), 32)
     p2 += desk-fmt-dec(term-scratch + p2, kb)
@@ -355,7 +366,7 @@ fn term-exec-cmd(cmd: Int) -> void {
     term-push-line(term-scratch)
     return
   }
-  if desk-cstr-eq(cmd, desk-cstr-ptr("uptime")) != 0 {
+  if action == TERM-UPTIME {
     let secs = ticks-now() / 100
     let p2 = desk-cstr-copy(term-scratch, desk-cstr-ptr("uptime: "), 16)
     p2 += desk-fmt-dec(term-scratch + p2, secs)
@@ -363,39 +374,27 @@ fn term-exec-cmd(cmd: Int) -> void {
     term-push-line(term-scratch)
     return
   }
-  if desk-cstr-eq(cmd, desk-cstr-ptr("date")) != 0 {
+  if action == TERM-DATE {
     desk-rtc-refresh()
     term-push-line(desk-clock-buf)
     return
   }
-  if desk-cstr-eq(cmd, desk-cstr-ptr("tile")) != 0 {
+  if action == TERM-TILE {
     desk-layout-mode = LAYOUT-TILED
     wm-retile()
     term-push-line(desk-cstr-ptr("layout -> 2-column tiled"))
     return
   }
-  if desk-cstr-eq(cmd, desk-cstr-ptr("float")) != 0 {
+  if action == TERM-FLOAT {
     desk-layout-mode = LAYOUT-FLOATING
     term-push-line(desk-cstr-ptr("layout -> floating"))
     return
   }
-  if desk-cstr-starts(cmd, desk-cstr-ptr("open ")) != 0 {
-    let target = cmd + 5
-    if desk-cstr-eq(target, desk-cstr-ptr("files")) != 0 { wm-open-app(APP-FILES); return }
-    if desk-cstr-eq(target, desk-cstr-ptr("notes")) != 0 { wm-open-app(APP-NOTES); return }
-    if desk-cstr-eq(target, desk-cstr-ptr("calc")) != 0 { wm-open-app(APP-CALC); return }
-    if desk-cstr-eq(target, desk-cstr-ptr("sysmon")) != 0 { wm-open-app(APP-SYSMON); return }
-    if desk-cstr-eq(target, desk-cstr-ptr("settings")) != 0 { wm-open-app(APP-SETTINGS); return }
-    if desk-cstr-eq(target, desk-cstr-ptr("clock")) != 0 { wm-open-app(APP-CLOCK); return }
-    if desk-cstr-eq(target, desk-cstr-ptr("hex")) != 0 { wm-open-app(APP-HEX); return }
-    if desk-cstr-eq(target, desk-cstr-ptr("tasks")) != 0 { wm-open-app(APP-TASKS); return }
-    if desk-cstr-eq(target, desk-cstr-ptr("graph")) != 0 { wm-open-app(APP-GRAPH); return }
-    if desk-cstr-eq(target, desk-cstr-ptr("base")) != 0 { wm-open-app(APP-RADIX); return }
-    if desk-cstr-eq(target, desk-cstr-ptr("calendar")) != 0 { wm-open-app(APP-CALENDAR); return }
+  if action == TERM-OPEN {
+    if terminal-target(cmd, value) != 0 { wm-open-app(value); return }
     term-push-line(desk-cstr-ptr("open: files|notes|calc|sysmon|settings|clock|hex|tasks|graph|base|calendar"))
     return
   }
-  term-push-line(desk-cstr-ptr("unknown command (try: help)"))
   return
 }
 

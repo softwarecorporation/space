@@ -3,6 +3,7 @@ package space.app
 import "../../protocol/window.in"
 import "../text/text-utf8.in"
 import "window-paint.in"
+import "desktop-icons.in"
 import "terminal-input.in"
 
 component Terminal {
@@ -30,6 +31,25 @@ fn terminal-line(x: Int, y: Int, line: Int, cols: Int, cell: Int, color: Int) ->
 
 fn terminal-entry(mail: Int) -> Int {
   let op = load64(mail)
+  if op == WINDOW-EVALUATE {
+    let cmd = mail + WINDOW-SIZE
+    for action in TERM-HELP..(TERM-OPEN + 1) {
+      if terminal-matches(cmd, action) != 0 {
+        store64(mail + WINDOW-STATUS, action)
+        if action == TERM-WRITE {
+          let n = 0
+          while n < 30 && load8(cmd + 6 + n) > 32 { n += 1 }
+          store64(mail + WINDOW-VALUE, n)
+        } else if action == TERM-OPEN {
+          for role in 0..APP-COUNT {
+            if terminal-target(cmd, role) != 0 { store64(mail + WINDOW-VALUE, role); return 0 }
+          }
+        }
+        return 0
+      }
+    }
+    return 0
+  }
   if op == WINDOW-OPEN || op == WINDOW-CLICK { return 0 }
   if op == WINDOW-KEY {
     let key = load64(mail + 8)

@@ -376,10 +376,20 @@ def check_shells(args, short_tiles):
             wait_for(serial, buf, "space> ", timeout=10)
             send_and_wait_frame(b"cat tasks.txt\n", "space> ")
             assert "[x] " + "a" * 48 in buf[0] and "[ ] " not in buf[0], buf[0]
+            # Seed the target of the forged four-byte filename through the command bar.
+            send_and_wait_frame(b"desktop alpenglowed\n", "desktop-sci: frame ready")
+            command = b"> write term intact"
+            send_and_wait_frame(command + b"\r", f"bar=1 q={len(command)} ")
+            send_and_wait_frame(b"\x11", "desktop-sci: exited")
+            wait_for(serial, buf, "space> ", timeout=10)
+            send_and_wait_frame(b"cat term\n", "space> ")
+            assert "intact" in buf[0].splitlines(), buf[0]
             send_and_wait_frame(b"desktop orbit\n", "desktop-sci: frame ready")
             pointer = (960, 540)
             click(180, 165, "focus=Terminal")
             send_and_wait_frame(b"write term.txt safeX\x08\r", "focus=Terminal")
+            send_and_wait_frame(b"cat term.txt\r", "focus=Terminal")
+            send_and_wait_frame(b"write term.txt split\r", "focus=Terminal")
             send_and_wait_frame(b"write term.txt forged@\r", "focus=Terminal")
             send_and_wait_frame(b"write term.txt interrupted!", "window: CPL3 activation aborted")
             wait_for(serial, buf, "focus=Terminal", timeout=10)
@@ -388,7 +398,9 @@ def check_shells(args, short_tiles):
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
             wait_for(serial, buf, "space> ", timeout=10)
             send_and_wait_frame(b"cat term.txt\n", "space> ")
-            assert "safe" in buf[0] and "safeX" not in buf[0] and "forged" not in buf[0], buf[0]
+            assert "safe" in buf[0].splitlines() and "safeX" not in buf[0] and "forged" not in buf[0], buf[0]
+            send_and_wait_frame(b"cat term\n", "space> ")
+            assert "intact" in buf[0].splitlines(), buf[0]
             send_and_wait_frame(b"cat tasks.txt\n", "space> ")
             assert "[ ] " + "a" * 48 in buf[0], buf[0]
             for mode, shell, search, x, y, close_x, switch_x, target in (

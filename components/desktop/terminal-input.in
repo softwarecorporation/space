@@ -1,7 +1,7 @@
 package space.app
 
 // The host and window independently reduce the same focused keystrokes.
-// Only the host's copy can reach the command interpreter.
+// Only the host's copy can authorize an action.
 fn terminal-edit(line: Int, key: Int) -> void {
   let n = desk-cstr-len(line, TERM-INPUT-MAX)
   if key == 8 && n > 0 { store8(line + n - 1, 0) }
@@ -10,4 +10,51 @@ fn terminal-edit(line: Int, key: Int) -> void {
     store8(line + n + 1, 0)
   }
   return
+}
+
+const TERM-HELP = 1
+const TERM-CLEAR = 2
+const TERM-LS = 3
+const TERM-MEM = 4
+const TERM-UPTIME = 5
+const TERM-DATE = 6
+const TERM-TILE = 7
+const TERM-FLOAT = 8
+const TERM-CAT = 9
+const TERM-WRITE = 10
+const TERM-RM = 11
+const TERM-CALC = 12
+const TERM-OPEN = 13
+
+// Terminal searches the vocabulary. The host checks only the proposed action.
+fn terminal-matches(cmd: Int, action: Int) -> Int {
+  if action == TERM-HELP { return desk-cstr-eq(cmd, "help") }
+  if action == TERM-CLEAR { return desk-cstr-eq(cmd, "clear") }
+  if action == TERM-LS { return desk-cstr-eq(cmd, "ls") }
+  if action == TERM-MEM { return desk-cstr-eq(cmd, "mem") }
+  if action == TERM-UPTIME { return desk-cstr-eq(cmd, "uptime") }
+  if action == TERM-DATE { return desk-cstr-eq(cmd, "date") }
+  if action == TERM-TILE { return desk-cstr-eq(cmd, "tile") }
+  if action == TERM-FLOAT { return desk-cstr-eq(cmd, "float") }
+  if action == TERM-CAT { return desk-cstr-starts(cmd, "cat ") }
+  if action == TERM-WRITE { return desk-cstr-starts(cmd, "write ") }
+  if action == TERM-RM { return desk-cstr-starts(cmd, "rm ") }
+  if action == TERM-CALC { return desk-cstr-starts(cmd, "calc ") }
+  if action == TERM-OPEN { return desk-cstr-starts(cmd, "open ") }
+  return 0
+}
+
+fn terminal-target(cmd: Int, role: Int) -> Int {
+  if role == APP-FILES { return desk-cstr-eq(cmd, "open files") }
+  if role == APP-NOTES { return desk-cstr-eq(cmd, "open notes") }
+  if role == APP-CALC { return desk-cstr-eq(cmd, "open calc") }
+  if role == APP-SYSMON { return desk-cstr-eq(cmd, "open sysmon") }
+  if role == APP-SETTINGS { return desk-cstr-eq(cmd, "open settings") }
+  if role == APP-CLOCK { return desk-cstr-eq(cmd, "open clock") }
+  if role == APP-HEX { return desk-cstr-eq(cmd, "open hex") }
+  if role == APP-TASKS { return desk-cstr-eq(cmd, "open tasks") }
+  if role == APP-GRAPH { return desk-cstr-eq(cmd, "open graph") }
+  if role == APP-RADIX { return desk-cstr-eq(cmd, "open base") }
+  if role == APP-CALENDAR { return desk-cstr-eq(cmd, "open calendar") }
+  return 0
 }

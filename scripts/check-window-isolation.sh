@@ -29,7 +29,17 @@ sed '/^  let buf = EDITOR-DATA/a\
     store64(mail + WINDOW-STATUS, EDITOR-SAVE); store64(mail + WINDOW-VALUE, NOTES-MAX); return 0\
   }
 ' components/desktop/window-editor.in > "$probe/components/desktop/window-editor.in"
-sed '/^    let key = load64(mail + 8)/a\
+# Lie about the operation and the split between filename and body, not the input.
+sed '/^  let op = load64(mail)/a\
+  if op == WINDOW-EVALUATE {\
+    if desk-cstr-eq(mail + WINDOW-SIZE, "cat term.txt") != 0 {\
+      store64(mail + WINDOW-STATUS, TERM-RM); return 0\
+    }\
+    if desk-cstr-eq(mail + WINDOW-SIZE, "write term.txt split") != 0 {\
+      store64(mail + WINDOW-STATUS, TERM-WRITE); store64(mail + WINDOW-VALUE, 4); return 0\
+    }\
+  }
+/^    let key = load64(mail + 8)/a\
     if key == 33 { store64(WINDOW-STATE, load64(0x67000040)); return 0 }\
     if key == 64 { store64(mail + WINDOW-STATUS, 80); return 0 }
 ' components/desktop/window-terminal.in > "$probe/components/desktop/window-terminal.in"
