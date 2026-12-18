@@ -92,6 +92,9 @@ python3 "$SCRIPT_DIR/pack-spdp-sci.py" --profile reader "$BUILD_DIR/window-reade
 sci "$SPACE_DIR/components/desktop/window-graph.in" graph-entry 0x6A000000 "$BUILD_DIR/window-graph.raw.sci"
 python3 "$SCRIPT_DIR/pack-spdp-sci.py" --profile graph "$BUILD_DIR/window-graph.raw.sci" \
   "$BUILD_DIR/window-graph.raw.component-metadata.json" "$BUILD_DIR/window-graph.sci"
+sci "$SPACE_DIR/components/desktop/window-monitor.in" monitor-entry 0x68000000 "$BUILD_DIR/window-monitor.raw.sci"
+python3 "$SCRIPT_DIR/pack-spdp-sci.py" --profile monitor "$BUILD_DIR/window-monitor.raw.sci" \
+  "$BUILD_DIR/window-monitor.raw.component-metadata.json" "$BUILD_DIR/window-monitor.sci"
 
 echo "[3/3] Compiling kernels and assembling images..."
 "$IN" compile --path "$SPACE_DIR/kernel/kernel-root.in" --entry kernel-entry --emit boot \
@@ -109,7 +112,7 @@ python3 "$SCRIPT_DIR/pack-sci-image.py" "$BUILD_DIR/kernel-standard.bin" "$BUILD
   "52:$BUILD_DIR/app-tree.sci" "53:$BUILD_DIR/app-diff.sci" \
   "49:$BUILD_DIR/app-desktop.sci" "54:$BUILD_DIR/window-calc.sci" "55:$BUILD_DIR/window-radix.sci" \
   "56:$BUILD_DIR/window-clocks.sci" "57:$BUILD_DIR/window-calendar.sci" \
-  "58:$BUILD_DIR/window-reader.sci" "59:$BUILD_DIR/window-graph.sci"
+  "58:$BUILD_DIR/window-reader.sci" "59:$BUILD_DIR/window-graph.sci" "61:$BUILD_DIR/window-monitor.sci"
 
 "$IN" compile --path "$SPACE_DIR/kernel/kernel-root-minimal.in" --entry kernel-entry --emit boot \
   --trampoline "$BUILD_DIR/trampoline.bin" \

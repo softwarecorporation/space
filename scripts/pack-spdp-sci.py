@@ -24,6 +24,7 @@ PROFILES = {
     'calendar': ('space.app/Calendar', 'calendar-entry'),
     'reader': ('space.app/Reader', 'reader-entry'),
     'graph': ('space.app/ComponentGraph', 'graph-entry'),
+    'monitor': ('space.app/SystemMonitor', 'monitor-entry'),
 }
 
 

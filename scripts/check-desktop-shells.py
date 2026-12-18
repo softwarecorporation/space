@@ -291,6 +291,10 @@ def check_shells(args, short_tiles):
             wait_for(serial, buf, "focus=Clocks", timeout=10)
             shot("alpenglowed-clocks-fault")
             click(1888, 750, "focus=System Monitor")
+            monitor = shot("monitor-before-fault")
+            send_and_wait_frame(b"!", "window: CPL3 activation aborted")
+            wait_for(serial, buf, "focus=System Monitor", timeout=10)
+            shot("monitor-fault", lambda f: f.region(990, 720, 200, 80) != monitor.region(990, 720, 200, 80))
             send_and_wait_frame(b"\t\r", "bar=0 q=6 focus=Clocks")
             shot("alpenglowed-clocks-recovered", lambda f: f.getpixel((1555, 957)) == selected)
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
@@ -325,6 +329,8 @@ def check_shells(args, short_tiles):
                 shot(f"reader-restored-{key[0]}", lambda f: f.region(990, 830, 650, 80) == original)
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
             trace = (out_dir / "interrupts.log").read_text()
+            assert any("v=0e e=0004 i=0 cpl=3 IP=001b:0000000068" in line and "CR2=000000006f000040" in line
+                       for line in trace.splitlines()), "System Monitor could read Clocks text"
             assert any("v=0e e=0004 i=0 cpl=3 IP=001b:000000006a" in line and "CR2=000000006c000040" in line
                        for line in trace.splitlines()), "Component Graph could read Calendar text"
             assert any("v=0e e=0004 i=0 cpl=3 IP=001b:000000006c" in line and "CR2=000000006f000040" in line

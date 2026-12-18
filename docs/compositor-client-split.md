@@ -49,6 +49,12 @@ mailbox. The supervisor samples before entry, so the viewer sees itself as
 Loaded and the calling desktop as Running. The client can truncate its own
 copy of a name without changing the registry. It receives no graph grant.
 
+System Monitor receives guest uptime in seconds and free kernel heap in MiB
+from the supervisor. The desktop supplies its completed frame count and one
+four-bit workspace number per app role (zero means closed). The client draws
+the list from shared names and icons. No title pointers, window records, timer
+imports or heap addresses cross the boundary.
+
 Each client draws its own content using a read-only glyph atlas and up to
 8 MiB of RW/NX pixel pages. It sends create, attach, full damage and commit
 through a page channel. After user execution stops, [the supervisor](../components/runtime/window-surface.in)
@@ -66,6 +72,7 @@ does not bound kernel work or schedule other windows during the call.
 
 `scripts/check-window-isolation.sh` builds probe copies of the clients.
 In each shell Clocks faults on a read of Calculator's entry at `0x6D000040`.
+System Monitor faults on a read of Clocks, then Clocks reopens successfully.
 In Alpenglowed, Calendar crosses December into January, faults on a read of
 Clocks at `0x6F000040` and reopens with the original December pixels.
 Component Graph then faults reading Calendar at `0x6C000040`. Calendar still

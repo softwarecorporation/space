@@ -503,6 +503,7 @@ fn app-desktop-entry(cap-info: Int) -> Int {
   if wm-find-role(APP-CALENDAR) >= 0 { window-event(APP-CALENDAR, WINDOW-CLOSE, 0, 0) }
   if wm-find-role(APP-READER) >= 0 { window-event(APP-READER, WINDOW-CLOSE, 0, 0) }
   if wm-find-role(APP-GRAPH) >= 0 { window-event(APP-GRAPH, WINDOW-CLOSE, 0, 0) }
+  if wm-find-role(APP-SYSMON) >= 0 { window-event(APP-SYSMON, WINDOW-CLOSE, 0, 0) }
   api-writeline(COM1, "desktop-sci: exited")
   return result
 }

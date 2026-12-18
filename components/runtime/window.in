@@ -16,6 +16,7 @@ var window-calendar-slot: Int = 0
 var window-reader-slot: Int = 0
 var window-reader-page: Int = 0
 var window-graph-slot: Int = 0
+var window-monitor-slot: Int = 0
 
 fn window-load(kind: Int, base: Int, name: Int) -> Int {
   let image = boot-image-find(kind)
@@ -141,6 +142,7 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     else if kind == BOOT-IMAGE-WINDOW-CLOCKS { slot = window-clocks-slot }
     else if kind == BOOT-IMAGE-WINDOW-CALENDAR { slot = window-calendar-slot }
     else if kind == BOOT-IMAGE-WINDOW-GRAPH { slot = window-graph-slot }
+    else if kind == BOOT-IMAGE-WINDOW-MONITOR { slot = window-monitor-slot }
     else { return -1 }
   }
   if slot == 0 {
@@ -161,9 +163,12 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     } else if kind == BOOT-IMAGE-WINDOW-CALENDAR {
       window-calendar-slot = window-load(kind, 0x6C000000, "Calendar")
       slot = window-calendar-slot
-    } else {
+    } else if kind == BOOT-IMAGE-WINDOW-GRAPH {
       window-graph-slot = window-load(kind, 0x6A000000, "Component Graph")
       slot = window-graph-slot
+    } else {
+      window-monitor-slot = window-load(kind, 0x68000000, "System Monitor")
+      slot = window-monitor-slot
     }
     domain-switch(parent)
     if slot == 0 { return -1 }
@@ -206,6 +211,10 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
   }
   mem-copy64(mail, message, 8)
   if kind == BOOT-IMAGE-WINDOW-GRAPH && op == WINDOW-DRAW { window-graph-snapshot(mail) }
+  if kind == BOOT-IMAGE-WINDOW-MONITOR && op == WINDOW-DRAW {
+    store64(mail + MONITOR-UPTIME, ticks-now() / 100)
+    store64(mail + MONITOR-FREE, mem-heap-free() / 1048576)
+  }
   if kind == BOOT-IMAGE-WINDOW-READER && (op == WINDOW-OPEN || op == WINDOW-SET) {
     mem-fill64(window-reader-page, 0, 512)
     let count = load64(message + 8)

@@ -20,6 +20,11 @@ const WINDOW-SIZE = 104
 // draws also receive seconds since midnight in the low word. Only Clocks
 // receives a 100 Hz sample in the guest mailbox.
 const WINDOW-TICKS = 104
+// Monitor draw: one nibble per app role at +8 (zero closed, 1..4 workspace).
+// The host counts completed paints. Only the supervisor supplies guest stats.
+const MONITOR-FRAMES = 60
+const MONITOR-UPTIME = 104
+const MONITOR-FREE = 112
 // Graph draw: signed row count followed by up to 63 records. Each holds
 // domain/state (u32), object/realm IDs (u64) and a 32-byte terminated name.
 const WINDOW-GRAPH-COUNT = 112

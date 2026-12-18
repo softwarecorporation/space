@@ -1,5 +1,68 @@
 package space.app
 
+const APP-TERMINAL = 0
+const APP-FILES = 1
+const APP-NOTES = 2
+const APP-CALC = 3
+const APP-SYSMON = 4
+const APP-SETTINGS = 5
+const APP-CLOCK = 6
+const APP-HEX = 7
+const APP-TASKS = 8
+const APP-GRAPH = 9
+const APP-READER = 10
+const APP-RADIX = 11
+const APP-CALENDAR = 12
+const APP-COUNT = 13
+
+fn desk-fill-rrect-top(x: Int, y: Int, w: Int, h: Int, r: Int, color: Int) -> void {
+  if w <= 0 || h <= 0 { return }
+  let rad = r
+  if rad > w / 2 { rad = w / 2 }
+  if rad > h { rad = h }
+  if rad <= 1 {
+    desk-fill(x, y, w, h, color)
+    return
+  }
+  if h > rad {
+    desk-fill(x, y + rad, w, h - rad, color)
+  }
+  let r2 = rad * rad
+  let row = 0
+  while row < rad {
+    let dy = rad - row
+    let dx = desk-isqrt(r2 - dy * dy)
+    let inset = rad - dx
+    let span = w - inset * 2
+    if span > 0 {
+      desk-fill(x + inset, y + row, span, 1, color)
+    }
+    row += 1
+  }
+  return
+}
+
+fn desk-fill-circle(cx: Int, cy: Int, r: Int, color: Int) -> void {
+  desk-fill-rrect(cx - r, cy - r, r * 2, r * 2, r, color)
+  return
+}
+
+fn desk-app-name(role: Int) -> Int {
+  if role == APP-TERMINAL { return desk-cstr-ptr("Terminal") }
+  if role == APP-FILES { return desk-cstr-ptr("Files") }
+  if role == APP-NOTES { return desk-cstr-ptr("Text Editor") }
+  if role == APP-CALC { return desk-cstr-ptr("Calculator") }
+  if role == APP-SYSMON { return desk-cstr-ptr("System Monitor") }
+  if role == APP-SETTINGS { return desk-cstr-ptr("Settings") }
+  if role == APP-CLOCK { return desk-cstr-ptr("Clocks") }
+  if role == APP-HEX { return desk-cstr-ptr("Hex Inspector") }
+  if role == APP-TASKS { return desk-cstr-ptr("Tasks") }
+  if role == APP-READER { return desk-cstr-ptr("Reader") }
+  if role == APP-RADIX { return desk-cstr-ptr("Base Converter") }
+  if role == APP-CALENDAR { return desk-cstr-ptr("Calendar") }
+  return desk-cstr-ptr("Component Graph")
+}
+
 // Draw on a 24-unit grid. Sample along the longer axis so a diagonal stays
 // connected even at the smallest window-header size.
 fn icon-line(x: Int, y: Int, sz: Int, ax: Int, ay: Int, bx: Int, by: Int, ink: Int) -> void {

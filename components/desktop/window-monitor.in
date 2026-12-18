@@ -1,0 +1,65 @@
+package space.app
+
+import "../../protocol/window.in"
+import "window-paint.in"
+import "desktop-icons.in"
+
+component SystemMonitor {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+  capability memory: PixelMemory(map)
+  capability display: PixelDisplay(present)
+  export entry: MonitorEntry
+}
+
+interface MonitorEntry { fn monitor-entry(mail: Int) -> Int }
+
+fn monitor-number(x: Int, y: Int, value: Int, px: Int, color: Int) -> Int {
+  desk-fmt-dec(WINDOW-STATE, value)
+  return desk-text(x, y, WINDOW-STATE, px, color)
+}
+
+fn monitor-card(x: Int, width: Int, title: Int, value: Int, unit: Int, ink: Int) -> void {
+  desk-fill-rrect(x, 16, width, 76, 10, app-card-bg())
+  desk-stroke-rrect(x, 16, width, 76, 10, app-border())
+  desk-text(x + 14, 28, title, 12, app-muted())
+  let used = monitor-number(x + 14, 48, value, 24, ink)
+  if unit != 0 { desk-text(x + 18 + used, 54, unit, 14, app-muted()) }
+  return
+}
+
+fn monitor-entry(mail: Int) -> Int {
+  let op = load64(mail)
+  if op == WINDOW-OPEN || op == WINDOW-KEY || op == WINDOW-CLICK { return 0 }
+  if op != WINDOW-DRAW { return -1 }
+  let w = load64(mail + 16)
+  let h = load64(mail + 24)
+  desk-fill(0, 0, w, h, app-bg())
+  let width = (w - 60) / 3
+  monitor-card(18, width, "UPTIME", load64(mail + MONITOR-UPTIME), "sec", app-fg())
+  monitor-card(30 + width, width, "KERNEL HEAP FREE", load64(mail + MONITOR-FREE), "MiB", app-muted())
+  monitor-card(42 + width * 2, width, "DESKTOP FRAMES", load32(mail + MONITOR-FRAMES), 0, desk-accent())
+  if h > 194 {
+    desk-fill-rrect(18, 108, w - 36, h - 124, 10, app-card-bg())
+    desk-stroke-rrect(18, 108, w - 36, h - 124, 10, app-border())
+    let label = desk-text(32, 120, "OPEN WINDOWS  ", 12, app-muted())
+    let places = load64(mail + 8)
+    let count = 0
+    for role in 0..APP-COUNT {
+      let workspace = (places >> (role * 4)) & 15
+      if workspace != 0 {
+        let y = 144 + count * 28
+        if y + 26 < h - 16 {
+          desk-draw-icon(role, 32, y, 20)
+          desk-text(60, y + 2, desk-app-name(role), 14, app-fg())
+          let used = desk-text(w - 152, y + 3, "Workspace ", 13, app-muted())
+          monitor-number(w - 152 + used, y + 3, workspace, 13, app-fg())
+        }
+        count += 1
+      }
+    }
+    monitor-number(32 + label, 120, count, 12, app-fg())
+  }
+  return window-commit(w, h)
+}

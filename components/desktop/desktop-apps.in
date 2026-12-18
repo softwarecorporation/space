@@ -240,6 +240,7 @@ fn apps-init() -> void {
   clock-view = desk-alloc(WINDOW-SIZE)
   calendar-view = desk-alloc(WINDOW-SIZE)
   graph-view = desk-alloc(WINDOW-SIZE)
+  monitor-view = desk-alloc(WINDOW-SIZE)
   return
 }
 
@@ -719,6 +720,7 @@ var radix-view: Int = 0
 var clock-view: Int = 0
 var calendar-view: Int = 0
 var graph-view: Int = 0
+var monitor-view: Int = 0
 var calc-query: Int = 0
 
 fn window-message(role: Int) -> Int {
@@ -727,6 +729,7 @@ fn window-message(role: Int) -> Int {
   if role == APP-CLOCK { return clock-view }
   if role == APP-CALENDAR { return calendar-view }
   if role == APP-GRAPH { return graph-view }
+  if role == APP-SYSMON { return monitor-view }
   return calc-view
 }
 
@@ -736,6 +739,7 @@ fn window-kind(role: Int) -> Int {
   if role == APP-CLOCK { return BOOT-IMAGE-WINDOW-CLOCKS }
   if role == APP-CALENDAR { return BOOT-IMAGE-WINDOW-CALENDAR }
   if role == APP-GRAPH { return BOOT-IMAGE-WINDOW-GRAPH }
+  if role == APP-SYSMON { return BOOT-IMAGE-WINDOW-MONITOR }
   if role == APP-CALC { return BOOT-IMAGE-WINDOW-CALC }
   return 0
 }
@@ -769,6 +773,12 @@ fn window-render(role: Int, cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   let arg = 0
   if role == APP-CLOCK || role == APP-CALENDAR { arg = (rtc-year * 10000 + rtc-month * 100 + rtc-day) << 32 }
   if role == APP-CLOCK { arg |= rtc-hour * 3600 + rtc-min * 60 + rtc-sec }
+  if role == APP-SYSMON {
+    for i in 0..WM-MAX-WINS {
+      if windows[i].active != 0 { arg |= (windows[i].workspace + 1) << (windows[i].role * 4) }
+    }
+    store32(message + MONITOR-FRAMES, desk-frame-count)
+  }
   store64(message + 8, arg)
   store64(message + 16, cw)
   store64(message + 24, ch)
@@ -793,67 +803,6 @@ fn window-click(role: Int, cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int)
   store64(message + 16, cw)
   store64(message + 24, ch)
   window-event(role, WINDOW-CLICK, ((mx - cx) << 32) | (my - cy), 0)
-  return
-}
-
-
-// ============================================================================
-// 5. System Monitor
-// ============================================================================
-
-fn app-render-sysmon(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
-  desk-fill(cx, cy, cw, ch, app-bg())
-  let pad = 18
-  let inner-w = cw - pad * 2
-
-  // Top KPI stat cards (3 across)
-  let cw3 = (inner-w - 24) / 3
-  let free-mb = mem-heap-free() / (1024 * 1024)
-  let up-s = ticks-now() / 100
-
-  // Card 1: Uptime
-  desk-fill-rrect(cx + pad, cy + 16, cw3, 76, 10, app-card-bg())
-  desk-stroke-rrect(cx + pad, cy + 16, cw3, 76, 10, app-border())
-  desk-text(cx + pad + 14, cy + 28, desk-cstr-ptr("UPTIME"), 12, app-muted())
-  let w1 = desk-text-dec(cx + pad + 14, cy + 48, up-s, 24, app-fg())
-  desk-text(cx + pad + 18 + w1, cy + 54, desk-cstr-ptr("sec"), 14, app-muted())
-
-  // Card 2: Kernel Heap Free
-  let c2x = cx + pad + cw3 + 12
-  desk-fill-rrect(c2x, cy + 16, cw3, 76, 10, app-card-bg())
-  desk-stroke-rrect(c2x, cy + 16, cw3, 76, 10, app-border())
-  desk-text(c2x + 14, cy + 28, desk-cstr-ptr("KERNEL HEAP FREE"), 12, app-muted())
-  let w2 = desk-text-dec(c2x + 14, cy + 48, free-mb, 24, 0x909094)
-  desk-text(c2x + 18 + w2, cy + 54, desk-cstr-ptr("MiB"), 14, app-muted())
-
-  // This counts completed guest paints, independent of display refresh.
-  let c3x = c2x + cw3 + 12
-  desk-fill-rrect(c3x, cy + 16, cw3, 76, 10, app-card-bg())
-  desk-stroke-rrect(c3x, cy + 16, cw3, 76, 10, app-border())
-  desk-text(c3x + 14, cy + 28, desk-cstr-ptr("DESKTOP FRAMES"), 12, app-muted())
-  desk-text-dec(c3x + 14, cy + 48, desk-frame-count, 24, desk-accent())
-
-  let ty = cy + 108
-  let th = ch - (ty - cy) - 16
-  if th > 70 {
-    desk-fill-rrect(cx + pad, ty, inner-w, th, 10, app-card-bg())
-    desk-stroke-rrect(cx + pad, ty, inner-w, th, 10, app-border())
-    let label = desk-text(cx + pad + 14, ty + 12, desk-cstr-ptr("OPEN WINDOWS  "), 12, app-muted())
-    desk-text-dec(cx + pad + 14 + label, ty + 12, wm-count-open(), 12, app-fg())
-    let ry = ty + 36
-    let w = 0
-    while w < WM-MAX-WINS && ry + 26 < ty + th {
-      if windows[w].active != 0 {
-        let role = windows[w].role
-        desk-draw-icon(role, cx + pad + 14, ry, 20)
-        desk-text(cx + pad + 42, ry + 2, windows[w].title, 14, app-fg())
-        let wlw = desk-text(cx + pad + inner-w - 134, ry + 3, desk-cstr-ptr("Workspace "), 13, app-muted())
-        desk-text-dec(cx + pad + inner-w - 134 + wlw, ry + 3, windows[w].workspace + 1, 13, app-fg())
-        ry += 28
-      }
-      w += 1
-    }
-  }
   return
 }
 
@@ -1092,7 +1041,6 @@ fn app-render(role: Int, cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   if role == APP-FILES { app-render-files(cx, cy, cw, ch); return }
   if role == APP-NOTES { app-render-notes(cx, cy, cw, ch); return }
   if window-kind(role) != 0 { window-render(role, cx, cy, cw, ch); return }
-  if role == APP-SYSMON { app-render-sysmon(cx, cy, cw, ch); return }
   if role == APP-SETTINGS { app-render-settings(cx, cy, cw, ch); return }
   if role == APP-HEX { app-render-hex(cx, cy, cw, ch); return }
   if role == APP-TASKS { app-render-tasks(cx, cy, cw, ch); return }

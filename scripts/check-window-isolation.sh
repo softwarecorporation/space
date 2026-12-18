@@ -8,7 +8,10 @@ mkdir -p "$probe/components/desktop" "$probe/components/text" "$probe/protocol"
 cp components/text/text-utf8.in "$probe/components/text/"
 cp protocol/*.in "$probe/protocol/"
 cp components/{ui-tokens,crepus-view}.in "$probe/components/"
-cp components/desktop/{window-*,desktop-radix,base-converter.generated,desktop-calendar,calendar-*.generated}.in "$probe/components/desktop/"
+cp components/desktop/{window-*,desktop-icons,desktop-radix,base-converter.generated,desktop-calendar,calendar-*.generated}.in "$probe/components/desktop/"
+sed '/^  let op = load64(mail)/a\
+  if op == WINDOW-KEY && load64(mail + 8) == 33 { store64(WINDOW-STATE, load64(0x6F000040)); return 0 }
+' components/desktop/window-monitor.in > "$probe/components/desktop/window-monitor.in"
 sed '/^  let op = load64(mail)/a\
   if op == WINDOW-KEY && load64(mail + 8) == 33 { store64(GRAPH-TOP, load64(0x6C000040)); return 0 }
 ' components/desktop/window-graph.in > "$probe/components/desktop/window-graph.in"
@@ -58,7 +61,11 @@ python3 scripts/pack-spdp-sci.py --profile reader "$probe/reader.sci" "$probe/re
   --entry graph-entry --target native --target-triple x86_64-unknown-none \
   --emit sci --base 0x6A000000 --out "$probe/graph.sci"
 python3 scripts/pack-spdp-sci.py --profile graph "$probe/graph.sci" "$probe/graph.component-metadata.json" "$probe/graph.sci"
+"$IN" compile --path "$probe/components/desktop/window-monitor.in" \
+  --entry monitor-entry --target native --target-triple x86_64-unknown-none \
+  --emit sci --base 0x68000000 --out "$probe/monitor.sci"
+python3 scripts/pack-spdp-sci.py --profile monitor "$probe/monitor.sci" "$probe/monitor.component-metadata.json" "$probe/monitor.sci"
 python3 scripts/pack-sci-image.py "$build/kernel-standard.bin" "$probe/image.bin" \
   "7:$build/libspace.sci" "14:$build/appapi.sci" "49:$build/app-desktop.sci" "54:$probe/calc.sci" "55:$probe/radix.sci" \
-  "56:$probe/clocks.sci" "57:$probe/calendar.sci" "58:$probe/reader.sci" "59:$probe/graph.sci"
+  "56:$probe/clocks.sci" "57:$probe/calendar.sci" "58:$probe/reader.sci" "59:$probe/graph.sci" "61:$probe/monitor.sci"
 python3 scripts/check-desktop-shells.py --image "$probe/image.bin" --out-dir "$probe/screens" --window-probe

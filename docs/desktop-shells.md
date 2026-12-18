@@ -140,7 +140,7 @@ command is a separate 32-bit implementation with its own in-memory storage.
   `DesktopWindow` slot per app for geometry, stacking order, focus and workspace
   membership. Minimizing preserves the record. Closing releases the slot,
   and creating a window replaces the whole record before assigning focus.
-- `components/desktop/desktop-apps.in`: Terminal, Files, Text Editor, System Monitor,
+- `components/desktop/desktop-apps.in`: Terminal, Files, Text Editor,
   Settings and the host side of the SCI window clients.
 - `components/desktop/window-clocks.in`: UTC display, stopwatch state, hit testing
   and painting. The desktop samples the RTC; the supervisor supplies elapsed ticks.
@@ -150,6 +150,7 @@ command is a separate 32-bit implementation with its own in-memory storage.
 - `components/desktop/window-reader.in`: document layout, scrolling and painting at CPL3.
 - `components/desktop/desktop-apps-extra.in`: Hex Inspector and SpaciousFS Tasks.
 - `components/desktop/window-graph.in`: scrolling and rendering the supervisor's live snapshot.
+- `components/desktop/window-monitor.in`: guest statistics and open windows by app role.
 - `components/desktop/window-calendar.in`: month browsing. `desktop-calendar.in` holds the shared
   [Crepus day grid](../ui/apps/calendar/calendar-day.crepus) for Calendar and Orbit's clock.
 - `components/desktop/desktop-radix.in`: private unsigned value and input handling for
@@ -179,9 +180,9 @@ loses the realm link to the new desktop. The original desktop shows Exited.
 
 ## Runtime Scope Note
 
-`app-desktop.sci` and seven app implementations still run at CPL0 on a cloned
+`app-desktop.sci` and six app implementations still run at CPL0 on a cloned
 identity map with direct kernel imports. The desktop controls placement, chrome
-and focus. Calculator, Base Converter, Clocks, Calendar, Reader and Component Graph run
+and focus. Calculator, Base Converter, Clocks, Calendar, Reader, Component Graph and System Monitor run
 in separate [CPL3 window domains](compositor-client-split.md#native-sci-window-clients).
 The desktop can access their memory. Clients cannot access each other's
 private pages or call the desktop's privileged imports.
