@@ -1585,7 +1585,7 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
       if cap-check(darwin-output-cap, darwin-output-rect, cap-display()) != 0 { darwin-output-owner = darwin-app-domain }
     }
     if alert && source == 0 { system-alert-bind(darwin-app-domain) }
-    status = domain-enter-syscall-user(darwin-app-domain, start, darwin-dylib-load-section, sp, darwin-app-trap)
+    status = domain-enter-syscall-user(darwin-app-domain, start, darwin-dylib-load-section, sp, darwin-app-trap, 0)
     darwin-output-owner = 0
     system-alert-unbind(darwin-app-domain)
     mach-close()

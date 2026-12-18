@@ -30,13 +30,21 @@ through a page channel. After user execution stops, [the supervisor](../componen
 validates the entire batch against the assigned extent before copying clipped
 rows. The desktop keeps the screen coordinates. Close or fault clears the
 state and channel, unmaps and wipes the pixel loan and ends focus. The slot,
-domain and backing allocation remain reserved for reuse. Calls are synchronous:
-a client that never returns can still stall the desktop.
+domain and backing allocation remain reserved for reuse.
+
+Each synchronous window call gets 50 user-mode timer interrupts, about half a
+second at 100 Hz. The supervisor enables IRQ0 before the first user instruction
+and counts ticks in the activation record. On expiry it discards the interrupted
+frame, returns `-2` and revokes the window just as it would on a fault. This
+budget covers client execution only. It assumes a functioning guest timer and
+does not bound kernel work or schedule other windows during the call.
 
 `scripts/check-window-isolation.sh` builds probe copies of the two clients.
 Stock QEMU records CPL3 faults on a sibling code read, a supervisor read and
 a post-close pixel read. The check also compares Calculator pixels across focus
 changes and relaunch and rejects a commit wider than the assigned surface.
+It then spins Calculator without a syscall, checks the unavailable window and
+converts 165 in Base Converter in the same desktop session.
 
 ## Problem
 

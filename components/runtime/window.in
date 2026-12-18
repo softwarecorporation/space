@@ -8,6 +8,7 @@ import "window-surface.in"
 const WINDOW-RETURN = 0x40006000
 const WINDOW-STACK = 0x4F000000
 const WINDOW-PAGES = 112
+const WINDOW-TICK-BUDGET = 50 // half a second at 100 Hz
 var window-calc-slot: Int = 0
 var window-radix-slot: Int = 0
 
@@ -138,7 +139,7 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
   if op == WINDOW-DRAW { window-loan(slot, w, h) }
   let sp = WINDOW-STACK + (WINDOW-PAGES - 1) * 4096 - 8
   store64(component + 56, 2)
-  let rc = domain-enter-syscall-user(domain, load64(slot + 8), WINDOW-MAIL, sp, window-return-trap)
+  let rc = domain-enter-syscall-user(domain, load64(slot + 8), WINDOW-MAIL, sp, window-return-trap, WINDOW-TICK-BUDGET)
   store64(component + 56, 3)
   store64(component + 48, rc)
   domain-switch(parent)
@@ -150,7 +151,8 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     mem-copy64(message + WINDOW-STATUS, mail + WINDOW-STATUS, 2)
   } else {
     window-revoke(slot)
-    serial-line(com1(), "window: CPL3 activation aborted")
+    if rc == -2 { serial-line(com1(), "window: CPL3 activation timed out") }
+    else { serial-line(com1(), "window: CPL3 activation aborted") }
   }
   mem-fill64(mail, 0, 512)
   return rc

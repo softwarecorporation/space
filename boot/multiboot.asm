@@ -302,6 +302,8 @@ user_select_context:
     sub rsp, 72
     cld
     call [0x4160]
+    test rax, rax
+    jz .expired
     add rsp, 72
     pop rdi
     mov rsp, rdi
@@ -314,6 +316,9 @@ user_select_context:
     mov rax, [user_cr3]
     mov cr3, rax
     jmp restore_context
+.expired:
+    mov rdi, -2
+    jmp leave_user
 
 isr_timer_preempt:
     push_context
@@ -758,7 +763,11 @@ enter_user:
     push qword 0x3002
     jmp .cs
 .unprivileged_flags:
-    push qword 2                   ; IF=0, IOPL=0 for synchronous syscall guests
+    push qword 2
+    cmp qword [rdi + 1944], 0     ; DOMAIN-TICK-BUDGET
+    je .cs
+    mov [user_cr3], rcx           ; IRQ0 can precede the first syscall
+    or qword [rsp], 0x200         ; IF=1, IOPL=0
 .cs:
     push qword 0x1B
     push r8

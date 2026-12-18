@@ -269,6 +269,15 @@ def check_shells(args, short_tiles):
             send_and_wait_frame(b"\x08calculator\r", "focus=Calculator")
             send_and_wait_frame(b"@", "window: CPL3 activation aborted")
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
+            send_and_wait_frame(b"desktop gnome-apps\n", "desktop-sci: frame ready")
+            pointer = (960, 540)
+            click(1007, 260, "focus=Calculator")
+            send_and_wait_frame(b"#", "window: CPL3 activation timed out")
+            wait_for(serial, buf, "focus=Calculator", timeout=10)
+            shot("timeout", lambda f: f.region(1000, 120, 306, 96) == failed.region(1000, 120, 306, 96))
+            send_and_wait_frame(b"\x0fbase converter\r", "focus=Base Converter")
+            send_and_wait_frame(b"165", "base=10 value=165 ")
+            send_and_wait_frame(b"\x11", "desktop-sci: exited")
             trace = (out_dir / "interrupts.log").read_text()
             assert any("v=0e e=0005 i=0 cpl=3 IP=001b:000000006d" in line and "CR2=0000000000100000" in line
                        for line in trace.splitlines()), "missing user protection fault at supervisor trampoline"
@@ -276,7 +285,7 @@ def check_shells(args, short_tiles):
                        for line in trace.splitlines()), "closed Calculator still mapped its pixel loan"
             assert any("v=0e e=0004 i=0 cpl=3 IP=001b:000000006e" in line and "CR2=000000006d000040" in line
                        for line in trace.splitlines()), "Base Converter could read Calculator text"
-            print("PASS: focus, CPL3 sibling and supervisor denial, recovery, stale pixel denial and oversized damage refusal")
+            print("PASS: focus, CPL3 sibling and supervisor denial, recovery, stale pixel denial, oversized damage refusal and timeout containment")
             return
         if short_tiles:
             send_and_wait_frame(b"write tasks.txt keep-my-text\n", "written")

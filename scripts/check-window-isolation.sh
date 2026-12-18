@@ -1,18 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # Use the normal kernel, desktop, libraries and guest. Only the probe build
-# attempts supervisor and stale pixel reads or sends an invalid commit.
+# attempts forbidden reads, sends an invalid commit or spins without returning.
 build=${BUILD_DIR:?build-images.sh output required}
 probe=$build/probe
 mkdir -p "$probe/components/desktop" "$probe/protocol"
 cp protocol/*.in "$probe/protocol/"
 cp components/{ui-tokens,crepus-view}.in "$probe/components/"
 cp components/desktop/{window-*,desktop-radix,base-converter.generated}.in "$probe/components/desktop/"
-sed -i '/^fn radix-key(ch: Int)/a\  if ch == 33 { store64(RADIX-VALUE, load64(0x6D000040)); return }' "$probe/components/desktop/desktop-radix.in"
-sed -i '/^fn calc-key(ch: Int)/a\  if ch == 33 { store64(RESULT, load64(0x100000)); return }' "$probe/components/desktop/window-calc.in"
-sed -i '/^  if op == WINDOW-PREVIEW ||/a\    if load8(mail + 16) == 63 { store64(RESULT, load64(WINDOW-PIXELS)); return 0 }' "$probe/components/desktop/window-calc.in"
-sed -i '/^fn calc-key(ch: Int)/a\  if ch == 64 { store64(WINDOW-STATE + 512, 1); return }' "$probe/components/desktop/window-calc.in"
-sed -i '/^    return window-commit/i\    if load64(WINDOW-STATE + 512) != 0 { window-commit(w + 1, h); return 0 }' "$probe/components/desktop/window-calc.in"
+sed '/^fn radix-key(ch: Int)/a\
+  if ch == 33 { store64(RADIX-VALUE, load64(0x6D000040)); return }
+' components/desktop/desktop-radix.in > "$probe/components/desktop/desktop-radix.in"
+sed '/^fn calc-key(ch: Int)/a\
+  if ch == 33 { store64(RESULT, load64(0x100000)); return }\
+  if ch == 64 { store64(WINDOW-STATE + 512, 1); return }\
+  while ch == 35 { pause() }
+/^  if op == WINDOW-PREVIEW ||/a\
+    if load8(mail + 16) == 63 { store64(RESULT, load64(WINDOW-PIXELS)); return 0 }
+/^    return window-commit/i\
+    if load64(WINDOW-STATE + 512) != 0 { window-commit(w + 1, h); return 0 }
+' components/desktop/window-calc.in > "$probe/components/desktop/window-calc.in"
 "${IN:?source-built compiler required}" compile --path "$probe/components/desktop/window-calc.in" \
   --entry calculator-entry --target native --target-triple x86_64-unknown-none \
   --emit sci --base 0x6D000000 --out "$probe/calc.sci"

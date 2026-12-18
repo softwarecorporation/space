@@ -193,7 +193,8 @@ const DOMAIN-FX = 48         // kernel, main, then worker (512 bytes each)
 const DOMAIN-FRAMES = 1584   // two 160-byte GPR + CPL3 IRET frames
 const DOMAIN-CONTEXT = 1904 // current index, runnable, wake token, started
 const DOMAIN-TIMER-IRQ = 1936 // service IRQ0 on return even without a worker
-const DOMAIN-MAIN-TEXT = 1944 // count followed by kernel PTE addresses
+const DOMAIN-TICK-BUDGET = 1944 // zero leaves the activation unmetered
+const DOMAIN-MAIN-TEXT = 1952 // count followed by kernel PTE addresses
 const DOMAIN-MAIN-TEXT-LIMIT = 40
 
 fn domain-user-context() -> Int { return load64(domain-syscall-args + DOMAIN-CONTEXT) }
@@ -247,8 +248,13 @@ fn domain-select-text(args: Int, worker: Int) -> Void {
 // Called with interrupts masked after the CPU gate saved guest SIMD state.
 // Both contexts use the same page table and capabilities. Main stays runnable.
 fn domain-select-user(frame: Int, tick: Int) -> Int {
-  if tick != 0 { isr-dispatch(32) }
   let args = domain-syscall-args
+  if tick != 0 {
+    isr-dispatch(32)
+    let remaining = load64(args + DOMAIN-TICK-BUDGET)
+    if remaining == 1 { return 0 }
+    if remaining > 1 { store64(args + DOMAIN-TICK-BUDGET, remaining - 1) }
+  }
   let state = args + DOMAIN-CONTEXT
   let current = load64(state)
   let next = (1 - current) * load64(state + 8)
@@ -260,17 +266,17 @@ fn domain-select-user(frame: Int, tick: Int) -> Int {
   return args + DOMAIN-FRAMES + next * 160
 }
 
-fn domain-enter-syscall-user(domain: Int, entry: Int, arg: Int, sp: Int, handler: Int) -> Int {
+fn domain-enter-syscall-user(domain: Int, entry: Int, arg: Int, sp: Int, handler: Int, budget: Int) -> Int {
   if domain-current != 0 { return -1 }
-  return domain-run-user(domain, entry, arg, sp, handler, load64(0x4150))
+  return domain-run-user(domain, entry, arg, sp, handler, load64(0x4150), budget)
 }
 
 fn domain-enter-child(domain: Int, entry: Int, sp: Int, handler: Int) -> Int {
   if domain-current == 0 || domain == domain-current || domain-syscall-args == 0 || domain-syscall-args == domain-child-args { return -1 }
-  return domain-run-user(domain, entry, 0, sp, handler, load64(0x4168))
+  return domain-run-user(domain, entry, 0, sp, handler, load64(0x4168), 0)
 }
 
-fn domain-run-user(domain: Int, entry: Int, arg: Int, sp: Int, handler: Int, enter: Int) -> Int {
+fn domain-run-user(domain: Int, entry: Int, arg: Int, sp: Int, handler: Int, enter: Int, budget: Int) -> Int {
   if domain <= 0 || domain >= domain-count || enter == 0 { return -1 }
   let parent = domain-current
   let saved = domain-syscall-args
@@ -280,6 +286,7 @@ fn domain-run-user(domain: Int, entry: Int, arg: Int, sp: Int, handler: Int, ent
   if parent != 0 { domain-child-args = args }
   domain-syscall-args = args
   mem-fill64(args, 0, DOMAIN-MAIN-TEXT / 8 + 1)
+  store64(args + DOMAIN-TICK-BUDGET, budget)
   store64(args + 40, args + DOMAIN-FX + 512)
   store64(0x4160, domain-select-user)
   store64(args, entry)
