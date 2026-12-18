@@ -313,7 +313,7 @@ bash scripts/check-personalities.sh   # Linux/Windows/Darwin personalities
 bash scripts/check-darwin-macho.sh    # trusted in-place Mach-O fixture
 ```
 
-Browser demo (Alpenglow-style v86 shell, built with moonshine): see [`docs/v86-website.md`](docs/v86-website.md) and `website/`.
+Browser demo: run the [x86_64 desktop](docs/v86-website.md) in v86_64 and switch between Orbit and Alpenglowed in Settings.
 
 ## Repository layout
 
@@ -324,7 +324,6 @@ kernel/
   kernel-root.in            central nanokernel hub component
   kernel-root-minimal.in    reduced boot graph with the same dynamic linker
   guest-service.in          SCI guest component example
-  v86-kernel.in             browser/v86 kernel variant
 components/
   *-hub.in                  standard kernel subsystem imports and initialization
   ui-tokens.in              shared visual constants
