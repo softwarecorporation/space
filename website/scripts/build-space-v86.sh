@@ -1,37 +1,22 @@
-#!/usr/bin/env sh
-set -eu
+#!/usr/bin/env bash
+set -euo pipefail
 
-ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-SPACE="$(CDPATH= cd -- "$ROOT/.." && pwd)"
-. "$SPACE/scripts/inauguration-dir.sh"
-INAUG="$(inauguration_dir "$SPACE")"
-BUILD="${BUILD_DIR:-/tmp/space-v86}"
-OUT_DIR="$ROOT/public/v86"
-IN="$INAUG/in-cli/target/release/in"
-NASM="${NASM:-nasm}"
+root=$(cd "$(dirname "$0")/.." && pwd)
+export BUILD_DIR="${BUILD_DIR:-/tmp/space-v86}/desktop"
+bash "$root/../scripts/build-images.sh"
 
-mkdir -p "$OUT_DIR" "$BUILD"
+# v86 only supplies the physical memory map when Multiboot bit 1 is set.
+# Change the browser copy after the SCI packer has validated the native header.
+python3 - "$BUILD_DIR/standard.bin" "$root/public/v64/standard.bin" <<'PY'
+import struct, sys
+from pathlib import Path
 
-if [ ! -x "$IN" ]; then
-  cargo build --release -q --manifest-path "$INAUG/in-cli/Cargo.toml"
-fi
-
-"$NASM" -f bin "$SPACE/boot/multiboot.asm" -o "$BUILD/trampoline.bin"
-[ "$(wc -c < "$BUILD/trampoline.bin")" -eq 4096 ]
-
-"$IN" compile --path "$SPACE/kernel/kernel-root.in" --entry kernel-entry --emit boot \
-  --trampoline "$BUILD/trampoline.bin" \
-  --target native --target-triple x86_64-unknown-none --linkage static-lib \
-  --out "$BUILD/kernel.bin"
-
-cp "$BUILD/kernel.bin" "$OUT_DIR/space-multiboot.bin"
-BUILD_ID="$(git -C "$SPACE" rev-parse --short HEAD 2>/dev/null || date +%s)"
-printf '%s\n' "$BUILD_ID" > "$OUT_DIR/kernel-build-id.txt"
-
-if [ -d "$ROOT/node_modules/v86/build" ]; then
-  for f in libv86.mjs v86.wasm v86-fallback.wasm seabios.bin vgabios.bin; do
-    cp "$ROOT/node_modules/v86/build/$f" "$OUT_DIR/" 2>/dev/null || true
-  done
-fi
-
-ls -lh "$OUT_DIR/space-multiboot.bin"
+image = bytearray(Path(sys.argv[1]).read_bytes())
+magic, flags, checksum, header, start, end = struct.unpack_from('<6I', image)
+if (magic != 0x1BADB002 or flags != 0x10800 or (magic + flags + checksum) % 2**32
+        or header != start or end - start != len(image)):
+    sys.exit('unexpected packed Space Multiboot header')
+flags |= 2
+struct.pack_into('<II', image, 4, flags, -(magic + flags) % 2**32)
+Path(sys.argv[2]).write_bytes(image)
+PY

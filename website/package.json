@@ -4,10 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build:kernel": "sh scripts/build-space-v86-32.sh",
-    "dev": "sh scripts/build-space-v86-32.sh && bun run --watch src/server.ts",
+    "build:kernel": "sh scripts/build-space-v86-32.sh && bash scripts/build-space-v86.sh",
+    "dev": "bun run build:kernel && bun run --watch src/server.ts",
     "start": "bun run src/server.ts",
-    "build": "sh scripts/build-space-v86-32.sh && bun run typecheck && bun run src/build.ts",
+    "build": "bun run build:kernel && bun run typecheck && bun run src/build.ts",
     "preview": "bun run src/server.ts",
     "test": "bun test",
     "typecheck": "bunx tsc --noEmit",

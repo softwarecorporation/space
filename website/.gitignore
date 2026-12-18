@@ -1,5 +1,7 @@
 node_modules
 dist
+public/v64/*.bin
+public/v86/kernel-build-id.txt
 public/v86/*.bin
 public/v86/*.wasm
 public/v86/*.mjs
