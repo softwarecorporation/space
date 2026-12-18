@@ -22,11 +22,17 @@ const WINDOW-RING = 0x70000000
 const WINDOW-PIXELS = 0x70001000
 const WINDOW-LIMIT = 0x800000
 const WINDOW-FONT = 0x71000000
+const WINDOW-BANKS = 9
+const WINDOW-GLYPH = 2048
 
 fn window-font-size(bank: Int) -> Int {
   if bank == 0 { return 13 }
   if bank == 1 { return 16 }
   if bank == 2 { return 17 }
   if bank == 3 { return 19 }
-  return 24
+  if bank == 4 { return 24 }
+  if bank == 5 { return 12 }
+  if bank == 6 { return 14 }
+  if bank == 7 { return 34 }
+  return 46
 }

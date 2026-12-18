@@ -49,8 +49,8 @@ fn desk-fill(x: Int, y: Int, w: Int, h: Int, color: Int) -> void {
 // font cache pointers. Blend into local pixels, including clipped long input.
 fn window-text(x: Int, y: Int, s: Int, px: Int, color: Int, paint: Bool) -> Int {
   let bank = 0
-  while bank < 5 && window-font-size(bank) != px { bank += 1 }
-  if bank == 5 { return 0 }
+  while bank < WINDOW-BANKS && window-font-size(bank) != px { bank += 1 }
+  if bank == WINDOW-BANKS { return 0 }
   let width = load64(WINDOW-MAIL + 16)
   let height = load64(WINDOW-MAIL + 24)
   let pen = x
@@ -58,7 +58,7 @@ fn window-text(x: Int, y: Int, s: Int, px: Int, color: Int, paint: Bool) -> Int 
   while i < 64 && load8(s + i) != 0 {
     let code = load8(s + i)
     if code < 32 || code > 126 { code = 63 }
-    let glyph = WINDOW-FONT + (bank * 96 + code - 32) * 1024
+    let glyph = WINDOW-FONT + (bank * 96 + code - 32) * WINDOW-GLYPH
     if paint {
       let w = load64(glyph)
       let h = load64(glyph + 8)

@@ -5,19 +5,20 @@ package space.kernel
 var window-font: Int = 0
 
 fn window-map-font(domain: Int) -> void {
+  let pages = WINDOW-BANKS * 96 * WINDOW-GLYPH / 4096
   if window-font == 0 {
-    window-font = (alloc(120 * 4096 + 4095) + 4095) & -4096
-    mem-fill64(window-font, 0, 120 * 512)
-    for bank in 0..5 {
+    window-font = (alloc(pages * 4096 + 4095) + 4095) & -4096
+    mem-fill64(window-font, 0, pages * 512)
+    for bank in 0..WINDOW-BANKS {
       let px = window-font-size(bank)
       for code in 32..127 {
         let cp = code
         if px >= 18 { cp += TTF-BOLD }
         let glyph = ttf-get-glyph(cp, px)
-        let dst = window-font + (bank * 96 + code - 32) * 1024
+        let dst = window-font + (bank * 96 + code - 32) * WINDOW-GLYPH
         if glyph != 0 {
           let n = load64(glyph) * load64(glyph + 8)
-          if n <= 992 {
+          if n <= WINDOW-GLYPH - 32 {
             mem-copy64(dst, glyph, 4)
             if load64(glyph + 32) != 0 { memcpy(dst + 32, load64(glyph + 32), n) }
           }
@@ -25,7 +26,7 @@ fn window-map-font(domain: Int) -> void {
       }
     }
   }
-  for i in 0..120 { domain-map-user-readonly(domain, WINDOW-FONT + i * 4096, window-font + i * 4096) }
+  for i in 0..pages { domain-map-user-readonly(domain, WINDOW-FONT + i * 4096, window-font + i * 4096) }
   return
 }
 
