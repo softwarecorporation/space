@@ -133,6 +133,7 @@ fn wm-refocus-top() -> void {
 fn wm-seat-focus() -> void {
   wm-seat-role(APP-CALC)
   wm-seat-role(APP-RADIX)
+  wm-seat-role(APP-CLOCK)
   return
 }
 
@@ -151,7 +152,7 @@ fn wm-create(role: Int, title: Int, x: Int, y: Int, w: Int, h: Int) -> Int {
     idx += 1
   }
   if idx >= WM-MAX-WINS { return -1 }
-  if role == APP-CALC || role == APP-RADIX { window-event(role, WINDOW-OPEN, 0, 0) }
+  if window-kind(role) != 0 { window-event(role, WINDOW-OPEN, 0, 0) }
   windows[idx] = DesktopWindow {
     active: 1, role: role, workspace: wm-active-ws, x: x, y: y, width: w, height: h,
     savedX: x, savedY: y, savedWidth: w, savedHeight: h,
@@ -167,7 +168,7 @@ fn wm-create(role: Int, title: Int, x: Int, y: Int, w: Int, h: Int) -> Int {
 fn wm-close(idx: Int) -> void {
   if idx < 0 || idx >= WM-MAX-WINS { return }
   let role = windows[idx].role
-  if role == APP-CALC || role == APP-RADIX { window-event(role, WINDOW-CLOSE, 0, 0) }
+  if window-kind(role) != 0 { window-event(role, WINDOW-CLOSE, 0, 0) }
   windows[idx].active = 0
   if wm-drag-win == idx { wm-drag-win = -1 }
   wm-refocus-top()

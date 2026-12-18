@@ -1,0 +1,125 @@
+package space.app
+
+import "../../protocol/window.in"
+import "window-paint.in"
+
+component Clocks {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+  capability memory: PixelMemory(map)
+  capability display: PixelDisplay(present)
+  export entry: ClocksEntry
+}
+
+interface ClocksEntry { fn clocks-entry(mail: Int) -> Int }
+
+const SW-RUNNING = WINDOW-STATE
+const SW-START = WINDOW-STATE + 8
+const SW-ACCUM = WINDOW-STATE + 16
+const CLOCK-TEXT = WINDOW-STATE + 24
+const CLOCK-DATE = WINDOW-STATE + 40
+
+fn clocks-entry(mail: Int) -> Int {
+  let op = load64(mail)
+  let w = load64(mail + 16)
+  let h = load64(mail + 24)
+  let arg = load64(mail + 8)
+  let now = load64(mail + WINDOW-TICKS)
+  if op == WINDOW-CLICK { app-click-clock(0, 0, w, h, arg >> 32, arg & 0xFFFFFFFF, now) }
+  else if op == WINDOW-DRAW {
+    let seconds = arg & 0xFFFFFFFF
+    let date = arg >> 32
+    desk-format-date(CLOCK-DATE, date / 10000, (date / 100) % 100, date % 100)
+    app-render-clock(0, 0, w, h, seconds, now)
+    return window-commit(w, h)
+  } else if op != WINDOW-OPEN && op != WINDOW-KEY { return -1 }
+  return 0
+}
+
+fn clock-card-width(cw: Int, ch: Int) -> Int {
+  if ch < 376 && cw >= 626 { return (cw - 48 - 18) / 2 }
+  return cw - 48
+}
+
+fn stopwatch-top(cw: Int, ch: Int) -> Int {
+  if clock-card-width(cw, ch) < cw - 48 { return (ch - 164) / 2 }
+  return 190
+}
+
+fn app-render-clock(cx: Int, cy: Int, cw: Int, ch: Int, seconds: Int, now: Int) -> void {
+  desk-fill(cx, cy, cw, ch, app-bg())
+
+  // Format HH:MM:SS
+  let p = desk-put2(CLOCK-TEXT, 0, seconds / 3600)
+  store8(CLOCK-TEXT + p, 58); p += 1
+  p = desk-put2(CLOCK-TEXT, p, (seconds / 60) % 60)
+  store8(CLOCK-TEXT + p, 58); p += 1
+  p = desk-put2(CLOCK-TEXT, p, seconds % 60)
+  store8(CLOCK-TEXT + p, 0)
+
+  let card-w = clock-card-width(cw, ch)
+  let sx = cx + cw - 24 - card-w
+  let sy = cy + stopwatch-top(cw, ch)
+  let ty = cy + 22
+  let th = 150
+  if card-w < cw - 48 {
+    ty = sy
+    th = 164
+  }
+  desk-fill-rrect(cx + 24, ty, card-w, th, 14, app-card-bg())
+  desk-stroke-rrect(cx + 24, ty, card-w, th, 14, app-border())
+  desk-text-center(cx + 24, ty + 18, card-w, desk-cstr-ptr("UTC SYSTEM CLOCK"), 12, app-muted())
+  desk-text-center(cx + 24, ty + 44, card-w, CLOCK-TEXT, 46, app-fg())
+  desk-text-center(cx + 24, ty + th - 42, card-w, CLOCK-DATE, 16, desk-accent())
+
+  // Stopwatch card
+  desk-fill-rrect(sx, sy, card-w, 164, 14, app-card-bg())
+  desk-stroke-rrect(sx, sy, card-w, 164, 14, app-border())
+  desk-text-center(sx, sy + 16, card-w, desk-cstr-ptr("STOPWATCH"), 12, app-muted())
+  let elapsed = load64(SW-ACCUM)
+  if load64(SW-RUNNING) != 0 {
+    elapsed += now - load64(SW-START)
+  }
+  let s-sec = elapsed / 100
+  let s-cs = elapsed % 100
+  let sp = desk-put2(CLOCK-TEXT, 0, s-sec / 60)
+  store8(CLOCK-TEXT + sp, 58); sp += 1
+  sp = desk-put2(CLOCK-TEXT, sp, s-sec % 60)
+  store8(CLOCK-TEXT + sp, 46); sp += 1
+  sp = desk-put2(CLOCK-TEXT, sp, s-cs)
+  store8(CLOCK-TEXT + sp, 0)
+  desk-text-center(sx, sy + 44, card-w, CLOCK-TEXT, 34, app-fg())
+
+  let bx = sx + card-w / 2 - 124
+  let by = sy + 106
+  desk-fill-rrect(bx, by, 116, 36, 18, desk-accent())
+  let slbl = desk-cstr-ptr("Start")
+  if load64(SW-RUNNING) != 0 { slbl = desk-cstr-ptr("Pause") }
+  desk-text-center(bx, by + 10, 116, slbl, 14, UI-INK)
+  desk-fill-rrect(bx + 132, by, 116, 36, 18, app-sidebar-bg())
+  desk-stroke-rrect(bx + 132, by, 116, 36, 18, app-border())
+  desk-text-center(bx + 132, by + 10, 116, desk-cstr-ptr("Reset"), 14, app-fg())
+  return
+}
+
+fn app-click-clock(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int, now: Int) -> void {
+  let card-w = clock-card-width(cw, ch)
+  let bx = cx + cw - 24 - card-w + card-w / 2 - 124
+  let by = cy + stopwatch-top(cw, ch) + 106
+  if my >= by && my < by + 36 {
+    if mx >= bx && mx < bx + 116 {
+      if load64(SW-RUNNING) == 0 {
+        store64(SW-RUNNING, 1)
+        store64(SW-START, now)
+      } else {
+        store64(SW-ACCUM, load64(SW-ACCUM) + now - load64(SW-START))
+        store64(SW-RUNNING, 0)
+      }
+    } else if mx >= bx + 132 && mx < bx + 248 {
+      store64(SW-RUNNING, 0)
+      store64(SW-ACCUM, 0)
+    }
+  }
+  return
+}

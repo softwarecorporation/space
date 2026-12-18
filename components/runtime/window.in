@@ -11,6 +11,7 @@ const WINDOW-PAGES = 112
 const WINDOW-TICK-BUDGET = 50 // half a second at 100 Hz
 var window-calc-slot: Int = 0
 var window-radix-slot: Int = 0
+var window-clocks-slot: Int = 0
 
 fn window-load(kind: Int, base: Int, name: Int) -> Int {
   let image = boot-image-find(kind)
@@ -77,7 +78,7 @@ fn window-return-trap(frame: Int) -> Int {
 
 fn sci-window-call(kind: Int, message: Int) -> Int {
   let parent = domain-get-current()
-  if parent <= 0 || (kind != BOOT-IMAGE-WINDOW-CALC && kind != BOOT-IMAGE-WINDOW-RADIX) { return -1 }
+  if parent <= 0 { return -1 }
   if message < COMP-HEAP-VIRT || message > COMP-HEAP-VIRT + COMP-HEAP-SIZE - WINDOW-SIZE { return -1 }
   if cap-has-rights(current-cap, 0) == 0 { return -1 }
   let caller = load64(cap-table-base + current-cap * 16)
@@ -86,9 +87,11 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
   let op = load64(message)
   if op < WINDOW-OPEN || op > WINDOW-BLUR { return -1 }
   let slot = window-calc-slot
-  if kind == BOOT-IMAGE-WINDOW-RADIX {
+  if kind != BOOT-IMAGE-WINDOW-CALC {
     if op == WINDOW-PREVIEW || op == WINDOW-EVALUATE || op == WINDOW-SET { return -1 }
-    slot = window-radix-slot
+    if kind == BOOT-IMAGE-WINDOW-RADIX { slot = window-radix-slot }
+    else if kind == BOOT-IMAGE-WINDOW-CLOCKS { slot = window-clocks-slot }
+    else { return -1 }
   }
   if slot == 0 {
     if op != WINDOW-OPEN && op != WINDOW-PREVIEW && op != WINDOW-EVALUATE { return -1 }
@@ -96,9 +99,12 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     if kind == BOOT-IMAGE-WINDOW-CALC {
       window-calc-slot = window-load(kind, 0x6D000000, "Calculator")
       slot = window-calc-slot
-    } else {
+    } else if kind == BOOT-IMAGE-WINDOW-RADIX {
       window-radix-slot = window-load(kind, 0x6E000000, "Base Converter")
       slot = window-radix-slot
+    } else {
+      window-clocks-slot = window-load(kind, 0x6F000000, "Clocks")
+      slot = window-clocks-slot
     }
     domain-switch(parent)
     if slot == 0 { return -1 }
@@ -128,6 +134,16 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
   if op == WINDOW-CLICK {
     let point = load64(message + 8)
     if point < 0 || (point >> 32) >= w || (point & 0xFFFFFFFF) >= h { return -1 }
+  }
+  if kind == BOOT-IMAGE-WINDOW-CLOCKS {
+    if op == WINDOW-DRAW {
+      let arg = load64(message + 8)
+      let date = arg >> 32
+      let month = (date / 100) % 100
+      if (arg & 0xFFFFFFFF) >= 86400 || date < 20000101 || date > 20991231 { return -1 }
+      if month < 1 || month > 12 || date % 100 < 1 || date % 100 > 31 { return -1 }
+    }
+    store64(mail + WINDOW-TICKS, ticks-now())
   }
   mem-copy64(mail, message, 8)
   if op == WINDOW-PREVIEW || op == WINDOW-EVALUATE || op == WINDOW-SET {

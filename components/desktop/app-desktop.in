@@ -499,6 +499,7 @@ fn app-desktop-entry(cap-info: Int) -> Int {
 
   if wm-find-role(APP-CALC) >= 0 { window-event(APP-CALC, WINDOW-CLOSE, 0, 0) }
   if wm-find-role(APP-RADIX) >= 0 { window-event(APP-RADIX, WINDOW-CLOSE, 0, 0) }
+  if wm-find-role(APP-CLOCK) >= 0 { window-event(APP-CLOCK, WINDOW-CLOSE, 0, 0) }
   api-writeline(COM1, "desktop-sci: exited")
   return result
 }

@@ -80,6 +80,9 @@ python3 "$SCRIPT_DIR/pack-spdp-sci.py" --profile calculator "$BUILD_DIR/window-c
 sci "$SPACE_DIR/components/desktop/desktop-radix.in" radix-entry 0x6E000000 "$BUILD_DIR/window-radix.raw.sci"
 python3 "$SCRIPT_DIR/pack-spdp-sci.py" --profile radix "$BUILD_DIR/window-radix.raw.sci" \
   "$BUILD_DIR/window-radix.raw.component-metadata.json" "$BUILD_DIR/window-radix.sci"
+sci "$SPACE_DIR/components/desktop/window-clocks.in" clocks-entry 0x6F000000 "$BUILD_DIR/window-clocks.raw.sci"
+python3 "$SCRIPT_DIR/pack-spdp-sci.py" --profile clocks "$BUILD_DIR/window-clocks.raw.sci" \
+  "$BUILD_DIR/window-clocks.raw.component-metadata.json" "$BUILD_DIR/window-clocks.sci"
 
 echo "[3/3] Compiling kernels and assembling images..."
 "$IN" compile --path "$SPACE_DIR/kernel/kernel-root.in" --entry kernel-entry --emit boot \
@@ -95,7 +98,8 @@ python3 "$SCRIPT_DIR/pack-sci-image.py" "$BUILD_DIR/kernel-standard.bin" "$BUILD
   "18:$BUILD_DIR/app-man.sci" "19:$BUILD_DIR/app-sysinfo.sci" \
   "50:$BUILD_DIR/app-grep.sci" "51:$BUILD_DIR/app-wc.sci" \
   "52:$BUILD_DIR/app-tree.sci" "53:$BUILD_DIR/app-diff.sci" \
-  "49:$BUILD_DIR/app-desktop.sci" "54:$BUILD_DIR/window-calc.sci" "55:$BUILD_DIR/window-radix.sci"
+  "49:$BUILD_DIR/app-desktop.sci" "54:$BUILD_DIR/window-calc.sci" "55:$BUILD_DIR/window-radix.sci" \
+  "56:$BUILD_DIR/window-clocks.sci"
 
 "$IN" compile --path "$SPACE_DIR/kernel/kernel-root-minimal.in" --entry kernel-entry --emit boot \
   --trampoline "$BUILD_DIR/trampoline.bin" \

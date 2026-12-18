@@ -98,7 +98,7 @@ def parse_args():
     p.add_argument("--image", required=True, help="Path to packed standard.bin")
     p.add_argument("--out-dir", required=True, help="Directory for PNG screenshots")
     p.add_argument("--qemu", default="qemu-system-x86_64")
-    p.add_argument("--window-probe", action="store_true", help="Run the instrumented Calculator isolation image")
+    p.add_argument("--window-probe", action="store_true", help="Run the instrumented SCI window isolation image")
     return p.parse_args()
 
 
@@ -241,6 +241,12 @@ def check_shells(args, short_tiles):
             click(1007, 260, "focus=Calculator")
             send_and_wait_frame(b"7*6\r", "focus=Calculator")
             answer = shot("answer", lambda f: f.region(1000, 120, 306, 96) != initial)
+            send_and_wait_frame(b"\x0fclocks\r", "focus=Clocks")
+            send_and_wait_frame(b"!", "window: CPL3 activation aborted")
+            wait_for(serial, buf, "focus=Clocks", timeout=10)
+            shot("orbit-clocks-fault")
+            click(1296, 263, "focus=Calculator")
+            shot("orbit-sibling-survived", lambda f: f.region(1000, 120, 306, 96) == answer.region(1000, 120, 306, 96))
             send_and_wait_frame(b"\x0fbase converter\r", "focus=Base Converter ws=0 placement=0 base=10 value=0")
             send_and_wait_frame(b"165", "base=10 value=165 ")
             shot("sibling")
@@ -278,7 +284,19 @@ def check_shells(args, short_tiles):
             send_and_wait_frame(b"\x0fbase converter\r", "focus=Base Converter")
             send_and_wait_frame(b"165", "base=10 value=165 ")
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
+            send_and_wait_frame(b"desktop alpenglowed\n", "desktop-sci: frame ready")
+            pointer = (960, 540)
+            send_and_wait_frame(b"clocks\r", "bar=0 q=6 focus=Clocks")
+            send_and_wait_frame(b"!", "window: CPL3 activation aborted")
+            wait_for(serial, buf, "focus=Clocks", timeout=10)
+            shot("alpenglowed-clocks-fault")
+            click(1888, 750, "focus=System Monitor")
+            send_and_wait_frame(b"\t\r", "bar=0 q=6 focus=Clocks")
+            shot("alpenglowed-clocks-recovered", lambda f: f.getpixel((1555, 957)) == selected)
+            send_and_wait_frame(b"\x11", "desktop-sci: exited")
             trace = (out_dir / "interrupts.log").read_text()
+            assert sum("v=0e e=0004 i=0 cpl=3 IP=001b:000000006f" in line and "CR2=000000006d000040" in line
+                       for line in trace.splitlines()) == 2, "expected Clocks sibling denial in both shells"
             assert any("v=0e e=0005 i=0 cpl=3 IP=001b:000000006d" in line and "CR2=0000000000100000" in line
                        for line in trace.splitlines()), "missing user protection fault at supervisor trampoline"
             assert any("v=0e e=0004 i=0 cpl=3 IP=001b:000000006d" in line and "CR2=0000000070001000" in line
@@ -300,10 +318,18 @@ def check_shells(args, short_tiles):
             shot("alpenglowed-running", lambda f: (
                 f.region(1570, 946, 54, 22) != label and f.region(1575, 875, 175, 44) != zero))
             click(1555, 957, "focus=Clocks")
-            shot("alpenglowed-paused", lambda f: (
+            paused = shot("alpenglowed-paused", lambda f: (
                 f.region(1570, 946, 54, 22) == label and f.region(1575, 875, 175, 44) != zero))
+            move(1520, 957)
+            assert shot("alpenglowed-held").region(1575, 875, 175, 44) == paused.region(1575, 875, 175, 44)
             click(1765, 957, "focus=Clocks")
             shot("alpenglowed-reset", lambda f: f.region(1575, 875, 175, 44) == zero)
+            click(1555, 957, "focus=Clocks")
+            shot("alpenglowed-restarted", lambda f: f.region(1575, 875, 175, 44) != zero)
+            click(1888, 750, "focus=System Monitor")
+            send_and_wait_frame(b"\t\r", "bar=0 q=6 focus=Clocks")
+            shot("alpenglowed-clocks-reopened", lambda f: (
+                f.region(1570, 946, 54, 22) == label and f.region(1575, 875, 175, 44) == zero))
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
 
             send_and_wait_frame(b"desktop alpenglowed\n", "desktop-sci: frame ready")
@@ -314,8 +340,10 @@ def check_shells(args, short_tiles):
             loaded = shot("alpenglowed-graph-loaded")
             # Retiling moves the graph up 172 px. The object and domain stay
             # fixed, but the waiting window no longer shows the exited state.
-            assert loaded.region(986, 670, 550, 22) == before.region(986, 842, 550, 22)
-            assert max(loaded.region(1805, 670, 80, 22)) > 180 > max(before.region(1805, 842, 80, 22))
+            # Clocks now owns the row above Calculator and stays exited.
+            assert loaded.region(986, 670, 897, 22) == before.region(986, 842, 897, 22)
+            assert loaded.region(986, 702, 550, 22) == before.region(986, 874, 550, 22)
+            assert max(loaded.region(1805, 702, 80, 22)) > 180 > max(before.region(1805, 874, 80, 22))
             pointer = (960, 540)
             click(1888, 835, "focus=Component Graph")
             closed = shot("alpenglowed-graph-closed")
@@ -482,6 +510,12 @@ def check_shells(args, short_tiles):
             f.region(945, 585, 60, 28) != clock.region(945, 585, 60, 28) and
             f.region(950, 514, 175, 40) != clock.region(950, 514, 175, 40)
         ))
+        click(920, 597, "focus=Clocks")
+        paused = shot("gnome-clocks-paused", lambda f: (
+            f.region(945, 585, 60, 28) == clock.region(945, 585, 60, 28) and
+            f.region(950, 514, 175, 40) != clock.region(950, 514, 175, 40)))
+        move(900, 597)
+        assert shot("gnome-clocks-held").region(950, 514, 175, 40) == paused.region(950, 514, 175, 40)
         click(1150, 597, "focus=Clocks")
         reset = shot("gnome-clocks-reset", lambda f: f.region(940, 510, 200, 110) == clock.region(940, 510, 200, 110))
         move(850, 260)
@@ -495,10 +529,12 @@ def check_shells(args, short_tiles):
         click(943, 888, "q=0 ws=1")
         send_and_wait_frame(b"clock\r", "focus=Clocks ws=0 placement=0")
         shot("gnome-clocks-restored", lambda f: f.region(960, 640, 220, 40) == reset.region(880, 580, 220, 40))
+        click(1000, 657, "focus=Clocks")
+        shot("gnome-clocks-restarted", lambda f: f.region(1030, 574, 175, 40) != reset.region(950, 514, 175, 40))
         click(1376, 323, "focus=Terminal")
-        # Reusing the closed slot must reset its position.
+        # Reusing the closed slot must reset both position and stopwatch.
         send_and_wait_frame(b"open clock\r", "focus=Clocks ws=0 placement=0")
-        shot("gnome-clocks-reopened", lambda f: f.region(880, 580, 220, 40) == reset.region(880, 580, 220, 40))
+        shot("gnome-clocks-reopened", lambda f: f.region(880, 510, 220, 110) == reset.region(880, 510, 220, 110))
         click(1296, 263, "focus=Terminal")
         click(70, 16, "m=0 ov=1")
         key_frame("esc", "m=0 ov=0", "gnome-dismissed")

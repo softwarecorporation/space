@@ -8,6 +8,9 @@ mkdir -p "$probe/components/desktop" "$probe/protocol"
 cp protocol/*.in "$probe/protocol/"
 cp components/{ui-tokens,crepus-view}.in "$probe/components/"
 cp components/desktop/{window-*,desktop-radix,base-converter.generated}.in "$probe/components/desktop/"
+sed '/^  let arg = load64(mail + 8)/a\
+  if op == WINDOW-KEY && arg == 33 { store64(SW-ACCUM, load64(0x6D000040)); return 0 }
+' components/desktop/window-clocks.in > "$probe/components/desktop/window-clocks.in"
 sed '/^fn radix-key(ch: Int)/a\
   if ch == 33 { store64(RADIX-VALUE, load64(0x6D000040)); return }
 ' components/desktop/desktop-radix.in > "$probe/components/desktop/desktop-radix.in"
@@ -28,6 +31,11 @@ python3 scripts/pack-spdp-sci.py --profile calculator "$probe/calc.sci" "$probe/
   --entry radix-entry --target native --target-triple x86_64-unknown-none \
   --emit sci --base 0x6E000000 --out "$probe/radix.sci"
 python3 scripts/pack-spdp-sci.py --profile radix "$probe/radix.sci" "$probe/radix.component-metadata.json" "$probe/radix.sci"
+"$IN" compile --path "$probe/components/desktop/window-clocks.in" \
+  --entry clocks-entry --target native --target-triple x86_64-unknown-none \
+  --emit sci --base 0x6F000000 --out "$probe/clocks.sci"
+python3 scripts/pack-spdp-sci.py --profile clocks "$probe/clocks.sci" "$probe/clocks.component-metadata.json" "$probe/clocks.sci"
 python3 scripts/pack-sci-image.py "$build/kernel-standard.bin" "$probe/image.bin" \
-  "7:$build/libspace.sci" "14:$build/appapi.sci" "49:$build/app-desktop.sci" "54:$probe/calc.sci" "55:$probe/radix.sci"
+  "7:$build/libspace.sci" "14:$build/appapi.sci" "49:$build/app-desktop.sci" "54:$probe/calc.sci" "55:$probe/radix.sci" \
+  "56:$probe/clocks.sci"
 python3 scripts/check-desktop-shells.py --image "$probe/image.bin" --out-dir "$probe/screens" --window-probe

@@ -20,6 +20,7 @@ PROFILES = {
     'proof': ('space.spdp.proof/PixelProof', 'client-entry'),
     'calculator': ('space.app/Calculator', 'calculator-entry'),
     'radix': ('space.app/BaseConverter', 'radix-entry'),
+    'clocks': ('space.app/Clocks', 'clocks-entry'),
 }
 
 
