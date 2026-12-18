@@ -2,7 +2,7 @@
 
 `website/` renders two static pages with Bun, React 19 and [moonshine](https://github.com/softwarecorporation/moonshine).
 
-- `/` shows four 1920×1080 QEMU captures from Space `6d75976c`. The [x86_64 desktop](desktop-shells.md) has 13 windowed apps inside one desktop component. The standard image's 15 `runapp` entries include that component. [SpaciousFS](spaciousfs.md) supports offline encrypted, compressed archives on the host, not those features on live volumes.
+- `/` boots the packed [x86_64 desktop](desktop-shells.md) in [v86_64](https://github.com/portlandhodl/v86_64/tree/c394574477b57eadfc859f593b4aecb08fa37cb6). Press Tab, type `settings`, press Enter and choose Desktop Shell → Alpenglowed. The same 13 windowed apps run in both shells. F8 releases the keyboard. Click the desktop to resume. Reloading discards the session and its [SpaciousFS](spaciousfs.md) RAM disk.
 - `/console/` alone loads ghostty-web and [v86](https://github.com/copy/v86). It boots a separate i386 kernel with a serial shell and a temporary in-memory filesystem. It has no desktop or SpaciousFS. The guest's bundled `DATA-ABOUT` text still describes an older desktop; use the desktop contract for current names and counts.
 
 ## Build
@@ -14,7 +14,11 @@ bun run build:kernel   # needs nasm + ../inauguration `in` release
 bun run dev
 ```
 
-`build:kernel` runs `scripts/build-space-v86-32.sh`, which:
+`build:kernel` builds both guests. `scripts/build-space-v86.sh` calls the native image builder and copies packed `standard.bin` into `public/v64/`. Only the browser copy requests the Multiboot memory map (flag bit 1 and the matching checksum). Without it the guest cannot discover usable RAM. The browser supplies 256 MiB of RAM and 16 MiB of video memory. It sends `desktop orbit` at the serial prompt and shows the framebuffer after `desktop-sci: frame ready`.
+
+To reproduce the vendored emulator, run `sh scripts/rebuild-v64.sh /tmp/space-v64-new` with a new output path and the tool versions listed in the script. It checks both SHA-256 hashes. Keep the notices in `public/v64/LICENSE.txt` with the runtime.
+
+`scripts/build-space-v86-32.sh` builds the separate console:
 
 1. Assembles `boot/multiboot32.asm` (32-bit protected-mode trampoline, no long-mode hop).
 2. Compiles `kernel/v86-kernel.in` with `--target-triple i386-unknown-none`.
@@ -34,9 +38,8 @@ working path. Merged compiler commit
 removes the refusal and tests scalar mutation and relocated pointers in real
 i386/i686 QEMU boots. Its test oracle distinguishes guest success from QEMU
 loader errors and includes corrupt-image, missing-image and wrong-return controls.
-Website CI builds that source revision, runs the normal website build
-and boots the resulting image. It does not change the older compiler pin for the
-separate 64-bit desktop gates.
+Website CI uses `ab0c520c` for both images. It produces the same i386 image as
+`b853baa5` and also provides the CPU and memory intrinsics the desktop needs.
 
 For local builds, check out that compiler revision in `../inauguration` or set
 `INAUGURATION_DIR` to its checkout. In the compiler checkout, run
@@ -48,17 +51,18 @@ the image. Space retains its protected-mode trampoline and existing kernel.
 ## Layout
 
 ```
-src/App.tsx       desktop overview and links to original captures
+src/App.tsx       desktop display and boot status
+src/desktop.js    x86_64 boot, keyboard focus and scaled PS/2 input
 src/Console.tsx   serial console mount points
 src/styles.ts     global CSS
 src/document.ts   route artifact + document assembly
 src/shell.js      browser entry (bundled to dist/shell.js)
 src/build.ts      static build → dist/
 src/server.ts     Bun dev/preview server
-public/           static assets (desktop captures, fonts, v86 kernel + runtime)
+public/           fonts, v64 desktop and v86 console assets
 ```
 
-## Architecture
+## Console architecture
 
 | Piece | Value |
 |-------|-------|
@@ -92,7 +96,7 @@ this deployment**, and verify the restored site.
 - Kernel state gate: from the repository root, `python3 scripts/check-v86-shell.py`
   boots the built website image in QEMU and checks persistent command history.
   It does not compile or substitute another image.
-- Browser test: check `/` at desktop and narrow widths, open a full-size capture,
-  then follow **Try the 32-bit shell**. Wait for the serial prompt, type `echo space`,
+- Browser test: check `/` at desktop and narrow widths, switch shells using Settings,
+  then open **32-bit shell**. Wait for the serial prompt, type `echo space`,
   check for `space` on its own line and return via the Space link.
 - Live site: `https://space.tsc.hk`

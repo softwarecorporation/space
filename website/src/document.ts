@@ -3,8 +3,6 @@ import type { RenderContext, RouteArtifact } from "@tschk/moonshine-framework";
 import { resolve } from "node:path";
 import { globalCss } from "./styles";
 
-const clientEntry = "/shell.js";
-
 const home: RouteArtifact = {
   id: "home",
   path: "/",
@@ -12,7 +10,7 @@ const home: RouteArtifact = {
   mode: "static",
   runtime: "bun",
   decision: "server",
-  clientEntries: [],
+  clientEntries: ["/desktop.js"],
 };
 
 const guest: RouteArtifact = {
@@ -20,7 +18,7 @@ const guest: RouteArtifact = {
   id: "console",
   path: "/console/",
   file: resolve(import.meta.dir, "Console.tsx"),
-  clientEntries: [clientEntry],
+  clientEntries: ["/shell.js"],
 };
 
 const headTags = [
@@ -30,14 +28,12 @@ const headTags = [
   `<style>${globalCss}</style>`,
 ].join("");
 
-const bodyTags = `<script type="module" src="${clientEntry}"></script>`;
-
 export async function renderDocument(request: Request): Promise<string> {
   const isGuest = new URL(request.url).pathname.replace(/\/+$/, "") === "/console";
   const title = isGuest ? "Space | 32-bit shell" : "Space 0.1.0";
   const description = isGuest
     ? "Run a separate 32-bit Space kernel in v86 with a serial shell and temporary files."
-    : "Explore Space’s Orbit and Alpenglowed desktops, 13 windowed apps and SpaciousFS on x86_64.";
+    : "Run Space’s Orbit and Alpenglowed desktops, 13 windowed apps and SpaciousFS in your browser.";
   const context: RenderContext = {
     request,
     route: isGuest ? guest : home,
@@ -49,7 +45,7 @@ export async function renderDocument(request: Request): Promise<string> {
   return html
     .replace("<html>", '<html lang="en">')
     .replace("<head>", `<head>${headTags}<title>${title}</title><meta name="description" content="${description}">`)
-    .replace("</body>", `${isGuest ? bodyTags : ""}</body>`);
+    .replace("</body>", `<script type="module" src="${context.route.clientEntries[0]}"></script></body>`);
 }
 
 export async function renderResponse(request: Request): Promise<Response> {

@@ -12,7 +12,8 @@ export async function buildSite(outDir: string = distDir): Promise<string> {
   await cp(publicDir, outDir, { recursive: true });
 
   const bundle = await Bun.build({
-    entrypoints: [resolve(import.meta.dir, "shell.js")],
+    entrypoints: ["desktop.js", "shell.js"].map(file => resolve(import.meta.dir, file)),
+    external: ["/v64/libv86.mjs"],
     outdir: outDir,
     target: "browser",
     format: "esm",
@@ -20,7 +21,7 @@ export async function buildSite(outDir: string = distDir): Promise<string> {
     naming: "[name].[ext]",
   });
   if (!bundle.success) {
-    throw new AggregateError(bundle.logs, "shell bundle failed");
+    throw new AggregateError(bundle.logs, "browser bundle failed");
   }
 
   const html = await renderDocument(new Request("http://localhost/"));

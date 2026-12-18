@@ -40,12 +40,17 @@ describe("space site", () => {
       expect(html).toContain("SpaciousFS");
       expect(html).toContain('href="/console/"');
       expect(html).not.toContain("/shell.js");
-      for (const image of ["orbit", "overview", "alpenglowed", "command-bar"]) {
-        const path = `/desktops/${image}.png`;
-        expect(html).toContain(`src="${path}"`);
-        expect(await Bun.file(outDir + path).exists()).toBe(true);
+      expect(html).toContain('src="/desktop.js"');
+      expect(html).toContain('<canvas');
+      expect(html).not.toContain('<img');
+      expect(html).toMatch(/href="https:\/\/github.com\/softwarecorporation\/space"[^>]*>softwarecorporation\/space<\/a>/);
+      for (const id of ["display", "startup", "message", "hint"]) {
+        expect(html).toContain(`id="${id}"`);
       }
-      expect(html).toContain("https://github.com/softwarecorporation/space");
+      const entry = await (await fetch(`${server.url.origin}/desktop.js`)).text();
+      for (const asset of ["libv86.mjs", "v86.wasm", "standard.bin"]) {
+        expect(entry).toContain(`/v64/${asset}`);
+      }
       expect(html).toContain("https://tsc.hk");
       expect(html).toContain("built with crepuscularity + moonshine");
     } finally {
