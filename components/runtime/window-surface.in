@@ -1,0 +1,95 @@
+package space.kernel
+
+// Pack the same raster masks the desktop uses, without exporting the cache
+// records (which contain kernel pointers). Immutable across all clients.
+var window-font: Int = 0
+
+fn window-map-font(domain: Int) -> void {
+  if window-font == 0 {
+    window-font = (alloc(120 * 4096 + 4095) + 4095) & -4096
+    mem-fill64(window-font, 0, 120 * 512)
+    for bank in 0..5 {
+      let px = window-font-size(bank)
+      for code in 32..127 {
+        let cp = code
+        if px >= 18 { cp += TTF-BOLD }
+        let glyph = ttf-get-glyph(cp, px)
+        let dst = window-font + (bank * 96 + code - 32) * 1024
+        if glyph != 0 {
+          let n = load64(glyph) * load64(glyph + 8)
+          if n <= 992 {
+            mem-copy64(dst, glyph, 4)
+            if load64(glyph + 32) != 0 { memcpy(dst + 32, load64(glyph + 32), n) }
+          }
+        }
+      }
+    }
+  }
+  for i in 0..120 { domain-map-user-readonly(domain, WINDOW-FONT + i * 4096, window-font + i * 4096) }
+  return
+}
+
+fn window-revoke(slot: Int) -> void {
+  store64(slot + 32, 0)
+  store64(slot + 72, 0)
+  store64(load64(slot + 40) + 56, 3)
+  mem-fill64(load64(slot + 24), 0, 512)
+  mem-fill64(load64(slot + 48), 0, 512)
+  // The guest is stopped; its next CR3 load flushes the old translations.
+  let root = load64(domain-table + load64(slot) * 24)
+  let pages = load64(slot + 80)
+  for i in 0..pages { store64(pt-ensure-pte(root, WINDOW-PIXELS + i * 4096), 0) }
+  mem-fill64(load64(slot + 56), 0, pages * 512)
+  store64(slot + 80, 0)
+  return
+}
+
+fn window-loan(slot: Int, w: Int, h: Int) -> void {
+  let ring = load64(slot + 48)
+  mem-fill64(ring, 0, 512)
+  store64(ring + 16, 508)
+  store64(ring + 24, 8)
+  let pages = (w * h * 4 + 4095) / 4096
+  let i = load64(slot + 80)
+  while i < pages {
+    let page = load64(slot + 56) + i * 4096
+    mem-fill64(page, 0, 512)
+    domain-map-user-data(load64(slot), WINDOW-PIXELS + i * 4096, page)
+    i += 1
+  }
+  store64(slot + 80, i)
+  return
+}
+
+// One full local surface per redraw. Admit the complete batch before any
+// scanout write. No client IDs index the Classic compositor's global tables.
+fn window-present(slot: Int, message: Int, w: Int, h: Int) -> Int {
+  let ring = load64(slot + 48)
+  let frame = load64(slot + 16) + 128
+  if load64(ring) != 0 || load64(ring + 8) != 16 || load64(ring + 16) != 508 { return -1 }
+  for i in 0..4 {
+    if chan-page-recv-frame(ring, frame) != 1 { return -1 }
+    let obj = SPDP-OBJ-SURFACE
+    let arg = 0
+    if i == 0 { obj = SPDP-OBJ-COMPOSITOR }
+    if i == 2 { arg = (w << 16) | h }
+    if load64(frame) != obj || load64(frame + 8) != i || load64(frame + 16) != 0 || load64(frame + 24) != arg { return -1 }
+  }
+  let x = load64(message + 64)
+  let y = load64(message + 72)
+  if fb-ready == 0 || x < -65535 || y < -65535 || x > 65535 || y > 65535 { return -1 }
+  let start = 0
+  let end = w
+  if x < 0 { start = -x }
+  if x + w > fb-width { end = fb-width - x }
+  if start >= end { return 0 }
+  for row in 0..h {
+    if y + row >= 0 && y + row < fb-height {
+      let src = load64(slot + 56) + (row * w + start) * 4
+      let dst = fb-addr + (y + row) * fb-pitch + (x + start) * 4
+      mem-copy64(dst, src, (end - start) / 2)
+      if ((end - start) & 1) != 0 { store32(dst + (end - start - 1) * 4, load32(src + (end - start - 1) * 4)) }
+    }
+  }
+  return 0
+}

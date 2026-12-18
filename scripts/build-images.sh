@@ -74,7 +74,9 @@ sci "$SPACE_DIR/components/apps/app-wc.in" app-wc-entry "$WC_BASE" "$BUILD_DIR/a
 sci "$SPACE_DIR/components/apps/app-tree.in" app-tree-entry "$TREE_BASE" "$BUILD_DIR/app-tree.sci"
 sci "$SPACE_DIR/components/apps/app-diff.in" app-diff-entry "$DIFF_BASE" "$BUILD_DIR/app-diff.sci"
 sci "$SPACE_DIR/components/desktop/app-desktop.in" app-desktop-entry "$DESKTOP_BASE" "$BUILD_DIR/app-desktop.sci"
-sci "$SPACE_DIR/components/desktop/window-calc.in" calculator-entry 0x6D000000 "$BUILD_DIR/window-calc.sci"
+sci "$SPACE_DIR/components/desktop/window-calc.in" calculator-entry 0x6D000000 "$BUILD_DIR/window-calc.raw.sci"
+python3 "$SCRIPT_DIR/pack-spdp-sci.py" --profile calculator "$BUILD_DIR/window-calc.raw.sci" \
+  "$BUILD_DIR/window-calc.raw.component-metadata.json" "$BUILD_DIR/window-calc.sci"
 
 echo "[3/3] Compiling kernels and assembling images..."
 "$IN" compile --path "$SPACE_DIR/kernel/kernel-root.in" --entry kernel-entry --emit boot \

@@ -1,15 +1,32 @@
 package space.protocol.window
 
-// One request (operation, key, 64-byte text) and one reply (status, value,
-// three 64-byte display strings). No addresses cross the boundary.
+// Request: operation, key or local point, and 64 bytes of text or geometry
+// and theme. Reply: status and value. The host retains the lease at +96.
 const WINDOW-OPEN = 1
 const WINDOW-KEY = 2
 const WINDOW-CLOSE = 3
 const WINDOW-PREVIEW = 4
 const WINDOW-EVALUATE = 5
 const WINDOW-SET = 6
+const WINDOW-DRAW = 7
+const WINDOW-CLICK = 8
+const WINDOW-FOCUS = 9
+const WINDOW-BLUR = 10
 const WINDOW-STATUS = 80
 const WINDOW-VALUE = 88
-const WINDOW-TEXT = 96
-const WINDOW-SIZE = 288
+const WINDOW-LEASE = 96
+const WINDOW-SIZE = 104
+const WINDOW-MAIL = 0x40005000
 const WINDOW-STATE = 0x40008000
+const WINDOW-RING = 0x70000000
+const WINDOW-PIXELS = 0x70001000
+const WINDOW-LIMIT = 0x800000
+const WINDOW-FONT = 0x71000000
+
+fn window-font-size(bank: Int) -> Int {
+  if bank == 0 { return 13 }
+  if bank == 1 { return 16 }
+  if bank == 2 { return 17 }
+  if bank == 3 { return 19 }
+  return 24
+}

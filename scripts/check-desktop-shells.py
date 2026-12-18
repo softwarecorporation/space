@@ -256,11 +256,19 @@ def check_shells(args, short_tiles):
             send_and_wait_frame(b"42\r", "focus=Calculator")
             shot("recovered", lambda f: f.region(1190, 180, 116, 36) == answer.region(1190, 180, 116, 36)
                  and f.region(1190, 180, 116, 36) != failed.region(1190, 180, 116, 36))
+            # Close a healthy surface, then enter the same SCI via launcher
+            # preview. The guest must no longer be able to read its old pool.
+            click(1310, 80, "focus=Settings")
+            send_and_wait_frame(b"\x0f?", "window: CPL3 activation aborted")
+            send_and_wait_frame(b"\x08calculator\r", "focus=Calculator")
+            send_and_wait_frame(b"@", "window: CPL3 activation aborted")
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
             trace = (out_dir / "interrupts.log").read_text()
             assert any("v=0e e=0005 i=0 cpl=3 IP=001b:000000006d" in line and "CR2=0000000000100000" in line
                        for line in trace.splitlines()), "missing user protection fault at supervisor trampoline"
-            print("PASS: Calculator focus, CPL3 page denial, close, relaunch and recovery")
+            assert any("v=0e e=0004 i=0 cpl=3 IP=001b:000000006d" in line and "CR2=0000000070001000" in line
+                       for line in trace.splitlines()), "closed Calculator still mapped its pixel loan"
+            print("PASS: focus, CPL3 supervisor denial, recovery, stale pixel denial and oversized damage refusal")
             return
         if short_tiles:
             send_and_wait_frame(b"write tasks.txt keep-my-text\n", "written")

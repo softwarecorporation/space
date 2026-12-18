@@ -1,0 +1,107 @@
+package space.app
+
+fn desk-blend(dst: Int, src: Int, alpha: Int) -> Int {
+  let inv = 255 - alpha
+  let sr = (src >> 16) & 0xFF
+  let sg = (src >> 8) & 0xFF
+  let sb = src & 0xFF
+  let dr = (dst >> 16) & 0xFF
+  let dg = (dst >> 8) & 0xFF
+  let db = dst & 0xFF
+  let r = (sr * alpha + dr * inv) >> 8
+  let g = (sg * alpha + dg * inv) >> 8
+  let b = (sb * alpha + db * inv) >> 8
+  return (r << 16) | (g << 8) | b
+}
+
+fn desk-hline(x: Int, y: Int, w: Int, color: Int) -> void {
+  desk-fill(x, y, w, 1, color)
+  return
+}
+
+fn desk-vline(x: Int, y: Int, h: Int, color: Int) -> void {
+  desk-fill(x, y, 1, h, color)
+  return
+}
+
+// Integer square root for crisp circular corner spans.
+fn desk-isqrt(n: Int) -> Int {
+  if n <= 0 { return 0 }
+  let x = n
+  let y = (x + 1) >> 1
+  while y < x {
+    x = y
+    y = (x + n / x) >> 1
+  }
+  return x
+}
+fn desk-fill-rrect(x: Int, y: Int, w: Int, h: Int, r: Int, color: Int) -> void {
+  if w <= 0 || h <= 0 { return }
+  let rad = r
+  if rad > w / 2 { rad = w / 2 }
+  if rad > h / 2 { rad = h / 2 }
+  if rad <= 1 {
+    desk-fill(x, y, w, h, color)
+    return
+  }
+  // Middle straight body
+  if h > rad * 2 {
+    desk-fill(x, y + rad, w, h - rad * 2, color)
+  }
+  let r2 = rad * rad
+  let row = 0
+  while row < rad {
+    let dy = rad - row
+    let dx = desk-isqrt(r2 - dy * dy)
+    let inset = rad - dx
+    let span = w - inset * 2
+    if span > 0 {
+      desk-fill(x + inset, y + row, span, 1, color)
+      desk-fill(x + inset, y + h - 1 - row, span, 1, color)
+    }
+    row += 1
+  }
+  return
+}
+
+fn desk-stroke-rrect(x: Int, y: Int, w: Int, h: Int, r: Int, color: Int) -> void {
+  if w < 4 || h < 4 { return }
+  let rad = r
+  if rad > w / 2 { rad = w / 2 }
+  if rad > h / 2 { rad = h / 2 }
+  desk-hline(x + rad, y, w - rad * 2, color)
+  desk-hline(x + rad, y + h - 1, w - rad * 2, color)
+  desk-vline(x, y + rad, h - rad * 2, color)
+  desk-vline(x + w - 1, y + rad, h - rad * 2, color)
+  let r2 = rad * rad
+  let prev-inset = rad
+  let row = 0
+  while row <= rad {
+    let dy = rad - row
+    let dx = desk-isqrt(r2 - dy * dy)
+    let inset = rad - dx
+    let span = prev-inset - inset
+    if span < 1 { span = 1 }
+    desk-fill(x + inset, y + row, span, 1, color)
+    desk-fill(x + w - inset - span, y + row, span, 1, color)
+    desk-fill(x + inset, y + h - 1 - row, span, 1, color)
+    desk-fill(x + w - inset - span, y + h - 1 - row, span, 1, color)
+    prev-inset = inset
+    row += 1
+  }
+  return
+}
+
+fn desk-text-center(x: Int, y: Int, w: Int, s: Int, px: Int, color: Int) -> void {
+  let tw = desk-text-w(s, px)
+  let tx = x + (w - tw) / 2
+  if tx < x + 4 { tx = x + 4 }
+  desk-text(tx, y, s, px, color)
+  return
+}
+
+fn desk-text-right(rx: Int, y: Int, s: Int, px: Int, color: Int) -> void {
+  let tw = desk-text-w(s, px)
+  desk-text(rx - tw, y, s, px, color)
+  return
+}

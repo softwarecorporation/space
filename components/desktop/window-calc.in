@@ -1,12 +1,14 @@
 package space.app
 
 import "../../protocol/window.in"
-import "window-text.in"
+import "window-paint.in"
 
 component Calculator {
   target "x86_64-unknown-none"
   deterministic true
   checkpoint none
+  capability memory: PixelMemory(map)
+  capability display: PixelDisplay(present)
   export entry: CalculatorEntry
 }
 
@@ -33,6 +35,12 @@ fn calculator-entry(mail: Int) -> Int {
     store64(mail + WINDOW-VALUE, value)
     return 0
   }
+  if op == WINDOW-DRAW {
+    let w = load64(mail + 16)
+    let h = load64(mail + 24)
+    app-render-calc(0, 0, w, h)
+    return window-commit(w, h)
+  }
   if op == WINDOW-OPEN {
     desk-cstr-copy(EXPR, "(42 + 18) * 3", 64)
     desk-fmt-dec(RESULT, desk-calc-eval(EXPR, desk-cstr-len(EXPR, 64), 0))
@@ -41,11 +49,10 @@ fn calculator-entry(mail: Int) -> Int {
     calc-eval-now()
   } else if op == WINDOW-KEY {
     calc-key(load64(mail + 8))
+  } else if op == WINDOW-CLICK {
+    let point = load64(mail + 8)
+    app-click-calc(0, 0, load64(mail + 16), load64(mail + 24), point >> 32, point & 0xFFFFFFFF)
   } else { return -1 }
-  desk-cstr-copy(mail + WINDOW-TEXT, EXPR, 64)
-  desk-cstr-copy(mail + WINDOW-TEXT + 64, RESULT, 64)
-  let count = load64(COUNT)
-  if count > 0 { desk-cstr-copy(mail + WINDOW-TEXT + 128, HISTORY + ((count - 1) % 4) * 64, 64) }
   return 0
 }
 
@@ -193,4 +200,104 @@ fn desk-calc-eval(s: Int, len: Int, require-op: Int) -> Int {
     return 0
   }
   return res
+}
+fn calc-key-label(idx: Int) -> Int {
+  if idx == 0 { return desk-cstr-ptr("C") }
+  if idx == 1 { return desk-cstr-ptr("(") }
+  if idx == 2 { return desk-cstr-ptr(")") }
+  if idx == 3 { return desk-cstr-ptr("/") }
+  if idx == 4 { return desk-cstr-ptr("7") }
+  if idx == 5 { return desk-cstr-ptr("8") }
+  if idx == 6 { return desk-cstr-ptr("9") }
+  if idx == 7 { return desk-cstr-ptr("*") }
+  if idx == 8 { return desk-cstr-ptr("4") }
+  if idx == 9 { return desk-cstr-ptr("5") }
+  if idx == 10 { return desk-cstr-ptr("6") }
+  if idx == 11 { return desk-cstr-ptr("-") }
+  if idx == 12 { return desk-cstr-ptr("1") }
+  if idx == 13 { return desk-cstr-ptr("2") }
+  if idx == 14 { return desk-cstr-ptr("3") }
+  if idx == 15 { return desk-cstr-ptr("+") }
+  if idx == 16 { return desk-cstr-ptr("0") }
+  if idx == 17 { return desk-cstr-ptr("%") }
+  if idx == 18 { return desk-cstr-ptr("DEL") }
+  return desk-cstr-ptr("=")
+}
+
+fn app-render-calc(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
+  desk-fill(cx, cy, cw, ch, app-bg())
+  // Display card (adaptive height so 5 keypad rows always fit inside tiled slots)
+  let dx = cx + 16
+  let dw = cw - 32
+  let disp-h = 108
+  if ch < 360 { disp-h = 72 }
+  if ch < 254 { disp-h = 38 }
+  desk-fill-rrect(dx, cy + 12, dw, disp-h, 12, app-sidebar-bg())
+  desk-stroke-rrect(dx, cy + 12, dw, disp-h, 12, app-border())
+  if disp-h >= 100 && load64(COUNT) > 0 {
+    desk-text-right(dx + dw - 14, cy + 20, HISTORY + ((load64(COUNT) - 1) % 4) * 64, 13, app-muted())
+  }
+  if disp-h == 38 {
+    desk-text(dx + 14, cy + 22, EXPR, 16, app-fg())
+    desk-text-right(dx + dw - 14, cy + 20, RESULT, 19, desk-accent())
+  } else {
+    desk-text-right(dx + dw - 14, cy + disp-h - 51, EXPR, 17, app-fg())
+    desk-text-right(dx + dw - 14, cy + disp-h - 28, RESULT, 24, desk-accent())
+  }
+
+  // 4x5 keypad
+  let gx = cx + 16
+  let gy = cy + 12 + disp-h + 12
+  let gap = 6
+  if ch >= 420 { gap = 8 }
+  if ch < 254 { gap = 4 }
+  let bw = (dw - gap * 3) / 4
+  let bh = (ch - (gy - cy) - 14 - gap * 4) / 5
+  if bh < 16 { return }
+  let row = 0
+  while row < 5 {
+    let col = 0
+    while col < 4 {
+      let idx = row * 4 + col
+      let bx = gx + col * (bw + gap)
+      let by = gy + row * (bh + gap)
+      let fill = app-card-bg()
+      let fg = app-fg()
+      if idx == 19 {
+        fill = desk-accent()
+        fg = UI-INK
+      } else if col == 3 || idx == 0 {
+        fill = 0x3A3A3E
+      }
+      desk-fill-rrect(bx, by, bw, bh, 8, fill)
+      desk-stroke-rrect(bx, by, bw, bh, 8, app-border())
+      desk-text-center(bx, by + (bh - 16) / 2, bw, calc-key-label(idx), 16, fg)
+      col += 1
+    }
+    row += 1
+  }
+  return
+}
+
+fn app-click-calc(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> void {
+  let dw = cw - 32
+  let disp-h = 108
+  if ch < 360 { disp-h = 72 }
+  if ch < 254 { disp-h = 38 }
+  let gx = cx + 16
+  let gy = cy + 12 + disp-h + 12
+  let gap = 6
+  if ch >= 420 { gap = 8 }
+  if ch < 254 { gap = 4 }
+  let bw = (dw - gap * 3) / 4
+  let bh = (ch - (gy - cy) - 14 - gap * 4) / 5
+  if bh < 16 { return }
+  if mx < gx || my < gy { return }
+  let col = (mx - gx) / (bw + gap)
+  let row = (my - gy) / (bh + gap)
+  if col < 0 || col >= 4 || row < 0 || row >= 5 { return }
+  let idx = row * 4 + col
+  if idx == 18 { calc-key(8) }
+  else { calc-key(load8(calc-key-label(idx))) }
+  return
 }

@@ -105,6 +105,7 @@ fn wm-focus(idx: Int) -> void {
   windows[idx].minimized = 0
   wm-active-ws = windows[idx].workspace
   wm-focused = idx
+  wm-seat-focus()
   if restore != 0 && desk-layout-mode == LAYOUT-TILED { wm-retile() }
   desk-dirty = 1
   return
@@ -125,6 +126,16 @@ fn wm-refocus-top() -> void {
     i += 1
   }
   wm-focused = best
+  wm-seat-focus()
+  return
+}
+
+fn wm-seat-focus() -> void {
+  let idx = wm-find-role(APP-CALC)
+  if idx >= 0 {
+    if idx == wm-focused { calc-event(WINDOW-FOCUS, 0, 0) }
+    else { calc-event(WINDOW-BLUR, 0, 0) }
+  }
   return
 }
 

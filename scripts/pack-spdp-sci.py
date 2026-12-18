@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bind the pixel-proof SCI's ordinal capability mask to Space's named rights.
 
-This packaging policy is deliberately limited to the checked-in PixelProof.
+Each profile admits exactly one checked-in producer and entry point.
 The compiler's canonical SCI sidecar supplies names and operations.
 """
 import argparse
@@ -16,12 +16,19 @@ EXPECTED = {
 }
 
 
-def translate(image, metadata):
+PROFILES = {
+    'proof': ('space.spdp.proof/PixelProof', 'client-entry'),
+    'calculator': ('space.app/Calculator', 'calculator-entry'),
+}
+
+
+def translate(image, metadata, profile='proof'):
     if not isinstance(metadata, dict):
         raise ValueError('malformed component metadata')
-    if metadata.get('component') != 'space.spdp.proof/PixelProof':
+    component, entry = PROFILES[profile]
+    if metadata.get('component') != component:
         raise ValueError('unexpected component identity')
-    if metadata.get('target') != 'x86_64-unknown-none' or metadata.get('entry') != 'client-entry':
+    if metadata.get('target') != 'x86_64-unknown-none' or metadata.get('entry') != entry:
         raise ValueError('unexpected target or entry')
     capabilities = metadata.get('capabilities_required')
     if not isinstance(capabilities, list):
@@ -56,13 +63,14 @@ def translate(image, metadata):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--profile', choices=PROFILES, default='proof')
     parser.add_argument('image', type=Path)
     parser.add_argument('metadata', type=Path)
     parser.add_argument('output', type=Path)
     args = parser.parse_args()
     # Complete all validation before creating/replacing any output artifact.
     try:
-        packed = translate(args.image.read_bytes(), json.loads(args.metadata.read_text()))
+        packed = translate(args.image.read_bytes(), json.loads(args.metadata.read_text()), args.profile)
     except (ValueError, OSError, TypeError) as error:
         raise SystemExit(f'SCI capability packaging refused: {error}') from error
     with tempfile.NamedTemporaryFile(dir=args.output.parent, delete=False) as temporary:
