@@ -250,6 +250,7 @@ fn apps-init() -> void {
   files-scan-root()
 
   notes-check = desk-alloc(NOTES-MAX)
+  tab-count = 0
   notes-open(desk-cstr-ptr("notes.txt"))
 
   calc-buf = desk-alloc(64)
