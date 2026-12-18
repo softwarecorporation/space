@@ -12,6 +12,9 @@ export async function buildSite(outDir: string = distDir): Promise<string> {
   for (const dir of ["fonts", "v64"]) {
     await cp(resolve(publicDir, dir), resolve(outDir, dir), { recursive: true });
   }
+  for (const file of ["_worker.js", "_routes.json"]) {
+    await cp(resolve(import.meta.dir, file), resolve(outDir, file));
+  }
 
   const bundle = await Bun.build({
     entrypoints: [resolve(import.meta.dir, "desktop.js")],

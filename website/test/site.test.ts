@@ -66,6 +66,29 @@ describe("space site", () => {
     }
   });
 
+  test("Pages bypasses cached guest files and leaves the desktop static", async () => {
+    const routes = await Bun.file(resolve(outDir, "_routes.json")).json();
+    expect(routes).toEqual({
+      version: 1,
+      include: ["/console", "/console/*", "/shell.js", "/v86", "/v86/*"],
+      exclude: [],
+    });
+    const { default: worker } = await import(resolve(outDir, "_worker.js"));
+    const env = { ASSETS: { fetch: () => new Response("cached asset") } };
+    for (const path of ["/console", "/console/", "/console/index.html", "/shell.js", "/v86", "/v86/space-multiboot.bin", "/v86/kernel-build-id.txt?v=old"]) {
+      for (const method of ["GET", "HEAD"]) {
+        const res = await worker.fetch(new Request(`https://space.tsc.hk${path}`, { method }), env);
+        expect(res.status).toBe(404);
+        expect(res.headers.get("cache-control")).toBe("no-store");
+        expect(await res.text()).toBe("");
+      }
+    }
+    for (const path of ["/", "/desktop.js", "/v64/standard.bin", "/v64/v86.wasm", "/v64/libv86.mjs"]) {
+      const res = await worker.fetch(new Request(`https://space.tsc.hk${path}`), env);
+      expect(await res.text()).toBe("cached asset");
+    }
+  });
+
   test("retired and unknown paths return 404", async () => {
     const server = createBunServer({ fetch: handler, port: 0, staticDir });
     try {
