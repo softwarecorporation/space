@@ -479,9 +479,9 @@ fn app-desktop-entry(cap-info: Int) -> Int {
           }
           if windows[wm-focused].role == APP-READER {
             api-write(COM1, " read=")
-            api-write-dec(COM1, reader-len)
+            api-write-dec(COM1, load64(reader-view + WINDOW-STATUS))
             api-write(COM1, " scroll=")
-            api-write-dec(COM1, reader-top)
+            api-write-dec(COM1, load64(reader-view + WINDOW-VALUE))
           }
           if windows[wm-focused].role == APP-NOTES {
             api-write(COM1, " modified=")
@@ -501,6 +501,7 @@ fn app-desktop-entry(cap-info: Int) -> Int {
   if wm-find-role(APP-RADIX) >= 0 { window-event(APP-RADIX, WINDOW-CLOSE, 0, 0) }
   if wm-find-role(APP-CLOCK) >= 0 { window-event(APP-CLOCK, WINDOW-CLOSE, 0, 0) }
   if wm-find-role(APP-CALENDAR) >= 0 { window-event(APP-CALENDAR, WINDOW-CLOSE, 0, 0) }
+  if wm-find-role(APP-READER) >= 0 { window-event(APP-READER, WINDOW-CLOSE, 0, 0) }
   api-writeline(COM1, "desktop-sci: exited")
   return result
 }

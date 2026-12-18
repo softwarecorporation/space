@@ -22,6 +22,12 @@ const WINDOW-SIZE = 104
 const WINDOW-TICKS = 104
 const WINDOW-MAIL = 0x40005000
 const WINDOW-STATE = 0x40008000
+// Reader OPEN and SET extend the host message with inline bytes. Only the
+// checked prefix reaches this read-only guest page, never a filesystem handle.
+const READER-LIMIT = 4096
+const READER-DATA = 0x40009000
+const READER-MONO = 0x72000000
+const READER-GLYPH = 512
 const WINDOW-RING = 0x70000000
 const WINDOW-PIXELS = 0x70001000
 const WINDOW-LIMIT = 0x800000

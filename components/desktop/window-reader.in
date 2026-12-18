@@ -1,0 +1,108 @@
+package space.app
+
+import "../../protocol/window.in"
+import "../text/text-utf8.in"
+import "window-paint.in"
+
+component Reader {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+  capability memory: PixelMemory(map)
+  capability display: PixelDisplay(present)
+  export entry: ReaderEntry
+}
+
+interface ReaderEntry { fn reader-entry(mail: Int) -> Int }
+
+const READER-LEN = WINDOW-STATE
+const READER-SIZE = WINDOW-STATE + 8
+const READER-TOP = WINDOW-STATE + 16
+const READER-LAST = WINDOW-STATE + 24
+const READER-NAME = WINDOW-STATE + 32
+const READER-NUM = WINDOW-STATE + 64
+const READER-BINARY = WINDOW-STATE + 128
+
+fn reader-entry(mail: Int) -> Int {
+  let op = load64(mail)
+  let arg = load64(mail + 8)
+  if op == WINDOW-OPEN || op == WINDOW-SET {
+    store64(READER-LEN, arg)
+    store64(READER-SIZE, load64(mail + 16))
+    store64(READER-TOP, 0)
+    store64(READER-LAST, 0)
+    desk-cstr-copy(READER-NAME, mail + 24, 32)
+    store64(READER-BINARY, reader-is-binary(READER-DATA, arg))
+  } else if op == WINDOW-KEY {
+    let top = load64(READER-TOP)
+    if arg == 128 && top > 0 { store64(READER-TOP, top - 1) }
+    if arg == 131 && top < load64(READER-LAST) { store64(READER-TOP, top + 1) }
+  } else if op == WINDOW-DRAW {
+    app-render-reader(0, 0, load64(mail + 16), load64(mail + 24))
+  } else if op != WINDOW-CLICK { return -1 }
+  store64(mail + WINDOW-STATUS, load64(READER-LEN))
+  store64(mail + WINDOW-VALUE, load64(READER-TOP))
+  if op == WINDOW-DRAW { return window-commit(load64(mail + 16), load64(mail + 24)) }
+  return 0
+}
+
+fn reader-glyph(cp: Int) -> Int {
+  let index = 0
+  if cp < 0x4000 { index = load8(READER-MONO + cp) & 255 }
+  return READER-MONO + 0x4000 + index * READER-GLYPH
+}
+
+fn app-render-reader(x: Int, y: Int, w: Int, h: Int) -> void {
+  let reader-len = load64(READER-LEN)
+  let reader-top = load64(READER-TOP)
+  desk-fill(x, y, w, h, app-bg())
+  desk-text(x + 22, y + 14, READER-NAME, UI-LABEL, app-fg())
+  desk-text(x + w - 98, y + 16, desk-cstr-ptr("Read Only"), UI-CAPTION, app-muted())
+  desk-fill(x, y + 44, w, 1, app-border())
+  if reader-len <= 0 || load64(READER-BINARY) != 0 {
+    let msg = desk-cstr-ptr("Empty file")
+    if reader-len < 0 { msg = desk-cstr-ptr("Could not read file") }
+    if load64(READER-BINARY) != 0 { msg = desk-cstr-ptr("Binary file. Open from Files for Hex Inspector.") }
+    desk-text-center(x, y + h / 2, w, msg, UI-BODY, app-muted())
+    return
+  }
+  let cell = load64(reader-glyph(32) + 16)
+  let cols = (w - 44) / cell
+  let rows = (h - 96) / 22
+  if rows < 1 || cols < 1 { return }
+  let row = 0
+  let col = 0
+  let pos = 0
+  while pos < reader-len {
+    let unit = text-utf8-unit(READER-DATA, pos, reader-len - pos)
+    let cp = unit >> 3
+    pos += unit & 7
+    if cp == 10 { row += 1; col = 0 }
+    else if cp != 13 {
+      if col >= cols { row += 1; col = 0 }
+      if row >= reader-top && row < reader-top + rows && cp >= 32 {
+        window-paint-glyph(x + 22 + col * cell, y + 58 + (row - reader-top) * 22, reader-glyph(cp), app-fg())
+      }
+      col += 1
+    }
+  }
+  let reader-last = row + 1 - rows
+  if reader-last < 0 { reader-last = 0 }
+  store64(READER-LAST, reader-last)
+  if reader-top > reader-last {
+    store64(READER-TOP, reader-last)
+    app-render-reader(x, y, w, h)
+    return
+  }
+  desk-fill(x, y + h - 34, w, 1, app-border())
+  desk-fmt-dec(READER-NUM, reader-len)
+  let n = desk-text(x + 22, y + h - 25, READER-NUM, UI-CAPTION, app-muted())
+  let unit = desk-cstr-ptr("bytes")
+  if reader-len < load64(READER-SIZE) { unit = desk-cstr-ptr("bytes (partial)") }
+  desk-text(x + 27 + n, y + h - 25, unit, UI-CAPTION, app-muted())
+  if reader-last > 0 {
+    desk-text(x + w - 154, y + h - 25, desk-cstr-ptr("Up / Down to scroll"), UI-CAPTION, app-muted())
+    desk-fill-rrect(x + w - 8, y + 52 + (h - 122) * reader-top / reader-last, 4, 28, 2, app-muted())
+  }
+  return
+}

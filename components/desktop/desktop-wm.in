@@ -135,6 +135,7 @@ fn wm-seat-focus() -> void {
   wm-seat-role(APP-RADIX)
   wm-seat-role(APP-CLOCK)
   wm-seat-role(APP-CALENDAR)
+  wm-seat-role(APP-READER)
   return
 }
 
@@ -317,7 +318,6 @@ fn wm-open-app(role: Int) -> Int {
   if role == APP-RADIX { return wm-create(role, desk-app-name(role), 600, 340, 540, 256) }
   if role == APP-CALENDAR { return wm-create(role, desk-app-name(role), 680, 240, 560, 452) }
   if role == APP-READER {
-    reader-load()
     return wm-create(role, desk-app-name(role), 420 + off, top + 46 + off, 760, 520)
   }
   return wm-create(APP-GRAPH, desk-cstr-ptr("Component Graph"), 200 + off, top + 26 + off, 920, 540)

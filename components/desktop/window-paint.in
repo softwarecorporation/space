@@ -47,34 +47,37 @@ fn desk-fill(x: Int, y: Int, w: Int, h: Int, color: Int) -> void {
 
 // The font loan contains only scalar metrics and copied coverage, never
 // font cache pointers. Blend into local pixels, including clipped long input.
+fn window-paint-glyph(x: Int, y: Int, glyph: Int, color: Int) -> void {
+  let width = load64(WINDOW-MAIL + 16)
+  let height = load64(WINDOW-MAIL + 24)
+  let w = load64(glyph)
+  let h = load64(glyph + 8)
+  let top = y - load64(glyph + 24)
+  for row in 0..h {
+    let yy = top + row
+    for col in 0..w {
+      let xx = x + col
+      let alpha = load8(glyph + 32 + row * w + col)
+      if alpha != 0 && yy >= 0 && yy < height && xx >= 0 && xx < width {
+        let p = WINDOW-PIXELS + (yy * width + xx) * 4
+        store32(p, desk-blend(load32(p), color, alpha))
+      }
+    }
+  }
+  return
+}
+
 fn window-text(x: Int, y: Int, s: Int, px: Int, color: Int, paint: Bool) -> Int {
   let bank = 0
   while bank < WINDOW-BANKS && window-font-size(bank) != px { bank += 1 }
   if bank == WINDOW-BANKS { return 0 }
-  let width = load64(WINDOW-MAIL + 16)
-  let height = load64(WINDOW-MAIL + 24)
   let pen = x
   let i = 0
   while i < 64 && load8(s + i) != 0 {
     let code = load8(s + i)
     if code < 32 || code > 126 { code = 63 }
     let glyph = WINDOW-FONT + (bank * 96 + code - 32) * WINDOW-GLYPH
-    if paint {
-      let w = load64(glyph)
-      let h = load64(glyph + 8)
-      let top = y - load64(glyph + 24)
-      for row in 0..h {
-        let yy = top + row
-        for col in 0..w {
-          let xx = pen + col
-          let alpha = load8(glyph + 32 + row * w + col)
-          if alpha != 0 && yy >= 0 && yy < height && xx >= 0 && xx < width {
-            let p = WINDOW-PIXELS + (yy * width + xx) * 4
-            store32(p, desk-blend(load32(p), color, alpha))
-          }
-        }
-      }
-    }
+    if paint { window-paint-glyph(pen, y, glyph, color) }
     pen += load64(glyph + 16)
     i += 1
   }

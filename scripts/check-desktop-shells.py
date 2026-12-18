@@ -306,9 +306,25 @@ def check_shells(args, short_tiles):
             send_and_wait_frame(b"\t\r", "month=202312")
             shot("calendar-reopened", lambda f: f.region(980, 766, 900, 260) == today.region(980, 766, 900, 260))
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
+            send_and_wait_frame(b"desktop alpenglowed\n", "desktop-sci: frame ready")
+            pointer = (960, 540)
+            send_and_wait_frame(b"/README.md\r", "focus=Files")
+            send_and_wait_frame(b"\r", "read=89 scroll=0")
+            original = shot("reader-tiled").region(990, 830, 650, 80)
+            assert max(original) > 180
+            for key in (b"!", b"@"):
+                send_and_wait_frame(key, "window: CPL3 activation aborted")
+                wait_for(serial, buf, "focus=Reader", timeout=10)
+                click(1888, 750, "focus=Files")
+                send_and_wait_frame(b"\r", "read=89 scroll=0")
+                shot(f"reader-restored-{key[0]}", lambda f: f.region(990, 830, 650, 80) == original)
+            send_and_wait_frame(b"\x11", "desktop-sci: exited")
             trace = (out_dir / "interrupts.log").read_text()
             assert any("v=0e e=0004 i=0 cpl=3 IP=001b:000000006c" in line and "CR2=000000006f000040" in line
                        for line in trace.splitlines()), "Calendar could read Clocks text"
+            for error, address in (("0007", "40009000"), ("0004", "6d000040")):
+                assert any(f"v=0e e={error} i=0 cpl=3 IP=001b:000000006b" in line and f"CR2=00000000{address}" in line
+                           for line in trace.splitlines()), f"missing Reader fault at {address}"
             assert sum("v=0e e=0004 i=0 cpl=3 IP=001b:000000006f" in line and "CR2=000000006d000040" in line
                        for line in trace.splitlines()) == 2, "expected Clocks sibling denial in both shells"
             assert any("v=0e e=0005 i=0 cpl=3 IP=001b:000000006d" in line and "CR2=0000000000100000" in line

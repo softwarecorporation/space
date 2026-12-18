@@ -13,6 +13,8 @@ var window-calc-slot: Int = 0
 var window-radix-slot: Int = 0
 var window-clocks-slot: Int = 0
 var window-calendar-slot: Int = 0
+var window-reader-slot: Int = 0
+var window-reader-page: Int = 0
 
 fn window-load(kind: Int, base: Int, name: Int) -> Int {
   let image = boot-image-find(kind)
@@ -60,6 +62,11 @@ fn window-load(kind: Int, base: Int, name: Int) -> Int {
   domain-map-user-data(domain, WINDOW-RING, load64(slot + 48))
   domain-map-user-data(domain, WINDOW-MAIL, load64(slot + 16))
   domain-map-user-data(domain, WINDOW-STATE, load64(slot + 24))
+  if kind == BOOT-IMAGE-WINDOW-READER {
+    window-reader-page = frame-alloc()
+    domain-map-user-readonly(domain, READER-DATA, window-reader-page)
+    window-map-mono(domain)
+  }
   for i in 0..WINDOW-PAGES {
     let page = frame-alloc()
     store64(slot + 88 + i * 8, page)
@@ -88,7 +95,15 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
   let op = load64(message)
   if op < WINDOW-OPEN || op > WINDOW-BLUR { return -1 }
   let slot = window-calc-slot
-  if kind != BOOT-IMAGE-WINDOW-CALC {
+  if kind == BOOT-IMAGE-WINDOW-READER {
+    if op == WINDOW-PREVIEW || op == WINDOW-EVALUATE { return -1 }
+    if op == WINDOW-OPEN || op == WINDOW-SET {
+      if message > COMP-HEAP-VIRT + COMP-HEAP-SIZE - WINDOW-SIZE - READER-LIMIT { return -1 }
+      let count = load64(message + 8)
+      if count < -1 || count > READER-LIMIT || load8(message + 55) != 0 { return -1 }
+    }
+    slot = window-reader-slot
+  } else if kind != BOOT-IMAGE-WINDOW-CALC {
     if op == WINDOW-PREVIEW || op == WINDOW-EVALUATE || op == WINDOW-SET { return -1 }
     if kind == BOOT-IMAGE-WINDOW-RADIX { slot = window-radix-slot }
     else if kind == BOOT-IMAGE-WINDOW-CLOCKS { slot = window-clocks-slot }
@@ -104,6 +119,9 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     } else if kind == BOOT-IMAGE-WINDOW-RADIX {
       window-radix-slot = window-load(kind, 0x6E000000, "Base Converter")
       slot = window-radix-slot
+    } else if kind == BOOT-IMAGE-WINDOW-READER {
+      window-reader-slot = window-load(kind, 0x6B000000, "Reader")
+      slot = window-reader-slot
     } else if kind == BOOT-IMAGE-WINDOW-CLOCKS {
       window-clocks-slot = window-load(kind, 0x6F000000, "Clocks")
       slot = window-clocks-slot
@@ -151,7 +169,11 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     if kind == BOOT-IMAGE-WINDOW-CLOCKS { store64(mail + WINDOW-TICKS, ticks-now()) }
   }
   mem-copy64(mail, message, 8)
-  if op == WINDOW-PREVIEW || op == WINDOW-EVALUATE || op == WINDOW-SET {
+  if kind == BOOT-IMAGE-WINDOW-READER && (op == WINDOW-OPEN || op == WINDOW-SET) {
+    mem-fill64(window-reader-page, 0, 512)
+    let count = load64(message + 8)
+    if count > 0 { memcpy(window-reader-page, message + WINDOW-SIZE, count) }
+  } else if op == WINDOW-PREVIEW || op == WINDOW-EVALUATE || op == WINDOW-SET {
     mem-copy64(mail + 64, message + 64, 2)
     store8(mail + WINDOW-STATUS - 1, 0)
   }

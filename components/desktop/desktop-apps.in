@@ -217,8 +217,7 @@ fn apps-init() -> void {
   files-sizes = desk-alloc(FILES-MAX * 8)
   files-types = desk-alloc(FILES-MAX * 4)
   files-preview = desk-alloc(520)
-  reader-name = desk-alloc(FILES-NAME-LEN)
-  reader-data = desk-alloc(READER-LIMIT)
+  reader-view = desk-alloc(WINDOW-SIZE + READER-LIMIT)
   files-blk-buf = desk-alloc(DSF-BLOCK-SIZE)
   files-status = desk-alloc(64)
   desk-cstr-copy(files-status, desk-cstr-ptr("SpaciousFS Root /"), 64)
@@ -721,6 +720,7 @@ var calendar-view: Int = 0
 var calc-query: Int = 0
 
 fn window-message(role: Int) -> Int {
+  if role == APP-READER { return reader-view }
   if role == APP-RADIX { return radix-view }
   if role == APP-CLOCK { return clock-view }
   if role == APP-CALENDAR { return calendar-view }
@@ -728,6 +728,7 @@ fn window-message(role: Int) -> Int {
 }
 
 fn window-kind(role: Int) -> Int {
+  if role == APP-READER { return BOOT-IMAGE-WINDOW-READER }
   if role == APP-RADIX { return BOOT-IMAGE-WINDOW-RADIX }
   if role == APP-CLOCK { return BOOT-IMAGE-WINDOW-CLOCKS }
   if role == APP-CALENDAR { return BOOT-IMAGE-WINDOW-CALENDAR }
@@ -752,6 +753,7 @@ fn window-event(role: Int, op: Int, key: Int, text: Int) -> void {
     store64(message + 8, (rtc-year * 10000 + rtc-month * 100 + rtc-day) << 32)
   } else { store64(message + 8, key) }
   if text != 0 { desk-cstr-copy(message + 16, text, 64) }
+  if role == APP-READER && (op == WINDOW-OPEN || op == WINDOW-SET) { reader-load(message) }
   sci-window-call(window-kind(role), message)
   desk-dirty = 1
   return
@@ -1084,7 +1086,6 @@ fn app-click-settings(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> v
 fn app-render(role: Int, cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   if role == APP-TERMINAL { app-render-terminal(cx, cy, cw, ch); return }
   if role == APP-FILES { app-render-files(cx, cy, cw, ch); return }
-  if role == APP-READER { app-render-reader(cx, cy, cw, ch); return }
   if role == APP-NOTES { app-render-notes(cx, cy, cw, ch); return }
   if window-kind(role) != 0 { window-render(role, cx, cy, cw, ch); return }
   if role == APP-SYSMON { app-render-sysmon(cx, cy, cw, ch); return }
@@ -1119,12 +1120,6 @@ fn app-key(role: Int, ch: Int) -> void {
   if role == APP-GRAPH {
     if ch == 128 && graph-top > 0 { graph-top -= 1 }
     if ch == 131 && graph-top < graph-last { graph-top += 1 }
-    desk-dirty = 1
-    return
-  }
-  if role == APP-READER {
-    if ch == 128 && reader-top > 0 { reader-top -= 1 }
-    if ch == 131 && reader-top < reader-last { reader-top += 1 }
     desk-dirty = 1
     return
   }

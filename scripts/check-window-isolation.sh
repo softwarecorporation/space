@@ -4,13 +4,18 @@ set -euo pipefail
 # attempts forbidden reads, sends an invalid commit or spins without returning.
 build=${BUILD_DIR:?build-images.sh output required}
 probe=$build/probe
-mkdir -p "$probe/components/desktop" "$probe/protocol"
+mkdir -p "$probe/components/desktop" "$probe/components/text" "$probe/protocol"
+cp components/text/text-utf8.in "$probe/components/text/"
 cp protocol/*.in "$probe/protocol/"
 cp components/{ui-tokens,crepus-view}.in "$probe/components/"
 cp components/desktop/{window-*,desktop-radix,base-converter.generated,desktop-calendar,calendar-*.generated}.in "$probe/components/desktop/"
 sed '/^  let key = load64(mail + 8)/a\
   if op == WINDOW-KEY && key == 33 { store64(CALENDAR-MONTH, load64(0x6F000040)); return 0 }
 ' components/desktop/window-calendar.in > "$probe/components/desktop/window-calendar.in"
+sed '/^  let arg = load64(mail + 8)/a\
+  if op == WINDOW-KEY && arg == 33 { store8(READER-DATA, 0); return 0 }\
+  if op == WINDOW-KEY && arg == 64 { store64(READER-TOP, load64(0x6D000040)); return 0 }
+' components/desktop/window-reader.in > "$probe/components/desktop/window-reader.in"
 sed '/^  let arg = load64(mail + 8)/a\
   if op == WINDOW-KEY && arg == 33 { store64(SW-ACCUM, load64(0x6D000040)); return 0 }
 ' components/desktop/window-clocks.in > "$probe/components/desktop/window-clocks.in"
@@ -42,7 +47,11 @@ python3 scripts/pack-spdp-sci.py --profile clocks "$probe/clocks.sci" "$probe/cl
   --entry calendar-entry --target native --target-triple x86_64-unknown-none \
   --emit sci --base 0x6C000000 --out "$probe/calendar.sci"
 python3 scripts/pack-spdp-sci.py --profile calendar "$probe/calendar.sci" "$probe/calendar.component-metadata.json" "$probe/calendar.sci"
+"$IN" compile --path "$probe/components/desktop/window-reader.in" \
+  --entry reader-entry --target native --target-triple x86_64-unknown-none \
+  --emit sci --base 0x6B000000 --out "$probe/reader.sci"
+python3 scripts/pack-spdp-sci.py --profile reader "$probe/reader.sci" "$probe/reader.component-metadata.json" "$probe/reader.sci"
 python3 scripts/pack-sci-image.py "$build/kernel-standard.bin" "$probe/image.bin" \
   "7:$build/libspace.sci" "14:$build/appapi.sci" "49:$build/app-desktop.sci" "54:$probe/calc.sci" "55:$probe/radix.sci" \
-  "56:$probe/clocks.sci" "57:$probe/calendar.sci"
+  "56:$probe/clocks.sci" "57:$probe/calendar.sci" "58:$probe/reader.sci"
 python3 scripts/check-desktop-shells.py --image "$probe/image.bin" --out-dir "$probe/screens" --window-probe

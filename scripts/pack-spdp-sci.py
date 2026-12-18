@@ -22,6 +22,7 @@ PROFILES = {
     'radix': ('space.app/BaseConverter', 'radix-entry'),
     'clocks': ('space.app/Clocks', 'clocks-entry'),
     'calendar': ('space.app/Calendar', 'calendar-entry'),
+    'reader': ('space.app/Reader', 'reader-entry'),
 }
 
 

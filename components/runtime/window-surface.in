@@ -4,6 +4,37 @@ package space.kernel
 // records (which contain kernel pointers). Immutable across all clients.
 var window-font: Int = 0
 
+fn window-copy-glyph(dst: Int, capacity: Int, cp: Int, px: Int) -> void {
+  let glyph = ttf-get-glyph(cp, px)
+  if glyph == 0 { return }
+  let n = load64(glyph) * load64(glyph + 8)
+  if n > capacity - 32 { return }
+  mem-copy64(dst, glyph, 4)
+  if load64(glyph + 32) != 0 { memcpy(dst + 32, load64(glyph + 32), n) }
+  return
+}
+
+// One byte per code point in the mono face bank indexes the packed masks.
+// Slot zero is the fallback, independent of the font cache's eviction order.
+fn window-map-mono(domain: Int) -> void {
+  let bytes = 0x4000 + 256 * READER-GLYPH
+  let atlas = (alloc(bytes + 4095) + 4095) & -4096
+  mem-fill64(atlas, 0, bytes / 8)
+  let masks = atlas + 0x4000
+  window-copy-glyph(masks, READER-GLYPH, TTF-MONO + 63, 16)
+  let index = 1
+  for cp in 32..16384 {
+    if index < 256 && ttf-map-char(TTF-MONO + cp) != 0 {
+      window-copy-glyph(masks + index * READER-GLYPH, READER-GLYPH, TTF-MONO + cp, 16)
+      store8(atlas + cp, index)
+      index += 1
+    }
+  }
+  let pages = bytes / 4096
+  for i in 0..pages { domain-map-user-readonly(domain, READER-MONO + i * 4096, atlas + i * 4096) }
+  return
+}
+
 fn window-map-font(domain: Int) -> void {
   let pages = WINDOW-BANKS * 96 * WINDOW-GLYPH / 4096
   if window-font == 0 {
@@ -14,15 +45,8 @@ fn window-map-font(domain: Int) -> void {
       for code in 32..127 {
         let cp = code
         if px >= 18 { cp += TTF-BOLD }
-        let glyph = ttf-get-glyph(cp, px)
         let dst = window-font + (bank * 96 + code - 32) * WINDOW-GLYPH
-        if glyph != 0 {
-          let n = load64(glyph) * load64(glyph + 8)
-          if n <= WINDOW-GLYPH - 32 {
-            mem-copy64(dst, glyph, 4)
-            if load64(glyph + 32) != 0 { memcpy(dst + 32, load64(glyph + 32), n) }
-          }
-        }
+        window-copy-glyph(dst, WINDOW-GLYPH, cp, px)
       }
     }
   }
@@ -31,6 +55,7 @@ fn window-map-font(domain: Int) -> void {
 }
 
 fn window-revoke(slot: Int) -> void {
+  if slot == window-reader-slot { mem-fill64(window-reader-page, 0, 512) }
   store64(slot + 32, 0)
   store64(slot + 72, 0)
   store64(load64(slot + 40) + 56, 3)

@@ -1,37 +1,17 @@
 package space.app
 
-// Reader keeps a snapshot independent of Files selection and unsaved editor text.
-const READER-LIMIT = 4096
-var reader-name: Int = 0
-var reader-data: Int = 0
-var reader-size: Int = 0
-var reader-len: Int = 0
-var reader-top: Int = 0
-var reader-last: Int = 0
-var reader-binary: Int = 0
+var reader-view: Int = 0
 
-fn reader-load() -> void {
-  reader-top = 0
-  reader-last = 0
-  reader-len = -1
-  reader-binary = 0
-  store8(reader-name, 0)
+// Files owns storage. Stage only the selected saved file, never the editor buffer.
+fn reader-load(message: Int) -> void {
+  let name = message + 24
+  mem-fill64(message + 8, 0, 7)
+  store64(message + 8, -1)
   if files-count == 0 { return }
-  desk-cstr-copy(reader-name, files-names + files-sel * FILES-NAME-LEN, FILES-NAME-LEN)
-  reader-size = load64(files-sizes + files-sel * 8)
-  reader-len = fs-read-file(reader-name, reader-data, READER-LIMIT)
-  reader-binary = reader-is-binary(reader-data, reader-len)
+  desk-cstr-copy(name, files-names + files-sel * FILES-NAME-LEN, FILES-NAME-LEN)
+  store64(message + 16, load64(files-sizes + files-sel * 8))
+  store64(message + 8, fs-read-file(name, message + WINDOW-SIZE, READER-LIMIT))
   return
-}
-
-fn reader-is-binary(data: Int, len: Int) -> Int {
-  let i = 0
-  while i < len {
-    let b = load8(data + i)
-    if b < 32 && b != 9 && b != 10 && b != 13 { return 1 }
-    i += 1
-  }
-  return 0
 }
 
 fn files-open-selected() -> void {
@@ -41,60 +21,11 @@ fn files-open-selected() -> void {
     hex-load-selected()
     wm-open-app(APP-HEX)
   } else {
-    if wm-find-role(APP-READER) >= 0 { reader-load() }
+    let existing = wm-find-role(APP-READER)
     wm-open-app(APP-READER)
+    if existing >= 0 { window-event(APP-READER, WINDOW-SET, 0, 0) }
   }
   if desk-layout-mode == LAYOUT-TILED { wm-retile() }
   desk-dirty = 1
-  return
-}
-
-fn app-render-reader(x: Int, y: Int, w: Int, h: Int) -> void {
-  desk-fill(x, y, w, h, app-bg())
-  desk-text(x + 22, y + 14, reader-name, UI-LABEL, app-fg())
-  desk-text(x + w - 98, y + 16, desk-cstr-ptr("Read Only"), UI-CAPTION, app-muted())
-  desk-fill(x, y + 44, w, 1, app-border())
-  if reader-len <= 0 || reader-binary != 0 {
-    let msg = desk-cstr-ptr("Empty file")
-    if reader-len < 0 { msg = desk-cstr-ptr("Could not read file") }
-    if reader-binary != 0 { msg = desk-cstr-ptr("Binary file. Open from Files for Hex Inspector.") }
-    desk-text-center(x, y + h / 2, w, msg, UI-BODY, app-muted())
-    return
-  }
-  let cell = desk-mono-cell()
-  let cols = (w - 44) / cell
-  let rows = (h - 96) / 22
-  if rows < 1 || cols < 1 { return }
-  let row = 0
-  let col = 0
-  let pos = 0
-  while pos < reader-len {
-    let cp = text-utf8-bounded(reader-data, pos, reader-len - pos)
-    pos += text-utf8-bytes
-    if cp == 10 { row += 1; col = 0 }
-    else if cp != 13 {
-      if col >= cols { row += 1; col = 0 }
-      if row >= reader-top && row < reader-top + rows && cp >= 32 {
-        ttf-draw-char-aa(x + 22 + col * cell, y + 58 + (row - reader-top) * 22, TTF-MONO + text-font-code(cp), DESK-MONO-PX, app-fg())
-      }
-      col += 1
-    }
-  }
-  reader-last = row + 1 - rows
-  if reader-last < 0 { reader-last = 0 }
-  if reader-top > reader-last {
-    reader-top = reader-last
-    app-render-reader(x, y, w, h)
-    return
-  }
-  desk-fill(x, y + h - 34, w, 1, app-border())
-  let n = desk-text-dec(x + 22, y + h - 25, reader-len, UI-CAPTION, app-muted())
-  let unit = desk-cstr-ptr("bytes")
-  if reader-len < reader-size { unit = desk-cstr-ptr("bytes (partial)") }
-  desk-text(x + 27 + n, y + h - 25, unit, UI-CAPTION, app-muted())
-  if reader-last > 0 {
-    desk-text(x + w - 154, y + h - 25, desk-cstr-ptr("Up / Down to scroll"), UI-CAPTION, app-muted())
-    desk-fill-rrect(x + w - 8, y + 52 + (h - 122) * reader-top / reader-last, 4, 28, 2, app-muted())
-  }
   return
 }
