@@ -165,8 +165,9 @@ isolation or a change to the shipped calculator.
 
 ### Desktop window images
 
-`standard.bin` packs Calculator (kind 54, base `0x6D000000`) and Base Converter
-(kind 55, base `0x6E000000`) separately from desktop kind 49. The [packager](scripts/pack-spdp-sci.py)
+`standard.bin` packs Calculator (kind 54, base `0x6D000000`), Base Converter
+(kind 55, base `0x6E000000`) and Clocks (kind 56, base `0x6F000000`)
+separately from desktop kind 49. The [packager](scripts/pack-spdp-sci.py)
 checks the component, entry and named operations before translating compiler
 mask 3 to memory and display rights (20). The [window loader](components/runtime/window.in)
 requires SCI v2, entry at base + 64, valid tables, zero imports, exact rights
@@ -188,7 +189,7 @@ offset zero (`app-<command>-entry`) from a bounded SCI v2 export table.
 Space policy pairs each permitted boot kind with its entry symbol and exact
 ordinal mask (1 for serial, 3 for serial and storage). A missing image, an
 unknown pair or a different mask cannot reach activation. Desktop client
-kinds 54 and 55 are outside this ABI. The symbol identifies an interface,
+kinds 54–56 are outside this ABI. The symbol identifies an interface,
 not a signed binary. Discovery does not bind imports: the loader still checks
 the grant ceiling and resolves providers before entry.
 

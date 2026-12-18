@@ -18,11 +18,17 @@ kernel-linked window demo establishes isolated SCI desktop services.
 
 ## Native SCI window clients
 
-On the standard image, Orbit and Alpenglowed use the same [two SCI clients](../sci-schema.md#desktop-window-images).
+On the standard image, Orbit and Alpenglowed use the same [three SCI clients](../sci-schema.md#desktop-window-images).
 The host sends a [bounded request](../protocol/window.in) for each event. The
 supervisor checks the desktop domain and lease generation, gates keyboard and
 local pointer input on focus, and copies only the two reply words back. Launcher
 preview and Terminal evaluation can enter Calculator without a surface.
+
+Clocks receives UTC as two 32-bit fields in the draw argument: YYYYMMDD in
+the upper half and seconds since midnight in the lower half. The supervisor
+checks the RTC field ranges and appends a 100 Hz tick sample at byte 104 of
+the guest mailbox. The stopwatch uses ticks independently of the wall clock.
+The client has no CMOS access, timer import or pointer into the desktop.
 
 Each client draws its own content using a read-only glyph atlas and up to
 8 MiB of RW/NX pixel pages. It sends create, attach, full damage and commit
@@ -39,7 +45,8 @@ frame, returns `-2` and revokes the window just as it would on a fault. This
 budget covers client execution only. It assumes a functioning guest timer and
 does not bound kernel work or schedule other windows during the call.
 
-`scripts/check-window-isolation.sh` builds probe copies of the two clients.
+`scripts/check-window-isolation.sh` builds probe copies of the three clients.
+In each shell Clocks faults on a read of Calculator's entry at `0x6D000040`.
 Stock QEMU records CPL3 faults on a sibling code read, a supervisor read and
 a post-close pixel read. The check also compares Calculator pixels across focus
 changes and relaunch and rejects a commit wider than the assigned surface.

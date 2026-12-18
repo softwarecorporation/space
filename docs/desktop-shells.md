@@ -87,7 +87,8 @@ switches between shells.
    or GPU work. The Orbit calendar shows session window and indexed file counts.
 6. **Settings**: live Orbit / Alpenglowed switcher, 5 silver tones, Floating vs
    Auto-Tile layout, keyboard shortcuts, and About Space.
-7. **Clocks**: live CMOS RTC clock and interactive stopwatch.
+7. **Clocks**: UTC clock and interactive stopwatch. Pause retains elapsed time;
+   Reset or closing and reopening the window clears it.
 8. **Hex Inspector**: live SpaciousFS binary/text inspector showing 8-byte hex rows
    (with ASCII/header highlights) and printable ASCII preview alongside a file list.
 9. **Tasks**: interactive SpaciousFS `/tasks.txt` checklist with completion progress
@@ -140,7 +141,9 @@ command is a separate 32-bit implementation with its own in-memory storage.
   membership. Minimizing preserves the record. Closing releases the slot,
   and creating a window replaces the whole record before assigning focus.
 - `components/desktop/desktop-apps.in`: Terminal, Files, Text Editor, System Monitor,
-  Settings, Clocks and the host side of the two SCI window clients.
+  Settings and the host side of the three SCI window clients.
+- `components/desktop/window-clocks.in`: UTC display, stopwatch state, hit testing
+  and painting. The desktop samples the RTC; the supervisor supplies elapsed ticks.
 - `components/desktop/window-calc.in`: Calculator state, history, keypad and
   evaluator, including requests from Terminal and the launcher.
 - `components/desktop/desktop-apps-extra.in`: extended windowed applications (Hex Inspector,
@@ -175,8 +178,8 @@ down four rows, loses the realm link and changes state when the desktop restarts
 
 ## Runtime Scope Note
 
-`app-desktop.sci` and eleven app implementations still run at CPL0 on a cloned
+`app-desktop.sci` and ten app implementations still run at CPL0 on a cloned
 identity map with direct kernel imports. The desktop controls placement, chrome
-and focus. Calculator and Base Converter run in separate [CPL3 window domains](compositor-client-split.md#native-sci-window-clients).
-The desktop can access their memory. Neither client can access the other's
+and focus. Calculator, Base Converter and Clocks run in separate [CPL3 window domains](compositor-client-split.md#native-sci-window-clients).
+The desktop can access their memory. Clients cannot access each other's
 private pages or call the desktop's privileged imports.
