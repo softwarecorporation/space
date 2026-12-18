@@ -1,0 +1,27 @@
+package space.dyn
+
+// The dynamic-module gate packs this consumer in the serial calculator slot.
+component DynConsumer {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+  capability serial: DebugConsole(write)
+  export entry: DynConsumerEntry
+}
+
+interface DynConsumerEntry {
+  fn app-calc-entry(cap-info: Int) -> Int
+}
+
+interface DebugConsole {
+  fn write(msg: String) -> void
+}
+
+interrupt fn dyn-mod-entry(cap-info: Int) -> Int {}
+interrupt fn lib-write(port: Int, addr: Int) -> void {}
+
+fn app-calc-entry(cap-info: Int) -> Int {
+  // Shared code runs in this domain, so import libspace here as well.
+  lib-write(0x3F8, "consumer: calling dynmod\n")
+  return dyn-mod-entry(cap-info) + 1
+}

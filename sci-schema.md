@@ -154,6 +154,15 @@ loaded at boot by boot-image kind (e.g. `BOOT-IMAGE-DYN-MOD`, kind 8;
 denied (`SCI: DENIED unresolved import ...`) and boot continues — see
 `scripts/check-dynamic-modules.sh`.
 
+That gate packs a separate [consumer](components/guests/dyn-consumer.in) in
+the test image's calculator slot. `runapp calc` calls the boot module's
+`dyn-mod-entry` and returns its result plus one. The consumer explicitly
+imports `libspace` because the loader maps direct providers, not their
+transitive dependencies. Rejecting the boot module's grants leaves its
+export unavailable: the same consumer fails before entry and the shell
+still accepts `halt`. This tests binding in the caller's domain, not CPL3
+isolation or a change to the shipped calculator.
+
 Preinstalled SCI v2 dynamic apps share the same loader and APP-API v1
 (`appapi`, kind 14) / `libspace` (kind 7) binding path across boot records
 9–13, 15–19, 49 (`app-desktop.sci`, linked at `0x6C000000` on `standard.bin`),

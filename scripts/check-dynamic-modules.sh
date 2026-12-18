@@ -36,7 +36,7 @@ struct.pack_into("<Q", badcap, 8, 0xFF)
 (build / "dyn-badcap.sci").write_bytes(badcap)
 subprocess.run(
     [sys.executable, packer, str(build / "kernel.bin"), str(build / "deny-cap.bin"),
-     f"7:{build / 'libspace.sci'}", f"8:{build / 'dyn-badcap.sci'}"],
+     f"7:{build / 'libspace.sci'}", f"8:{build / 'dyn-badcap.sci'}", f"9:{build / 'consumer.sci'}"],
     check=True, stdout=subprocess.DEVNULL,
 )
 
@@ -79,6 +79,14 @@ boot_image() {
     kill -0 "$qpid" 2>/dev/null || break
     sleep 0.1
   done
+  if [[ "$3" == good || "$3" == denycap ]]; then
+    { echo "runapp calc" >&3; } 2>/dev/null || true
+    for _ in $(seq 1 100); do
+      grep -qF 'runapp: app-calc returned' "$log" && break
+      kill -0 "$qpid" 2>/dev/null || break
+      sleep 0.1
+    done
+  fi
   { echo "halt" >&3; } 2>/dev/null || true
   exec 3>&-
   sleep 0.5
@@ -97,10 +105,13 @@ for marker in \
   "SCI: library registered at 0x000000003f000040" \
   "SCI: bound 7 imports" \
   "dynmod: kernel services bound, marker 0x00000000000000d9" \
-  "lib"; do
+  "consumer: calling dynmod" \
+  "runapp: app-calc returned 0x00000000000000da"; do
   grep -qF "$marker" "$SERIAL" || { echo "MISSING: $marker" >&2; exit 1; }
 done
 
+[[ $(grep -cx 'lib' "$SERIAL") == 2 ]] \
+  || { echo "MISSING: libspace output from both provider and consumer" >&2; exit 1; }
 grep -qE "SCI: kernel exports registered: [0-9]+" "$SERIAL" \
   || { echo "MISSING: kernel exports registered" >&2; exit 1; }
 
@@ -116,6 +127,13 @@ if grep -qF "dynmod: kernel services bound" "$DENY_CAP" 2>/dev/null; then
 fi
 grep -qF "interactive shell" "$DENY_CAP" \
   || { echo "MISSING: shell after undeclared-cap deny" >&2; exit 1; }
+grep -qF "SCI: DENIED unresolved import dyn-mod-entry" "$DENY_CAP" \
+  || { echo "MISSING: consumer refused after provider denial" >&2; exit 1; }
+if grep -qE 'SCI: starting app-calc|consumer: calling dynmod' "$DENY_CAP"; then
+  echo "FAIL: consumer entered without its provider" >&2; exit 1
+fi
+grep -qF 'halting on request' "$DENY_CAP" \
+  || { echo "MISSING: shell did not accept halt after consumer denial" >&2; exit 1; }
 
 grep -qF "SCI: invalid entry or image-size" "$DENY_ENTRY" \
   || { echo "MISSING: misaligned-entry deny" >&2; exit 1; }

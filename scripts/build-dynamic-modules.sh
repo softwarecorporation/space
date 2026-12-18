@@ -3,7 +3,7 @@ set -euo pipefail
 
 # build-dynamic-modules.sh — Build the dynamic-module images:
 #   good: kernel + libspace (kind 7) + user-hello/echo (5/6) + dynmod (8)
-#         — dynmod imports kernel serial services and one libspace symbol.
+#         — runapp calc loads a test consumer (9) of dynmod and libspace.
 #   deny: kernel + dynbad (kind 8)
 #         — dynbad imports no-such-service; loader must deny and boot on.
 # The kernel boot image carries its own export table (dynamic nanokernel).
@@ -51,6 +51,10 @@ echo "[2/3] Compiling kernel, library, and dynamic modules..."
   --target native --target-triple x86_64-unknown-none --emit sci \
   --base "$DYNMOD_BASE" --out "$BUILD_DIR/dynmod.sci"
 
+"$IN" compile --path "$SPACE_DIR/components/guests/dyn-consumer.in" --entry app-calc-entry \
+  --target native --target-triple x86_64-unknown-none --emit sci \
+  --base 0x73000000 --out "$BUILD_DIR/consumer.sci"
+
 "$IN" compile --path "$SPACE_DIR/components/guests/dyn-bad.in" --entry dyn-bad-entry \
   --target native --target-triple x86_64-unknown-none --emit sci \
   --base "$DYNBAD_BASE" --out "$BUILD_DIR/dynbad.sci"
@@ -58,7 +62,7 @@ echo "[2/3] Compiling kernel, library, and dynamic modules..."
 echo "[3/3] Assembling images..."
 python3 "$SCRIPT_DIR/pack-sci-image.py" "$BUILD_DIR/kernel.bin" "$BUILD_DIR/combined.bin" \
   "7:$BUILD_DIR/libspace.sci" "5:$BUILD_DIR/user-hello.sci" "6:$BUILD_DIR/user-echo.sci" \
-  "8:$BUILD_DIR/dynmod.sci"
+  "8:$BUILD_DIR/dynmod.sci" "9:$BUILD_DIR/consumer.sci"
 
 python3 "$SCRIPT_DIR/pack-sci-image.py" "$BUILD_DIR/kernel.bin" "$BUILD_DIR/deny.bin" \
   "8:$BUILD_DIR/dynbad.sci"
