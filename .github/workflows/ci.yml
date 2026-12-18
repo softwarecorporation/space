@@ -60,6 +60,7 @@ jobs:
         python3 scripts/check-sci-resume.py --in "$IN_BIN"
         python3 scripts/check-sci-import-bounds.py --in "$IN_BIN"
         python3 scripts/check-sci-negative.py --in "$IN_BIN"
+        python3 scripts/check-component-graph.py --in "$IN_BIN"
         python3 scripts/check-sci-seat.py --in "$IN_BIN"
         KERNEL_BIN=/tmp/space-boot/kernel.bin python3 scripts/check-spdp-input.py --in "$IN_BIN" --build-dir /tmp/space-spdp-input-ci
         KERNEL_BIN=/tmp/space-boot/kernel.bin python3 scripts/check-input-sci.py --in "$IN_BIN" --build-dir /tmp/space-input-sci-ci

@@ -110,6 +110,12 @@ var comp-cap-info-arg: Int = 0;
 var comp-domain-arg: Int = 0;
 var comp-thread-wrapper: Int = 0;
 var root-realm: Int = 1;
+var graph-reader: Int = 0;
+var current-cap: Int = 0;
+const BOOT-IMAGE-APP-DESKTOP = 49;
+fn cap-graph() -> Int { return 8; }
+fn cap-check(i: Int, target: Int, rights: Int) -> Int { return 0; }
+fn boot-image-find(kind: Int) -> Int { return 0; }
 
 var heap: Int = 8192;
 var active-caps: Int = 0;

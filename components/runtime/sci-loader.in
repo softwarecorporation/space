@@ -902,10 +902,17 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
     // domain and return its status. No preempt thread is registered, so
     // apps work after preempt-stop, when the shell owns the CPU.
     let prev = domain-get-current()
+    // Only the root's packaged desktop invocation may read its projection.
+    // Do not lend the graph bit: that would also authorize channel operations.
+    let reader = graph-reader
+    if prev == 0 && cap-check(current-cap, root-realm, cap-graph()) != 0 && load-addr == boot-image-find(BOOT-IMAGE-APP-DESKTOP) {
+      graph-reader = component
+    }
     domain-switch(domain)
     store64(component + 56, 2)
     let rc = invoke1(entry, cap-info)
     store64(component + 56, 3)
+    graph-reader = reader
     domain-switch(prev)
     sci-sync-page = shared
     sci-sync-domain = domain

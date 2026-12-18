@@ -28,6 +28,40 @@ fn component-publish(c: Int, domain: Int) -> void {
   return
 }
 
+var graph-reader: Int = 0
+
+// Scalar projection: no caller buffers, addresses, capability handles or grants.
+// Domain zero asks for the upper bound. Missing rows return zero; denial is -1
+// for every selector, including the bound. ref1 is a single replaceable edge.
+fn component-graph-read(domain: Int, field: Int) -> Int {
+  let caller = domain-get-current()
+  if graph-reader == 0 || caller <= 0 || caller >= domain-count || domain-count > MAX-DOMAINS { return -1 }
+  if cap-check(load64(domain-table + 16), root-realm, cap-graph()) == 0 { return -1 }
+  let record = domain-table + caller * 24
+  if load64(record + 8) != DOMAIN-ACTIVE || load64(record + 16) != current-cap { return -1 }
+  if cap-check(current-cap, graph-reader, load64(graph-reader + 24)) == 0 { return -1 }
+  if load64(graph-reader + 40) != caller || load64(graph-reader + 56) != 2 { return -1 }
+  if domain == 0 && field == 0 { return domain-count - 1 }
+  if domain <= 0 || domain >= domain-count || field < 0 || field > 33 { return 0 }
+  let row = domain-table + domain * 24
+  if load64(row + 8) != DOMAIN-ACTIVE { return 0 }
+  let slot = load64(row + 16)
+  if slot < 0 || slot >= cap-count { return 0 }
+  let c = load64(cap-table-base + slot * 16)
+  if c < obj-arena || c > obj-arena-next - 64 || load64(c + 8) != 5 || load64(c + 40) != domain { return 0 }
+  let state = load64(c + 56)
+  if state < 1 || state > 3 { return 0 }
+  if field == 0 { return obj-id(c) }
+  if field == 1 { return state }
+  if field == 2 {
+    if load64(root-realm + 24) == c { return obj-id(root-realm) }
+    return 0
+  }
+  let byte = load8(load64(c + 32) + field - 3)
+  if byte != 0 && (byte < 32 || byte > 126) { return 63 }
+  return byte
+}
+
 fn component-thread-enter(entry: Int, info: Int) -> Int {
   if cap-require(0) == 0 { return -1 }
   let c = load64(cap-table-base + current-cap * 16)
