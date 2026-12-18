@@ -21,8 +21,8 @@ import "desktop-editor.in"
 
 const TERM-MAX-LINES = 18
 const TERM-LINE-LEN = 88
-const FILES-MAX = 16
-const FILES-NAME-LEN = 32
+const FILES-MAX = HEX-FILES
+const FILES-NAME-LEN = HEX-NAME
 
 // SpaciousFS layout constants (matching components/storage/fs2-layout.in).
 const DSF-BLOCK-SIZE = 4096
@@ -112,6 +112,7 @@ fn term-push-line(s: Int) -> void {
 }
 
 fn files-scan-root() -> void {
+  hex-stale = 1
   files-count = 0
   let ino = sf-lookup-path(desk-cstr-ptr("/"))
   if ino < 0 { return }
@@ -218,6 +219,8 @@ fn apps-init() -> void {
   files-types = desk-alloc(FILES-MAX * 4)
   files-preview = desk-alloc(520)
   reader-view = desk-alloc(WINDOW-SIZE + READER-LIMIT)
+  hex-view = desk-alloc(WINDOW-SIZE + HEX-SIZE)
+  hex-sel = 0
   files-blk-buf = desk-alloc(DSF-BLOCK-SIZE)
   files-status = desk-alloc(64)
   desk-cstr-copy(files-status, desk-cstr-ptr("SpaciousFS Root /"), 64)
@@ -725,6 +728,7 @@ var calc-query: Int = 0
 
 fn window-message(role: Int) -> Int {
   if role == APP-READER { return reader-view }
+  if role == APP-HEX { return hex-view }
   if role == APP-RADIX { return radix-view }
   if role == APP-CLOCK { return clock-view }
   if role == APP-CALENDAR { return calendar-view }
@@ -735,6 +739,7 @@ fn window-message(role: Int) -> Int {
 
 fn window-kind(role: Int) -> Int {
   if role == APP-READER { return BOOT-IMAGE-WINDOW-READER }
+  if role == APP-HEX { return BOOT-IMAGE-WINDOW-HEX }
   if role == APP-RADIX { return BOOT-IMAGE-WINDOW-RADIX }
   if role == APP-CLOCK { return BOOT-IMAGE-WINDOW-CLOCKS }
   if role == APP-CALENDAR { return BOOT-IMAGE-WINDOW-CALENDAR }
@@ -762,12 +767,14 @@ fn window-event(role: Int, op: Int, key: Int, text: Int) -> void {
   } else { store64(message + 8, key) }
   if text != 0 { desk-cstr-copy(message + 16, text, 64) }
   if role == APP-READER && (op == WINDOW-OPEN || op == WINDOW-SET) { reader-load(message) }
+  if role == APP-HEX && (op == WINDOW-OPEN || op == WINDOW-SET) { hex-load(message) }
   sci-window-call(window-kind(role), message)
   desk-dirty = 1
   return
 }
 
 fn window-render(role: Int, cx: Int, cy: Int, cw: Int, ch: Int) -> void {
+  if role == APP-HEX && hex-stale != 0 && wm-focused == wm-find-role(APP-HEX) { window-event(role, WINDOW-SET, 0, 0) }
   let message = window-message(role)
   store64(message, WINDOW-DRAW)
   let arg = 0
@@ -1042,7 +1049,6 @@ fn app-render(role: Int, cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   if role == APP-NOTES { app-render-notes(cx, cy, cw, ch); return }
   if window-kind(role) != 0 { window-render(role, cx, cy, cw, ch); return }
   if role == APP-SETTINGS { app-render-settings(cx, cy, cw, ch); return }
-  if role == APP-HEX { app-render-hex(cx, cy, cw, ch); return }
   if role == APP-TASKS { app-render-tasks(cx, cy, cw, ch); return }
   return
 }
@@ -1050,9 +1056,9 @@ fn app-render(role: Int, cx: Int, cy: Int, cw: Int, ch: Int) -> void {
 fn app-click(role: Int, cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> void {
   if role == APP-FILES { app-click-files(cx, cy, cw, ch, mx, my); return }
   if role == APP-NOTES { app-click-notes(cx, cy, cw, ch, mx, my); return }
+  if role == APP-HEX { hex-click(mx - cx, my - cy, ch); return }
   if window-kind(role) != 0 { window-click(role, cx, cy, cw, ch, mx, my); return }
   if role == APP-SETTINGS { app-click-settings(cx, cy, cw, ch, mx, my); return }
-  if role == APP-HEX { app-click-hex(cx, cy, cw, ch, mx, my); return }
   if role == APP-TASKS { app-click-tasks(cx, cy, cw, ch, mx, my); return }
   return
 }

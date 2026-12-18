@@ -1,0 +1,109 @@
+package space.app
+
+import "../../protocol/window.in"
+import "window-paint.in"
+
+component HexInspector {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+  capability memory: PixelMemory(map)
+  capability display: PixelDisplay(present)
+  export entry: HexEntry
+}
+
+interface HexEntry { fn hex-entry(mail: Int) -> Int }
+
+const HEX-LEN = WINDOW-STATE
+const HEX-COUNT = WINDOW-STATE + 8
+const HEX-SELECTED = WINDOW-STATE + 16
+const HEX-LINE = WINDOW-STATE + 24
+const HEX-NAMES = WINDOW-SNAPSHOT + HEX-LIMIT
+
+fn hex-entry(mail: Int) -> Int {
+  let op = load64(mail)
+  let arg = load64(mail + 8)
+  if op == WINDOW-OPEN || op == WINDOW-SET {
+    store64(HEX-LEN, arg)
+    store64(HEX-COUNT, load64(mail + 16))
+    store64(HEX-SELECTED, load64(mail + 24))
+  } else if op == WINDOW-DRAW {
+    app-render-hex(load64(mail + 16), load64(mail + 24))
+  } else if op != WINDOW-KEY { return -1 }
+  store64(mail + WINDOW-STATUS, load64(HEX-LEN))
+  store64(mail + WINDOW-VALUE, load64(HEX-SELECTED))
+  if op == WINDOW-DRAW { return window-commit(load64(mail + 16), load64(mail + 24)) }
+  return 0
+}
+
+fn hex-nibble(v: Int) -> Int {
+  let d = v & 0xF
+  if d < 10 { return 48 + d }
+  return 87 + d
+}
+
+fn hex-mono(x: Int, y: Int, code: Int, color: Int) -> void {
+  window-paint-glyph(x, y, window-mono-glyph(code), color)
+  return
+}
+
+fn app-render-hex(w: Int, h: Int) -> void {
+  let count = load64(HEX-COUNT)
+  let selected = load64(HEX-SELECTED)
+  let len = load64(HEX-LEN)
+  desk-fill(0, 0, 176, h, app-sidebar-bg())
+  desk-fill(176, 0, w - 176, h, app-bg())
+  desk-fill(176, 0, 1, h, app-border())
+  desk-text(14, 14, desk-cstr-ptr("SPACIOUSFS FILES"), 12, app-muted())
+  let i = 0
+  while i < count && hex-row-visible(i, h) != 0 {
+    let y = 38 + i * 36
+    let fg = app-fg()
+    if i == selected {
+      desk-fill-rrect(8, y, 160, 32, 7, desk-accent())
+      fg = UI-INK
+    }
+    desk-text(18, y + 8, HEX-NAMES + i * HEX-NAME, 13, fg)
+    i += 1
+  }
+  if count == 0 { return }
+  desk-fill-rrect(192, 12, w - 208, 34, 8, app-card-bg())
+  let x = 218 + desk-text(206, 21, HEX-NAMES + selected * HEX-NAME, 14, app-fg())
+  x += desk-text(x, 21, desk-cstr-ptr("- "), 13, app-muted())
+  if len < 0 {
+    desk-text(x, 21, desk-cstr-ptr("Could not read file"), 13, app-muted())
+    return
+  }
+  desk-fmt-dec(HEX-LINE, len)
+  x += desk-text(x, 21, HEX-LINE, 13, desk-accent())
+  desk-text(x + 4, 21, desk-cstr-ptr("bytes loaded"), 13, app-muted())
+
+  let cell = load64(window-mono-glyph(32) + 16)
+  let y = 60
+  let off = 0
+  while off < len && y + 22 < h - 12 {
+    for d in 0..4 { hex-mono(198 + d * cell, y, hex-nibble(off >> (12 - 4 * d)), 0x9C9CA0) }
+    hex-mono(198 + 4 * cell, y, 58, 0x9C9CA0)
+    let ascii = 574
+    if ascii + 110 < w - 8 {
+      hex-mono(ascii, y, 124, 0xA7A7AB)
+      hex-mono(ascii + 9 * cell, y, 124, 0xA7A7AB)
+    }
+    let b = 0
+    while b < 8 && off + b < len {
+      let value = load8(WINDOW-SNAPSHOT + off + b) & 255
+      let color = app-fg()
+      let code = 46
+      if value == 0 { color = app-muted() }
+      else if value >= 32 && value < 127 { color = 0xB4B4B8; code = value }
+      let hx = 274 + b * 36
+      hex-mono(hx, y, hex-nibble(value >> 4), color)
+      hex-mono(hx + cell, y, hex-nibble(value), color)
+      if ascii + 110 < w - 8 { hex-mono(ascii + (b + 1) * cell, y, code, 0xA7A7AB) }
+      b += 1
+    }
+    off += 8
+    y += 22
+  }
+  return
+}

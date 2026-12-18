@@ -477,6 +477,12 @@ fn app-desktop-entry(cap-info: Int) -> Int {
             api-write(COM1, " month=")
             api-write-dec(COM1, load64(calendar-view + WINDOW-VALUE))
           }
+          if windows[wm-focused].role == APP-HEX {
+            api-write(COM1, " hex=")
+            api-write-dec(COM1, load64(hex-view + WINDOW-VALUE))
+            api-write(COM1, " bytes=")
+            api-write-dec(COM1, load64(hex-view + WINDOW-STATUS))
+          }
           if windows[wm-focused].role == APP-READER {
             api-write(COM1, " read=")
             api-write-dec(COM1, load64(reader-view + WINDOW-STATUS))
@@ -504,6 +510,7 @@ fn app-desktop-entry(cap-info: Int) -> Int {
   if wm-find-role(APP-READER) >= 0 { window-event(APP-READER, WINDOW-CLOSE, 0, 0) }
   if wm-find-role(APP-GRAPH) >= 0 { window-event(APP-GRAPH, WINDOW-CLOSE, 0, 0) }
   if wm-find-role(APP-SYSMON) >= 0 { window-event(APP-SYSMON, WINDOW-CLOSE, 0, 0) }
+  if wm-find-role(APP-HEX) >= 0 { window-event(APP-HEX, WINDOW-CLOSE, 0, 0) }
   api-writeline(COM1, "desktop-sci: exited")
   return result
 }

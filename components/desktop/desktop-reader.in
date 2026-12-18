@@ -1,6 +1,37 @@
 package space.app
 
 var reader-view: Int = 0
+var hex-view: Int = 0
+var hex-sel: Int = 0
+var hex-stale: Int = 0
+
+fn hex-load(message: Int) -> void {
+  hex-stale = 0
+  let bytes = message + WINDOW-SIZE
+  let names = bytes + HEX-LIMIT
+  mem-fill64(message + 8, 0, 7)
+  mem-fill64(names, 0, HEX-FILES * HEX-NAME / 8)
+  if hex-sel >= files-count { hex-sel = 0 }
+  for i in 0..files-count {
+    desk-cstr-copy(names + i * HEX-NAME, files-names + i * FILES-NAME-LEN, HEX-NAME)
+  }
+  store64(message + 16, files-count)
+  store64(message + 24, hex-sel)
+  if files-count > 0 { store64(message + 8, fs-read-file(names + hex-sel * HEX-NAME, bytes, HEX-LIMIT)) }
+  return
+}
+
+// Only an actual click on a visible row selects a file. Never use a guest
+// reply as a path or index, or select a different file after a directory change.
+fn hex-click(x: Int, y: Int, height: Int) -> void {
+  if x < 8 || x >= 168 || y < 38 || (y - 38) % 36 >= 32 { return }
+  let i = (y - 38) / 36
+  if i >= files-count || hex-row-visible(i, height) == 0 { return }
+  if hex-stale != 0 { return }
+  hex-sel = i
+  window-event(APP-HEX, WINDOW-SET, 0, 0)
+  return
+}
 
 // Files owns storage. Stage only the selected saved file, never the editor buffer.
 fn reader-load(message: Int) -> void {
@@ -16,15 +47,11 @@ fn reader-load(message: Int) -> void {
 
 fn files-open-selected() -> void {
   if files-count == 0 { return }
-  if files-binary != 0 {
-    hex-sel = files-sel
-    hex-load-selected()
-    wm-open-app(APP-HEX)
-  } else {
-    let existing = wm-find-role(APP-READER)
-    wm-open-app(APP-READER)
-    if existing >= 0 { window-event(APP-READER, WINDOW-SET, 0, 0) }
-  }
+  let role = APP-READER
+  if files-binary != 0 { role = APP-HEX; hex-sel = files-sel }
+  let existing = wm-find-role(role)
+  wm-open-app(role)
+  if existing >= 0 { window-event(role, WINDOW-SET, 0, 0) }
   if desk-layout-mode == LAYOUT-TILED { wm-retile() }
   desk-dirty = 1
   return

@@ -2,18 +2,8 @@ package space.app
 
 import "task-row.generated.in"
 
-// ============================================================================
-// Space SCI Native Desktop Apps (Part 2): Hex Inspector, Tasks
-// ============================================================================
-
 const TASKS-MAX = 10
 const TASKS-TEXT-LEN = 56
-const HEX-BUF-MAX = 512
-
-var hex-sel: Int = 0
-var hex-buf: Int = 0
-var hex-len: Int = 0
-var hex-line: Int = 0
 
 var tasks-done: Int = 0   // TASKS-MAX * 4 bytes
 var tasks-text: Int = 0   // TASKS-MAX * TASKS-TEXT-LEN bytes
@@ -26,16 +16,6 @@ var tasks-save-buf: Int = 0
 var tasks-original: Int = 0
 var tasks-inode: Int = -1
 var tasks-status: Int = 0
-
-fn hex-load-selected() -> void {
-  hex-len = 0
-  if files-count <= 0 { return }
-  if hex-sel < 0 || hex-sel >= files-count { hex-sel = 0 }
-  let nm = files-names + hex-sel * FILES-NAME-LEN
-  let n = fs-read-file(nm, hex-buf, HEX-BUF-MAX)
-  if n > 0 { hex-len = n }
-  return
-}
 
 fn tasks-save() -> Int {
   let name = desk-cstr-ptr("tasks.txt")
@@ -118,11 +98,6 @@ fn tasks-load() -> void {
 }
 
 fn apps-extra-init() -> void {
-  hex-buf = desk-alloc(HEX-BUF-MAX + 16)
-  hex-line = desk-alloc(96)
-  hex-sel = 0
-  hex-load-selected()
-
   tasks-done = desk-alloc(TASKS-MAX * 4)
   tasks-text = desk-alloc(TASKS-MAX * TASKS-TEXT-LEN)
   tasks-input = desk-alloc(64)
@@ -132,120 +107,6 @@ fn apps-extra-init() -> void {
   tasks-input-len = 0
   tasks-load()
   if tasks-status != 0 { tasks-original = 0; tasks-count = 0 }
-  return
-}
-
-// ============================================================================
-// 8. Hex Inspector App (SpaciousFS Binary & Text Hex+ASCII Viewer)
-// ============================================================================
-
-fn hex-nibble(v: Int) -> Int {
-  let d = v & 0xF
-  if d < 10 { return 48 + d }
-  return 87 + d
-}
-
-fn app-render-hex(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
-  let sb-w = 176
-  desk-glass(cx, cy, sb-w, ch, 0, UI-SURFACE)
-  desk-fill(cx + sb-w, cy, cw - sb-w, ch, app-bg())
-  desk-vline(cx + sb-w, cy, ch, app-border())
-
-  desk-text(cx + 14, cy + 14, desk-cstr-ptr("SPACIOUSFS FILES"), 12, app-muted())
-  let ry = cy + 38
-  let i = 0
-  while i < files-count && ry + 34 < cy + ch - 12 {
-    let nm = files-names + i * FILES-NAME-LEN
-    if i == hex-sel {
-      desk-fill-rrect(cx + 8, ry, sb-w - 16, 32, 7, desk-accent())
-    }
-    let fg = app-fg()
-    if i == hex-sel {
-      fg = UI-INK
-      if desk-shell-mode == SHELL-ALPENGLOWED && desk-accent-idx == 0 { fg = 0x00161618 }
-    }
-    desk-text(cx + 18, ry + 8, nm, 13, fg)
-    ry += 36
-    i += 1
-  }
-
-  let mx = cx + sb-w + 16
-  let mw = cw - sb-w - 32
-  desk-fill-rrect(mx, cy + 12, mw, 34, 8, app-card-bg())
-  if files-count > 0 && hex-sel < files-count {
-    let nm = files-names + hex-sel * FILES-NAME-LEN
-    let nw = desk-text(mx + 14, cy + 21, nm, 14, app-fg())
-    let bw = desk-text(mx + 26 + nw, cy + 21, desk-cstr-ptr("- "), 13, app-muted())
-    let dw = desk-text-dec(mx + 26 + nw + bw, cy + 21, hex-len, 13, desk-accent())
-    desk-text(mx + 30 + nw + bw + dw, cy + 21, desk-cstr-ptr("bytes loaded"), 13, app-muted())
-  }
-
-  // Hex rows (8 bytes per row for super crisp legibility at 13px mono advance)
-  let hy = cy + 60
-  let off = 0
-  while off < hex-len && hy + 22 < cy + ch - 12 {
-    // Offset "0000"
-    store8(hex-line + 0, hex-nibble(off >> 12))
-    store8(hex-line + 1, hex-nibble(off >> 8))
-    store8(hex-line + 2, hex-nibble(off >> 4))
-    store8(hex-line + 3, hex-nibble(off))
-    store8(hex-line + 4, 58)
-    store8(hex-line + 5, 0)
-    desk-text-mono(mx + 6, hy, hex-line, 5, 0x9C9CA0)
-
-    // 8 hex bytes
-    let b = 0
-    while b < 8 {
-      let hx = mx + 82 + b * 36
-      if off + b < hex-len {
-        let bv = load8(hex-buf + off + b) & 0xFF
-        store8(hex-line + 0, hex-nibble(bv >> 4))
-        store8(hex-line + 1, hex-nibble(bv))
-        store8(hex-line + 2, 0)
-        let hc = app-fg()
-        if bv == 0 { hc = app-muted() }
-        else if bv >= 32 && bv < 127 { hc = 0xB4B4B8 }
-        desk-text-mono(hx, hy, hex-line, 2, hc)
-      }
-      b += 1
-    }
-
-    // ASCII column "|........|"
-    let ax = mx + 382
-    if ax + 110 < cx + cw - 8 {
-      store8(hex-line + 0, 124)
-      let k = 0
-      while k < 8 {
-        if off + k < hex-len {
-          let bv = load8(hex-buf + off + k) & 0xFF
-          if bv >= 32 && bv < 127 { store8(hex-line + 1 + k, bv) }
-          else { store8(hex-line + 1 + k, 46) }
-        } else {
-          store8(hex-line + 1 + k, 32)
-        }
-        k += 1
-      }
-      store8(hex-line + 9, 124)
-      store8(hex-line + 10, 0)
-      desk-text-mono(ax, hy, hex-line, 10, 0xA7A7AB)
-    }
-
-    off += 8
-    hy += 22
-  }
-  return
-}
-
-fn app-click-hex(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> void {
-  let sb-w = 176
-  if mx >= cx + 8 && mx < cx + sb-w - 8 && my >= cy + 38 {
-    let idx = (my - (cy + 38)) / 36
-    if idx >= 0 && idx < files-count {
-      hex-sel = idx
-      hex-load-selected()
-      desk-dirty = 1
-    }
-  }
   return
 }
 
