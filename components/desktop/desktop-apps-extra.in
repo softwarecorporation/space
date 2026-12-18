@@ -118,6 +118,8 @@ fn tasks-load() -> void {
 }
 
 fn apps-extra-init() -> void {
+  graph-name = desk-alloc(32)
+  graph-top = 0
   hex-buf = desk-alloc(HEX-BUF-MAX + 16)
   hex-line = desk-alloc(96)
   hex-sel = 0
@@ -401,78 +403,82 @@ fn app-key-tasks(ch: Int) -> void {
 }
 
 // ============================================================================
-// 10. Component Graph App (architecture diagram with session counters)
+// 10. Component Graph: domain bindings and the realm's current object link
 // ============================================================================
 
-fn graph-draw-node(x: Int, y: Int, w: Int, h: Int, title: Int, sub: Int, badge: Int, accent: Int) -> void {
-  desk-fill-rrect(x, y, w, h, 10, app-card-bg())
-  desk-stroke-rrect(x, y, w, h, 10, accent)
-  desk-fill-rrect(x, y + 8, 4, h - 16, 2, accent)
-  desk-text(x + 14, y + 10, title, 14, app-fg())
-  desk-text(x + 14, y + 30, sub, 12, app-muted())
-  if badge != 0 {
-    let bw = desk-text-w(badge, 11) + 14
-    desk-fill-rrect(x + w - bw - 10, y + 10, bw, 20, 10, accent)
-    desk-text-center(x + w - bw - 10, y + 12, bw, badge, 11, 0x00161618)
-  }
-  return
-}
+interrupt fn component-graph-read(domain: Int, field: Int) -> Int {}
+var graph-name: Int = 0
+var graph-top: Int = 0
+var graph-last: Int = 0
 
 fn app-render-graph(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   desk-fill(cx, cy, cw, ch, app-bg())
-  let pad = 20
-  let iw = cw - pad * 2
-
-  // Top hub: KernelRoot
-  let kw = 340
-  let kx = cx + (cw - kw) / 2
-  let ky = cy + 12
-  if ch > 330 {
-    desk-text(cx + pad, cy + 14, desk-cstr-ptr("Space architecture overview"), 15, app-fg())
-    ky = cy + 48
+  let high = component-graph-read(0, 0)
+  let count = 0
+  let d = high
+  while d > 0 {
+    if component-graph-read(d, 0) > 0 { count += 1 }
+    d -= 1
   }
-  graph-draw-node(kx, ky, kw, 58, desk-cstr-ptr("KernelRoot (Nanokernel)"), desk-cstr-ptr("Exports + Domains + Caps"), desk-cstr-ptr("CPL0"), 0x7F7F83)
-
-  // Connector bus lines from KernelRoot to 3 capability subsystems
-  let mid-y = ky + 76
-  desk-vline(cx + cw / 2, ky + 58, 18, 0x5D5D61)
-  let col-w = (iw - 28) / 3
-  let c1x = cx + pad
-  let c2x = cx + pad + col-w + 14
-  let c3x = cx + pad + (col-w + 14) * 2
-  desk-hline(c1x + col-w / 2, mid-y, (c3x + col-w / 2) - (c1x + col-w / 2), 0x5D5D61)
-  desk-vline(c1x + col-w / 2, mid-y, 18, 0x5D5D61)
-  desk-vline(c2x + col-w / 2, mid-y, 18, 0x5D5D61)
-  desk-vline(c3x + col-w / 2, mid-y, 18, 0x5D5D61)
-
-  let ny = mid-y + 18
-  graph-draw-node(c1x, ny, col-w, 60, desk-cstr-ptr("SpaciousFS Volume"), desk-cstr-ptr("BlockStorage cap (bit1)"), desk-cstr-ptr("FS"), 0x909094)
-  graph-draw-node(c2x, ny, col-w, 60, desk-cstr-ptr("app-desktop.sci"), desk-cstr-ptr("Kind 49 @ 0x6C000000"), desk-cstr-ptr("SCI v2"), 0xB4B4B8)
-  graph-draw-node(c3x, ny, col-w, 60, desk-cstr-ptr("APP-API v1 + libspace"), desk-cstr-ptr("Kinds 14 & 7 shared RX"), desk-cstr-ptr("ABI"), 0x6E6E72)
-
-  // Connector to the runapp list
-  let ay = ny + 80
-  let ah = ch - (ay - cy) - 18
-  if ah > 90 {
-    desk-vline(c2x + col-w / 2, ny + 60, 20, 0xB4B4B8)
-    desk-fill-rrect(cx + pad, ay, iw, ah, 12, app-card-bg())
-    desk-stroke-rrect(cx + pad, ay, iw, ah, 12, app-border())
-    desk-text(cx + pad + 16, ay + 14, desk-cstr-ptr("PREINSTALLED DYNAMIC SCI v2 APPS (runapp <name>)"), 12, app-muted())
-    desk-text(cx + pad + 16, ay + 40, desk-cstr-ptr("Serial-only (cap 0x1):   calc   sysmon   bench   clock   man   sysinfo"), 14, 0xBEBEC2)
-    desk-text(cx + pad + 16, ay + 66, desk-cstr-ptr("Serial + FS (cap 0x3):   notes   hd   files   sum   grep   wc   tree   diff   desktop"), 14, 0xA7A7AB)
-
-    let live-y = ay + 110
-    if live-y + 20 < ay + ah {
-      desk-hline(cx + pad + 16, ay + 96, iw - 32, app-border())
-      let w1 = desk-text(cx + pad + 16, live-y, desk-cstr-ptr("Live Desktop:  "), 13, app-muted())
-      let sh-nm = desk-cstr-ptr("Orbit")
-      if desk-shell-mode == SHELL-ALPENGLOWED { sh-nm = desk-cstr-ptr("Alpenglowed") }
-      let w2 = desk-text(cx + pad + 16 + w1, live-y, sh-nm, 13, desk-accent())
-      let w3 = desk-text(cx + pad + 28 + w1 + w2, live-y, desk-cstr-ptr("|  Windows: "), 13, app-muted())
-      let w4 = desk-text-dec(cx + pad + 28 + w1 + w2 + w3, live-y, wm-count-open(), 13, app-fg())
-      let w5 = desk-text(cx + pad + 38 + w1 + w2 + w3 + w4, live-y, desk-cstr-ptr("|  SpaciousFS files: "), 13, app-muted())
-      desk-text-dec(cx + pad + 38 + w1 + w2 + w3 + w4 + w5, live-y, files-count, 13, 0x909094)
+  if ch < 30 { return }
+  if high < 0 { desk-text(cx + 18, cy + 10, "Graph access denied", 14, app-muted()); return }
+  if count == 0 { desk-text(cx + 18, cy + 10, "No bound components", 14, app-muted()); return }
+  let step = 46
+  if ch < 330 { step = 32 }
+  let rows = (ch - 48) / step
+  if rows < 1 || cw < 410 { desk-text(cx + 18, cy + 10, "Enlarge to view graph", 14, app-muted()); return }
+  graph-last = count - rows
+  if graph-last < 0 { graph-last = 0 }
+  if graph-top > graph-last { graph-top = graph-last }
+  let left = cx + 22
+  let right = cx + cw - 22
+  let node = left + cw / 4
+  let name = node + 70
+  let link = right - cw / 3
+  desk-text(left, cy + 12, "Domain", 13, app-muted())
+  desk-text(node, cy + 12, "Object", 13, app-muted())
+  desk-text(name, cy + 12, "Component", 13, app-muted())
+  if graph-last > 0 && cw > 640 { desk-text(link, cy + 12, "Up / Down to scroll", 13, app-muted()) }
+  desk-text-right(right, cy + 12, "State", 13, app-muted())
+  let seen = 0
+  d = high
+  while d > 0 && seen < graph-top + rows {
+    let id = component-graph-read(d, 0)
+    if id > 0 && seen >= graph-top {
+      let state = component-graph-read(d, 1)
+      let realm = component-graph-read(d, 2)
+      let n = 0
+      while n < 31 {
+        let b = component-graph-read(d, 3 + n)
+        if b <= 0 { break }
+        store8(graph-name + n, b)
+        n += 1
+      }
+      store8(graph-name + n, 0)
+      let top = cy + 38 + (seen - graph-top) * step
+      let y = top + (step - 15) / 2
+      desk-hline(left, top, right - left, app-border())
+      desk-text-dec(left, y, d, 15, app-fg())
+      desk-hline(left + 36, y + 8, node - left - 62, app-muted())
+      desk-text(node - 30, y, "→", 15, app-muted())
+      desk-text-dec(node, y, id, 15, app-fg())
+      let end = right - 80
+      if realm > 0 && cw > 640 {
+        end = link - 12
+        let w = desk-text(link, y, "←  Realm ", 15, app-muted())
+        desk-text-dec(link + w, y, realm, 15, app-muted())
+      }
+      while n > 0 && desk-text-w(graph-name, 15) > end - name {
+        n -= 1
+        store8(graph-name + n, 0)
+      }
+      desk-text(name, y, graph-name, 15, app-fg())
+      if state == 1 { desk-text-right(right, y, "Loaded", 15, app-fg()) }
+      if state == 2 { desk-text-right(right, y, "Running", 15, desk-accent()) }
+      if state == 3 { desk-text-right(right, y, "Exited", 15, app-muted()) }
     }
+    if id > 0 { seen += 1 }
+    d -= 1
   }
   return
 }

@@ -97,8 +97,14 @@ switches between shells.
    Tasks accepts `[ ] ` or `[x] ` followed by 1–55 bytes of text per line.
    Unsupported files open read-only. If another app changes the file, Tasks
    rejects the save and keeps the typed text. Relaunch the desktop to reload.
-10. **Component Graph**: a static diagram of the kernel, storage and desktop
-    interfaces. Only the footer reads the current shell, window and file counts.
+10. **Component Graph**: search for `graph` or type `open graph` in Terminal.
+    Each redraw follows live domain bindings to published guest objects, newest
+    domain first. Use Up/Down to scroll. An arrow from Realm marks its current
+    object link. Repeated launches can have the same name but different IDs.
+    Loaded means ready or waiting for input, Running means inside an entry call,
+    and Exited means the call returned or the window closed or faulted. An exited
+    object remains visible while its domain binding exists. A desktop window
+    without its own component has no separate row. See [graph access](../architecture.md#components).
 11. **Reader**: use Up/Down in Files and press Enter or click Open. Reader wraps
     and scrolls a read-only snapshot of up to 4096 bytes; larger files show a partial
     label. Binary control bytes in the Files preview route to Hex Inspector instead.
@@ -153,10 +159,16 @@ command is a separate 32-bit implementation with its own in-memory storage.
 
 ```bash
 bash scripts/build-images.sh
+python3 scripts/check-component-graph.py --in "$IN"
 python3 scripts/check-desktop-shells.py \
   --image /tmp/space-images/standard.bin \
   --out-dir /tmp/space-desktop-shells
 ```
+
+The graph check exercises denied reads and replaced links. The stock QEMU gate
+opens and closes Calculator beside the graph, then runs `clock`, `sysinfo` and
+`clock` from the boot prompt. It checks that the original desktop object moves
+down four rows, loses the realm link and changes state when the desktop restarts.
 
 ## Runtime Scope Note
 

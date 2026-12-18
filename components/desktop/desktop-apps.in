@@ -1202,6 +1202,12 @@ fn app-key(role: Int, ch: Int) -> void {
     desk-dirty = 1
     return
   }
+  if role == APP-GRAPH {
+    if ch == 128 && graph-top > 0 { graph-top -= 1 }
+    if ch == 131 && graph-top < graph-last { graph-top += 1 }
+    desk-dirty = 1
+    return
+  }
   if role == APP-READER {
     if ch == 128 && reader-top > 0 { reader-top -= 1 }
     if ch == 131 && reader-top < reader-last { reader-top += 1 }

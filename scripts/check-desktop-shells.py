@@ -291,9 +291,45 @@ def check_shells(args, short_tiles):
 
             send_and_wait_frame(b"desktop alpenglowed\n", "desktop-sci: frame ready")
             send_and_wait_frame(b"graph\r", "bar=0 q=5 focus=Component Graph")
+            before = shot("alpenglowed-graph-before")
+            # Open a window beside the graph, then close it without leaving the desktop.
+            send_and_wait_frame(b"\t" + b"\x08" * 5 + b"calc\r", "bar=0 q=4 focus=Calculator")
+            loaded = shot("alpenglowed-graph-loaded")
+            # Retiling moves the graph up 172 px. The object and domain stay
+            # fixed, but the waiting window no longer shows the exited state.
+            assert loaded.region(986, 670, 550, 22) == before.region(986, 842, 550, 22)
+            assert max(loaded.region(1805, 670, 80, 22)) > 180 > max(before.region(1805, 842, 80, 22))
+            pointer = (960, 540)
+            click(1888, 835, "focus=Component Graph")
+            closed = shot("alpenglowed-graph-closed")
+            assert closed.region(986, 808, 897, 160) == before.region(986, 808, 897, 160)
+            send_and_wait_frame(b"\x11", "desktop-sci: exited")
+            wait_for(serial, buf, "space> ", timeout=10)
+            for app in ("clock", "sysinfo", "clock"):
+                send_and_wait_frame(f"runapp {app}\n".encode(), f"runapp: app-{app} returned")
+            send_and_wait_frame(b"desktop alpenglowed\n", "desktop-sci: frame ready")
+            send_and_wait_frame(b"graph\r", "bar=0 q=5 focus=Component Graph")
             graph = shot("alpenglowed-graph")
-            for y in (993, 1019):
-                assert max(graph.region(1004, y, 500, 18)) > 140, "missing app capability row"
+
+            def name(frame, row):
+                return frame.region(1290, 810 + row * 32, 160, 22)
+
+            def state(frame, row):
+                return frame.region(1805, 810 + row * 32, 80, 22)
+
+            # Independent pixel checks: the same desktop object moves four rows,
+            # loses its realm edge and returns. Reused launch buffers must not
+            # rename the two clock instances or the intervening sysinfo object.
+            assert max(name(before, 0)) > 180 and name(before, 0) == name(graph, 4) == name(graph, 0)
+            assert before.region(986, 810, 290, 22) == graph.region(986, 938, 290, 22)
+            assert max(graph.region(1560, 810, 100, 22)) > 100 > max(graph.region(1560, 938, 100, 22))
+            assert state(before, 0) == state(graph, 0) != state(graph, 4)
+            assert len({name(graph, i) for i in range(4)}) == 3 and name(graph, 1) == name(graph, 3)
+            assert all(state(graph, i) == state(graph, 4) for i in (1, 2, 3))
+            down = key_frame("down", "focus=Component Graph", "graph-down")
+            assert name(down, 0) == name(graph, 1)
+            up = key_frame("up", "focus=Component Graph", "graph-up")
+            assert name(up, 0) == name(graph, 0)
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
             wait_for(serial, buf, "space> ", timeout=10)
             send_and_wait_frame(b"cat tasks.txt\n", "space> ")

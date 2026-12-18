@@ -375,6 +375,21 @@ The SCI loader extends this to external components: it reads a binary
 manifest from memory, validates capabilities, creates a domain, maps
 the component image, and transfers control.
 
+The [desktop graph](docs/desktop-shells.md) reads a bounded projection of
+published SCI objects. The supervisor follows each active nonzero domain's
+capability target and checks the component's domain back-reference. Only the
+object currently in the root realm's `ref1` has an incoming realm link.
+Publication copies up to 31 name bytes and records the loaded state. Entry
+and return paths track execution separately from grants, thread IDs and exit
+codes. Neither a domain binding nor a running entry proves isolation.
+
+The loader binds this view only while the root launches the packaged desktop.
+`component-graph-read` rechecks the root's `cap-graph` against the realm and
+the caller's current slot against that running desktop object on every read.
+It returns only the domain bound, object IDs, state or one printable name byte
+at a time. Denial returns `-1` even for the bound. The desktop receives no
+graph or channel grant. This check governs the query, not arbitrary CPL0 code.
+
 ---
 
 ## Capabilities
