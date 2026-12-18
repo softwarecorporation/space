@@ -16,7 +16,7 @@ import "desktop-editor.in"
 // 2. Files          — Adwaita split-view SpaciousFS browser with preview, + New, Delete
 // 3. Text Editor    — SpaciousFS documents in tabs (Ctrl+S)
 // 4. Calculator     — interactive 4x5 keypad + keyboard shunting-yard engine + history
-// 5. System Monitor — live tick sparkline, real mem-heap-free() gauge, active windows
+// 5. System Monitor — uptime, kernel heap, desktop frames and open windows
 // 6. Settings       — live Orbit / Alpenglowed shell switcher, accent colors, layout, About
 // 7. Clocks         — giant live CMOS RTC digital clock + interactive stopwatch
 
@@ -24,7 +24,6 @@ const TERM-MAX-LINES = 18
 const TERM-LINE-LEN = 88
 const FILES-MAX = 16
 const FILES-NAME-LEN = 32
-const SYSMON-SAMPLES = 36
 
 // SpaciousFS layout constants (matching components/storage/fs2-layout.in).
 const DSF-BLOCK-SIZE = 4096
@@ -61,11 +60,6 @@ var calc-len: Int = 0
 var calc-res-str: Int = 0
 var calc-hist: Int = 0
 var calc-hist-count: Int = 0
-
-// --- System Monitor state ---
-var sysmon-ring: Int = 0
-var sysmon-head: Int = 0
-var sysmon-last-tick: Int = 0
 
 // --- Settings state ---
 var settings-tab: Int = 1 // 0=Appearance, 1=Desktop Shell, 2=Multitasking, 3=About
@@ -260,28 +254,7 @@ fn apps-init() -> void {
   calc-len = desk-cstr-copy(calc-buf, desk-cstr-ptr("(42 + 18) * 3"), 64)
   desk-cstr-copy(calc-res-str, desk-cstr-ptr("180"), 64)
 
-  sysmon-ring = desk-alloc(SYSMON-SAMPLES * 4)
-  let i = 0
-  while i < SYSMON-SAMPLES {
-    store32(sysmon-ring + i * 4, 18 + ((i * 7) % 32))
-    i += 1
-  }
-  sysmon-head = 0
-  sysmon-last-tick = ticks-now()
-
   clock-big-buf = desk-alloc(24)
-  return
-}
-
-fn sysmon-sample() -> void {
-  let now = ticks-now()
-  if now - sysmon-last-tick >= 20 {
-    let delta = now - sysmon-last-tick
-    sysmon-last-tick = now
-    let load = 14 + ((delta * 3 + wm-count-open() * 9 + (now & 15)) % 68)
-    store32(sysmon-ring + sysmon-head * 4, load)
-    sysmon-head = (sysmon-head + 1) % SYSMON-SAMPLES
-  }
   return
 }
 
@@ -930,11 +903,10 @@ fn app-key-calc(ch: Int) -> void {
 }
 
 // ============================================================================
-// 5. System Monitor App (Live Sparkline + Heap Bar + Active Windows)
+// 5. System Monitor
 // ============================================================================
 
 fn app-render-sysmon(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
-  sysmon-sample()
   desk-fill(cx, cy, cw, ch, app-bg())
   let pad = 18
   let inner-w = cw - pad * 2
@@ -959,51 +931,20 @@ fn app-render-sysmon(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   let w2 = desk-text-dec(c2x + 14, cy + 48, free-mb, 24, 0x909094)
   desk-text(c2x + 18 + w2, cy + 54, desk-cstr-ptr("MiB"), 14, app-muted())
 
-  // Card 3: Active Surfaces
+  // This counts completed guest paints, independent of display refresh.
   let c3x = c2x + cw3 + 12
   desk-fill-rrect(c3x, cy + 16, cw3, 76, 10, app-card-bg())
   desk-stroke-rrect(c3x, cy + 16, cw3, 76, 10, app-border())
-  desk-text(c3x + 14, cy + 28, desk-cstr-ptr("OPEN WINDOWS"), 12, app-muted())
-  let w3 = desk-text-dec(c3x + 14, cy + 48, wm-count-open(), 24, desk-accent())
-  desk-text(c3x + 18 + w3, cy + 54, desk-cstr-ptr("SCI v2"), 14, app-muted())
+  desk-text(c3x + 14, cy + 28, desk-cstr-ptr("DESKTOP FRAMES"), 12, app-muted())
+  desk-text-dec(c3x + 14, cy + 48, desk-frame-count, 24, desk-accent())
 
-  // Activity Sparkline Card
-  let gy = cy + 108
-  let gh = 152
-  if gh > ch - 124 { gh = ch - 124 }
-  if gh < 60 { return }
-  desk-fill-rrect(cx + pad, gy, inner-w, gh, 10, app-card-bg())
-  desk-stroke-rrect(cx + pad, gy, inner-w, gh, 10, app-border())
-  desk-text(cx + pad + 14, gy + 12, desk-cstr-ptr("SCHEDULER & COMPOSITOR ACTIVITY"), 12, app-muted())
-  // Grid lines
-  let gx = cx + pad + 16
-  let gw = inner-w - 32
-  let plot-y = gy + 38
-  let plot-h = gh - 52
-  desk-hline(gx, plot-y, gw, app-border())
-  desk-hline(gx, plot-y + plot-h / 2, gw, app-border())
-  desk-hline(gx, plot-y + plot-h, gw, app-border())
-  let bar-w = gw / SYSMON-SAMPLES
-  if bar-w < 4 { bar-w = 4 }
-  let i = 0
-  while i < SYSMON-SAMPLES {
-    let si = (sysmon-head + i) % SYSMON-SAMPLES
-    let val = load32(sysmon-ring + si * 4)
-    let bh = (val * plot-h) / 100
-    if bh < 3 { bh = 3 }
-    if bh > plot-h { bh = plot-h }
-    let bx = gx + i * bar-w
-    desk-fill-rrect(bx + 1, plot-y + plot-h - bh, bar-w - 3, bh, 2, desk-accent())
-    i += 1
-  }
-
-  // Running Windows / Components table
-  let ty = gy + gh + 16
+  let ty = cy + 108
   let th = ch - (ty - cy) - 16
   if th > 70 {
     desk-fill-rrect(cx + pad, ty, inner-w, th, 10, app-card-bg())
     desk-stroke-rrect(cx + pad, ty, inner-w, th, 10, app-border())
-    desk-text(cx + pad + 14, ty + 12, desk-cstr-ptr("ACTIVE WORKSPACE COMPONENTS"), 12, app-muted())
+    let label = desk-text(cx + pad + 14, ty + 12, desk-cstr-ptr("OPEN WINDOWS  "), 12, app-muted())
+    desk-text-dec(cx + pad + 14 + label, ty + 12, wm-count-open(), 12, app-fg())
     let ry = ty + 36
     let w = 0
     while w < WM-MAX-WINS && ry + 26 < ty + th {

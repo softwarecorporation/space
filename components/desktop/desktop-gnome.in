@@ -271,7 +271,7 @@ fn gnome-render-windows() -> void {
   return
 }
 
-// GNOME Calendar & Notifications Popover (centered under top-bar clock).
+// Orbit calendar and session counts, centered under the top-bar clock.
 fn gnome-render-calendar() -> void {
   let pw = 640
   let ph = 344
@@ -280,22 +280,20 @@ fn gnome-render-calendar() -> void {
   desk-glass(px, py, pw, ph, UI-RADIUS-MD, 0x00242426)
   desk-stroke-rrect(px, py, pw, ph, UI-RADIUS-MD, UI-BORDER)
 
-  // Left: Notifications column
+  // Left: Desktop session
   let nw = 296
-  desk-text(px + 20, py + 18, desk-cstr-ptr("Notifications"), 15, 0x00FFFFFF)
+  desk-text(px + 20, py + 18, desk-cstr-ptr("Session"), 15, 0x00FFFFFF)
   desk-vline(px + nw, py + 14, ph - 28, 0x0038383C)
 
-  // Notification 1
   desk-draw-icon(APP-SETTINGS, px + 26, py + 62, 24)
   desk-text(px + 58, py + 58, desk-cstr-ptr("Space Desktop"), 14, 0x00FFFFFF)
-  desk-text(px + 58, py + 79, desk-cstr-ptr("SCI v2 isolated domain"), 12, 0x98989C)
+  let count-width = desk-text-dec(px + 58, py + 79, wm-count-open(), 12, 0x98989C)
+  desk-text(px + 64 + count-width, py + 79, desk-cstr-ptr("open windows"), 12, 0x98989C)
 
-  // Notification 2
   desk-draw-icon(APP-FILES, px + 26, py + 146, 24)
-  desk-text(px + 58, py + 142, desk-cstr-ptr("SpaciousFS Volume"), 14, 0x00FFFFFF)
-  desk-text(px + 58, py + 163, desk-cstr-ptr("Root volume mounted"), 12, 0x98989C)
-  let fc-w = desk-text-dec(px + 58, py + 182, files-count, 12, 0x9C9CA0)
-  desk-text(px + 64 + fc-w, py + 182, desk-cstr-ptr("files indexed"), 12, 0x98989C)
+  desk-text(px + 58, py + 142, desk-cstr-ptr("Files"), 14, 0x00FFFFFF)
+  let fc-w = desk-text-dec(px + 58, py + 163, files-count, 12, 0x98989C)
+  desk-text(px + 64 + fc-w, py + 163, desk-cstr-ptr("entries indexed"), 12, 0x98989C)
 
   // Right: Real current-month Calendar grid
   let cx = px + nw + 20

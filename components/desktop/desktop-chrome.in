@@ -7,7 +7,7 @@ import "desktop-icons.in"
 // Space SCI Desktop Chrome, Framebuffer Primitives, Icons, RTC & Math Engine
 // ============================================================================
 // Pure direct-framebuffer rendering primitives + TrueType typography wrappers
-// for the isolated SCI v2 desktop shell (app-desktop.sci). Uses pointer-based
+// for the SCI v2 desktop shell (app-desktop.sci). Uses pointer-based
 // heap buffers (no slice indexing) so the component binds cleanly with zero
 // implicit abort imports.
 

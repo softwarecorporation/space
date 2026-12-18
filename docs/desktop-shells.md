@@ -1,8 +1,8 @@
 # Space Desktop Shells (SCI v2)
 
 Space's graphical desktop environment (`components/desktop/app-desktop.in`, boot kind `49`,
-linked at `0x6C000000`) runs as an isolated **SCI v2 dynamic component** under the
-APP-API v1 contract rather than accumulating inside `kernel/kernel-root.in`.
+linked at `0x6C000000`) runs as one **SCI v2 dynamic component** under the
+APP-API v1 contract. Its 13 built-in apps share a process and event loop.
 
 Plain `desktop` keeps the kernel-linked Classic compositor (`components/display/display.in`)
 as the regression baseline. When `app-desktop.sci` is packed into `standard.bin`,
@@ -20,7 +20,7 @@ as the regression baseline. When `app-desktop.sci` is packed into `standard.bin`
     preview cards with click-to-focus/restore (including minimized windows) and
     close (`x`) buttons, adjacent workspace peeks, a 13-app floating bottom Dash
     with running-app indicators and hover tooltips, and a five-column Show Apps grid.
-  - **Date & Notifications Calendar Popover** and **Quick Settings Popover** with
+  - **Calendar and session counts** and **Quick Settings** with
     layout toggling, accent tone cycling, and appearance presets.
 - **Alpenglowed (`desktop alpenglowed` / `desktop alpenglowed-tiled`)**:
   Inspired by `softwarecorporation/alpenglowed` (used strictly as a design reference).
@@ -82,8 +82,9 @@ switches between shells.
    Empty files stay empty. Binary files and files of 16 KiB or more open
    read-only so saving cannot replace the original with a preview.
 4. **Calculator**: interactive 4x5 keypad + keyboard shunting-yard evaluator + history.
-5. **System Monitor**: live tick sparkline, real `mem-heap-free()` card, uptime,
-   and active workspace components list.
+5. **System Monitor**: guest uptime, free kernel heap, completed desktop paints
+   and open windows by workspace. Paints count redraws, not display refreshes
+   or GPU work. The Orbit calendar shows session window and indexed file counts.
 6. **Settings**: live Orbit / Alpenglowed switcher, 5 silver tones, Floating vs
    Auto-Tile layout, keyboard shortcuts, and About Space.
 7. **Clocks**: live CMOS RTC clock and interactive stopwatch.
@@ -92,10 +93,12 @@ switches between shells.
 9. **Tasks**: interactive SpaciousFS `/tasks.txt` checklist with completion progress
    bar and up to ten rows. Up/Down scrolls the selection. Click a row or
    press Enter with an empty input to toggle it. Enter with text or Add Task
-   appends an item and brings it into view.
-10. **Component Graph**: live visual Space architecture diagram mapping `KernelRoot`
-    (`CPL0`) to SpaciousFS, `app-desktop.sci` (`Kind 49`), `APP-API v1 + libspace`,
-    and the preinstalled dynamic SCI v2 app surface with live desktop/file counters.
+   appends an item and brings it into view. The first addition creates the file.
+   Tasks accepts `[ ] ` or `[x] ` followed by 1–55 bytes of text per line.
+   Unsupported files open read-only. If another app changes the file, Tasks
+   rejects the save and keeps the typed text. Relaunch the desktop to reload.
+10. **Component Graph**: a static diagram of the kernel, storage and desktop
+    interfaces. Only the footer reads the current shell, window and file counts.
 11. **Reader**: use Up/Down in Files and press Enter or click Open. Reader wraps
     and scrolls a read-only snapshot of up to 4096 bytes; larger files show a partial
     label. Binary control bytes in the Files preview route to Hex Inspector instead.
@@ -109,7 +112,7 @@ switches between shells.
     buttons. Enter or Today returns to the current month. Browsing leaves
     the clock popover on today's date.
 
-### Isolated CLI / Filesystem SCI v2 Apps (`runapp <app>`)
+### CLI / Filesystem SCI v2 Apps (`runapp <app>`)
 
 `calc`, `notes`, `hd`, `sysmon`, `bench`, `files`, `clock`, `sum`, `man`, `sysinfo`,
 `grep`, `wc`, `tree`, `diff`, and `desktop`.
@@ -156,7 +159,8 @@ python3 scripts/check-desktop-shells.py \
 
 ## Runtime Scope Note
 
-`app-desktop.sci` runs as an isolated SCI v2 dynamic module in a CPL0 identity-clone
-domain (the same execution model as other `runapp` apps documented in `architecture.md`).
+`app-desktop.sci` runs at CPL0 with a cloned identity map. The loader checks the
+manifest and grants at entry. The map does not protect the kernel from the desktop
+or isolate windows from each other.
 It binds kernel framebuffer/typography/SpaciousFS exports by name through the SCI v2
 dynamic linker at load time.

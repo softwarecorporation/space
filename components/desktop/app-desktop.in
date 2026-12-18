@@ -3,7 +3,7 @@ package space.app
 // ============================================================================
 // app-desktop (boot kind 49): Space OS desktop
 // ============================================================================
-// Isolated SCI v2 graphical desktop component (APP-API v1) offering:
+// SCI v2 graphical desktop component (APP-API v1) offering:
 //   1. Orbit — 32px black top bar with
 //      workspace indicators, live CMOS RTC clock + Calendar popover,
 //      Quick Settings popover, window controls, full Activities

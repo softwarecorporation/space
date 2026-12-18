@@ -401,7 +401,7 @@ fn app-key-tasks(ch: Int) -> void {
 }
 
 // ============================================================================
-// 10. Component Graph App (Live Space Architecture & Capability Visualizer)
+// 10. Component Graph App (architecture diagram with session counters)
 // ============================================================================
 
 fn graph-draw-node(x: Int, y: Int, w: Int, h: Int, title: Int, sub: Int, badge: Int, accent: Int) -> void {
@@ -428,7 +428,7 @@ fn app-render-graph(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   let kx = cx + (cw - kw) / 2
   let ky = cy + 12
   if ch > 330 {
-    desk-text(cx + pad, cy + 14, desk-cstr-ptr("Space Execution Graph  -  Component + Capability + Object Model"), 15, app-fg())
+    desk-text(cx + pad, cy + 14, desk-cstr-ptr("Space architecture overview"), 15, app-fg())
     ky = cy + 48
   }
   graph-draw-node(kx, ky, kw, 58, desk-cstr-ptr("KernelRoot (Nanokernel)"), desk-cstr-ptr("Exports + Domains + Caps"), desk-cstr-ptr("CPL0"), 0x7F7F83)
@@ -450,7 +450,7 @@ fn app-render-graph(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   graph-draw-node(c2x, ny, col-w, 60, desk-cstr-ptr("app-desktop.sci"), desk-cstr-ptr("Kind 49 @ 0x6C000000"), desk-cstr-ptr("SCI v2"), 0xB4B4B8)
   graph-draw-node(c3x, ny, col-w, 60, desk-cstr-ptr("APP-API v1 + libspace"), desk-cstr-ptr("Kinds 14 & 7 shared RX"), desk-cstr-ptr("ABI"), 0x6E6E72)
 
-  // Connector down to isolated app surface card
+  // Connector to the runapp list
   let ay = ny + 80
   let ah = ch - (ay - cy) - 18
   if ah > 90 {

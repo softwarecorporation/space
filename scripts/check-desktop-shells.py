@@ -420,10 +420,10 @@ def check_shells(args, short_tiles):
         assert img_qs.getpixel((1560, 56)) != img_gnome.getpixel((1560, 56)) and 36 <= img_qs.getpixel((1560, 56))[0] <= 51, "Quick Settings card mismatch"
         print("[4/7] Captured Orbit Quick Settings popover")
 
-        # Orbit Calendar & Notifications Popover (Ctrl+L)
+        # Orbit calendar and session counts (Ctrl+L)
         send_and_wait_frame(b"\x0c", "m=0 ov=0 qs=0 cal=1")
         capture(mon, out_dir / "frame.ppm", out_dir / "gnome-calendar.png")
-        print("[5/7] Captured Orbit Calendar & Notifications popover")
+        print("[5/7] Captured Orbit calendar and session counts")
 
         # Only Settings can switch a running session. Neither legacy shortcut should.
         send_and_wait_frame(b"\x1b", "m=0 ov=0 qs=0 cal=0")
