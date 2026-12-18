@@ -150,7 +150,8 @@ command is a separate 32-bit implementation with its own in-memory storage.
 - `components/desktop/desktop-reader.in`: Files routing and bounded SpaciousFS snapshots.
 - `components/desktop/window-reader.in`: document layout, scrolling and painting at CPL3.
 - `components/desktop/window-hex.in`: file list, offsets, hexadecimal and ASCII columns.
-- `components/desktop/desktop-apps-extra.in`: SpaciousFS Tasks.
+- `components/desktop/window-tasks.in`: checklist input, selection, scrolling and rendering.
+  `desktop-apps-extra.in` validates changes and saves `tasks.txt`.
 - `components/desktop/window-graph.in`: scrolling and rendering the supervisor's live snapshot.
 - `components/desktop/window-monitor.in`: guest statistics and open windows by app role.
 - `components/desktop/window-calendar.in`: month browsing. `desktop-calendar.in` holds the shared
@@ -182,9 +183,9 @@ loses the realm link to the new desktop. The original desktop shows Exited.
 
 ## Runtime Scope Note
 
-`app-desktop.sci` and five app implementations still run at CPL0 on a cloned
+`app-desktop.sci`, Terminal, Files, Text Editor and Settings still run at CPL0 on a cloned
 identity map with direct kernel imports. The desktop controls placement, chrome
-and focus. Calculator, Base Converter, Clocks, Calendar, Reader, Component Graph, Hex Inspector and System Monitor run
+and focus. Calculator, Base Converter, Clocks, Calendar, Reader, Component Graph, Hex Inspector, System Monitor and Tasks run
 in separate [CPL3 window domains](compositor-client-split.md#native-sci-window-clients).
 The desktop can access their memory. Clients cannot access each other's
 private pages or call the desktop's privileged imports.

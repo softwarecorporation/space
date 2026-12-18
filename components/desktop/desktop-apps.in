@@ -734,6 +734,7 @@ fn window-message(role: Int) -> Int {
   if role == APP-CALENDAR { return calendar-view }
   if role == APP-GRAPH { return graph-view }
   if role == APP-SYSMON { return monitor-view }
+  if role == APP-TASKS { return tasks-view }
   return calc-view
 }
 
@@ -745,6 +746,7 @@ fn window-kind(role: Int) -> Int {
   if role == APP-CALENDAR { return BOOT-IMAGE-WINDOW-CALENDAR }
   if role == APP-GRAPH { return BOOT-IMAGE-WINDOW-GRAPH }
   if role == APP-SYSMON { return BOOT-IMAGE-WINDOW-MONITOR }
+  if role == APP-TASKS { return BOOT-IMAGE-WINDOW-TASKS }
   if role == APP-CALC { return BOOT-IMAGE-WINDOW-CALC }
   return 0
 }
@@ -768,7 +770,13 @@ fn window-event(role: Int, op: Int, key: Int, text: Int) -> void {
   if text != 0 { desk-cstr-copy(message + 16, text, 64) }
   if role == APP-READER && (op == WINDOW-OPEN || op == WINDOW-SET) { reader-load(message) }
   if role == APP-HEX && (op == WINDOW-OPEN || op == WINDOW-SET) { hex-load(message) }
-  sci-window-call(window-kind(role), message)
+  if role == APP-TASKS {
+    if op == WINDOW-OPEN { tasks-load() }
+    store8(message + TASKS-COUNT-OFF, tasks-count)
+    store8(message + TASKS-RESULT, tasks-status)
+  }
+  let rc = sci-window-call(window-kind(role), message)
+  if rc == 0 && role == APP-TASKS && (op == WINDOW-KEY || op == WINDOW-CLICK) { tasks-apply() }
   desk-dirty = 1
   return
 }
@@ -796,6 +804,10 @@ fn window-render(role: Int, cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   store32(message + 48, app-muted())
   store32(message + 52, app-card-bg())
   store32(message + 56, desk-accent())
+  if role == APP-TASKS {
+    store8(message + TASKS-COUNT-OFF, tasks-count)
+    store8(message + TASKS-RESULT, tasks-status)
+  }
   store64(message + 64, cx)
   store64(message + 72, cy)
   if sci-window-call(window-kind(role), message) != 0 {
@@ -1049,7 +1061,6 @@ fn app-render(role: Int, cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   if role == APP-NOTES { app-render-notes(cx, cy, cw, ch); return }
   if window-kind(role) != 0 { window-render(role, cx, cy, cw, ch); return }
   if role == APP-SETTINGS { app-render-settings(cx, cy, cw, ch); return }
-  if role == APP-TASKS { app-render-tasks(cx, cy, cw, ch); return }
   return
 }
 
@@ -1059,7 +1070,6 @@ fn app-click(role: Int, cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) ->
   if role == APP-HEX { hex-click(mx - cx, my - cy, ch); return }
   if window-kind(role) != 0 { window-click(role, cx, cy, cw, ch, mx, my); return }
   if role == APP-SETTINGS { app-click-settings(cx, cy, cw, ch, mx, my); return }
-  if role == APP-TASKS { app-click-tasks(cx, cy, cw, ch, mx, my); return }
   return
 }
 
@@ -1077,6 +1087,5 @@ fn app-key(role: Int, ch: Int) -> void {
   if role == APP-TERMINAL { app-key-terminal(ch); return }
   if role == APP-NOTES { app-key-notes(ch); return }
   if window-kind(role) != 0 { window-event(role, WINDOW-KEY, ch, 0); return }
-  if role == APP-TASKS { app-key-tasks(ch); return }
   return
 }

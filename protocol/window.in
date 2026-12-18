@@ -25,6 +25,22 @@ const WINDOW-TICKS = 104
 const MONITOR-FRAMES = 60
 const MONITOR-UPTIME = 104
 const MONITOR-FREE = 112
+// Tasks: count and last save result at +60 and +61. Append replies replace
+// the host's input argument at +8 with up to 48 bytes from the guest rows.
+// Draw supplies 10 flags then 10 terminated labels. Focused input can only
+// return a one-based toggle or a bounded append, never a path or pointer.
+const TASKS-MAX = 10
+const TASKS-TEXT-LEN = 56
+const TASKS-COUNT-OFF = 60
+const TASKS-RESULT = 61
+const TASKS-ROWS = 104
+const TASKS-LABELS = 144
+const TASKS-SIZE = 704
+const TASKS-APPEND = 11
+const TASKS-INPUT-MAX = 48
+const TASKS-STALE = 1
+const TASKS-FAILED = 2
+const TASKS-READONLY = 3
 // Graph draw: signed row count followed by up to 63 records. Each holds
 // domain/state (u32), object/realm IDs (u64) and a 32-byte terminated name.
 const WINDOW-GRAPH-COUNT = 112

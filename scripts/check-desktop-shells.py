@@ -352,7 +352,25 @@ def check_shells(args, short_tiles):
                     send_and_wait_frame(b"\r", "hex=0 bytes=40")
                     shot(f"{shell}-hex-recovered", lambda f: f.region(*rows) == binary)
                 send_and_wait_frame(b"\x11", "desktop-sci: exited")
+            send_and_wait_frame(b"desktop alpenglowed\n", "desktop-sci: frame ready")
+            pointer = (960, 540)
+            send_and_wait_frame(b"tasks\r", "focus=Tasks")
+            send_and_wait_frame(b"@#" + b"a" * 48 + b"\r", "focus=Tasks")
+            saved = shot("tasks-saved").region(1000, 840, 660, 24)
+            assert max(saved) > 180, "saved task text missing"
+            send_and_wait_frame(b"!", "window: CPL3 activation aborted")
+            wait_for(serial, buf, "focus=Tasks", timeout=10)
+            click(1888, 750, "focus=System Monitor")
+            send_and_wait_frame(b"\t\r", "focus=Tasks")
+            shot("tasks-restored", lambda f: f.region(1000, 840, 660, 24) == saved)
+            send_and_wait_frame(b"\r", "focus=Tasks")
+            send_and_wait_frame(b"\x11", "desktop-sci: exited")
+            wait_for(serial, buf, "space> ", timeout=10)
+            send_and_wait_frame(b"cat tasks.txt\n", "space> ")
+            assert "[x] " + "a" * 48 in buf[0] and "[ ] " not in buf[0], buf[0]
             trace = (out_dir / "interrupts.log").read_text()
+            assert any("v=0e e=0004 i=0 cpl=3 IP=001b:0000000067" in line and "CR2=0000000068000040" in line
+                       for line in trace.splitlines()), "Tasks could read Monitor text"
             assert any("v=0e e=0004 i=0 cpl=3 IP=001b:0000000068" in line and "CR2=000000006f000040" in line
                        for line in trace.splitlines()), "System Monitor could read Clocks text"
             for error, address in (("0007", "40009000"), ("0004", "6b000040")):

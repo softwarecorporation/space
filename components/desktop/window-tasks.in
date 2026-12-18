@@ -1,0 +1,162 @@
+package space.app
+
+import "../../protocol/window.in"
+import "../crepus-view.in"
+import "window-paint.in"
+import "window-view.in"
+import "task-row.generated.in"
+
+component Tasks {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+  capability memory: PixelMemory(map)
+  capability display: PixelDisplay(present)
+  export entry: TasksEntry
+}
+
+interface TasksEntry { fn tasks-entry(mail: Int) -> Int }
+
+const TASK-SELECTED = WINDOW-STATE
+const TASK-TOP = WINDOW-STATE + 8
+const TASK-PENDING = WINDOW-STATE + 16
+const TASK-INPUT = WINDOW-STATE + 24
+const TASK-NUMBER = WINDOW-STATE + 80
+
+fn tasks-entry(mail: Int) -> Int {
+  let op = load64(mail)
+  let arg = load64(mail + 8)
+  let w = load64(mail + 16)
+  let h = load64(mail + 24)
+  let count = load8(mail + TASKS-COUNT-OFF)
+  let result = load8(mail + TASKS-RESULT)
+  if op == WINDOW-OPEN { return 0 }
+  // The next event acknowledges a save, even if several keys precede a draw.
+  if load64(TASK-PENDING) != 0 {
+    if result == 0 && count == load64(TASK-PENDING) {
+      store64(TASK-SELECTED, count - 1)
+      store8(TASK-INPUT, 0)
+    }
+    store64(TASK-PENDING, 0)
+  }
+  if op == WINDOW-DRAW {
+    tasks-paint(w, h, count, result)
+    return window-commit(w, h)
+  }
+  if result == TASKS-READONLY { return 0 }
+  let selected = load64(TASK-SELECTED)
+  let len = desk-cstr-len(TASK-INPUT, TASKS-INPUT-MAX)
+  if op == WINDOW-CLICK {
+    let x = arg >> 32
+    let y = arg & 0xFFFFFFFF
+    let dy = y - 68
+    if x >= 20 && x < w - 20 && dy >= 0 && dy / 42 < tasks-visible(h) && dy % 42 < 36 {
+      let row = load64(TASK-TOP) + dy / 42
+      if row < count { store64(TASK-SELECTED, row); store64(mail + WINDOW-STATUS, row + 1) }
+      return 0
+    }
+    if h < 116 || view-contains(w - 124, h - 54, 104, 36, x, y) == 0 { return 0 }
+  } else if op == WINDOW-KEY {
+    if arg == 128 && selected > 0 { store64(TASK-SELECTED, selected - 1) }
+    if arg == 131 && selected + 1 < count { store64(TASK-SELECTED, selected + 1) }
+    if arg == 8 && len > 0 { store8(TASK-INPUT + len - 1, 0) }
+    if arg >= 32 && arg < 127 && len < TASKS-INPUT-MAX && count < TASKS-MAX {
+      store8(TASK-INPUT + len, arg)
+      store8(TASK-INPUT + len + 1, 0)
+    }
+    if arg != 10 && arg != 13 { return 0 }
+    if len == 0 && count > 0 { store64(mail + WINDOW-STATUS, selected + 1) }
+  } else { return -1 }
+  if len > 0 && count < TASKS-MAX {
+    store64(mail + WINDOW-STATUS, TASKS-APPEND)
+    store64(mail + WINDOW-VALUE, len)
+    desk-cstr-copy(mail + TASKS-ROWS, TASK-INPUT, len + 1)
+    store64(TASK-PENDING, count + 1)
+  }
+  return 0
+}
+
+fn tasks-number(x: Int, y: Int, value: Int, color: Int) -> Int {
+  desk-fmt-dec(TASK-NUMBER, value)
+  return desk-text(x, y, TASK-NUMBER, 13, color)
+}
+
+fn tasks-visible(h: Int) -> Int {
+  if h < 172 { return 0 }
+  return (h - 130) / 42
+}
+
+fn tasks-paint(cw: Int, ch: Int, tasks-count: Int, result: Int) -> void {
+  desk-fill(0, 0, cw, ch, app-bg())
+  let pad = 20
+  let iw = cw - pad * 2
+
+  // Count completed tasks
+  let done-c = 0
+  let i = 0
+  while i < tasks-count {
+    if load32(WINDOW-MAIL + TASKS-ROWS + i * 4) != 0 { done-c += 1 }
+    i += 1
+  }
+
+  // Header + progress bar
+  let label = desk-cstr-ptr("Up / Down   Select      Enter   Toggle")
+  if tasks-count == 0 { label = desk-cstr-ptr("No tasks yet") }
+  if result == TASKS-STALE { label = desk-cstr-ptr("File changed. Not saved.") }
+  if result == TASKS-FAILED { label = desk-cstr-ptr("Save failed") }
+  if result == TASKS-READONLY { label = desk-cstr-ptr("Cannot load tasks.txt. Read only.") }
+  desk-text(pad, 16, label, 13, app-muted())
+  if result == TASKS-READONLY { return }
+  let cw1 = tasks-number(cw - pad - 104, 18, done-c, 0x909094)
+  let cw2 = desk-text(cw - pad - 104 + cw1, 18, " / ", 13, app-muted())
+  let cw3 = tasks-number(cw - pad - 104 + cw1 + cw2, 18, tasks-count, app-fg())
+  desk-text(cw - pad - 100 + cw1 + cw2 + cw3, 18, "done", 13, app-muted())
+
+  desk-fill-rrect(pad, 44, iw, 8, 4, app-card-bg())
+  if tasks-count > 0 && done-c > 0 {
+    let fw = (iw * done-c) / tasks-count
+    if fw < 8 { fw = 8 }
+    desk-fill-rrect(pad, 44, fw, 8, 4, 0x909094)
+  }
+
+  let visible = tasks-visible(ch)
+  let tasks-top = load64(TASK-TOP)
+  let tasks-selected = load64(TASK-SELECTED)
+  if visible > 0 {
+    if tasks-top + visible > tasks-count { tasks-top = tasks-count - visible }
+    if tasks-top < 0 { tasks-top = 0 }
+    if tasks-selected < tasks-top { tasks-top = tasks-selected }
+    if tasks-selected >= tasks-top + visible { tasks-top = tasks-selected - visible + 1 }
+    store64(TASK-TOP, tasks-top)
+  }
+  let ry = 68
+  i = tasks-top
+  while i < tasks-count && i < tasks-top + visible {
+    let is-done = load32(WINDOW-MAIL + TASKS-ROWS + i * 4)
+    let state = desk-cstr-ptr("Open")
+    if is-done != 0 { state = desk-cstr-ptr("Done") }
+    view-paint(VIEW-TASK-ROW, pad, ry, iw, 36, WINDOW-MAIL + TASKS-LABELS + i * TASKS-TEXT-LEN, state, is-done)
+    if i == tasks-selected { desk-stroke-rrect(pad, ry, iw, 36, 6, desk-accent()) }
+    ry += 42
+    i += 1
+  }
+
+  // Bottom new-task input bar
+  if ch < 116 { return }
+  let iy = ch - 54
+  if tasks-count == TASKS-MAX {
+    desk-text(pad, iy + 10, "Task list full", 13, app-muted())
+    return
+  }
+  desk-fill-rrect(pad, iy, iw - 116, 36, 9, app-sidebar-bg())
+  desk-stroke-rrect(pad, iy, iw - 116, 36, 9, app-border())
+  if load8(TASK-INPUT) == 0 {
+    desk-text(pad + 12, iy + 10, "Type a new task and press Enter...", 13, app-muted())
+  } else {
+    let tw = desk-text(pad + 12, iy + 10, TASK-INPUT, 14, app-fg())
+    desk-fill(pad + 14 + tw, iy + 9, 2, 18, desk-accent())
+  }
+  desk-fill-rrect(cw - pad - 104, iy, 104, 36, 9, desk-accent())
+  desk-text-center(cw - pad - 104, iy + 10, 104, "Add Task", 13, UI-INK)
+  return
+}

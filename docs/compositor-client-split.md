@@ -21,7 +21,8 @@ kernel-linked window demo establishes isolated SCI desktop services.
 On the standard image, Orbit and Alpenglowed use the same [SCI clients](../sci-schema.md#desktop-window-images).
 The host sends a [bounded request](../protocol/window.in) for each event. The
 supervisor checks the desktop domain and lease generation, gates keyboard and
-local pointer input on focus, and copies only the two reply words back. Launcher
+local pointer input on focus, and copies two reply words back. Only a Tasks
+append can also return a fixed 48-byte text field. Launcher
 preview and Terminal evaluation can enter Calculator without a surface.
 
 Clocks receives UTC as two 32-bit fields in the draw argument: YYYYMMDD in
@@ -62,6 +63,14 @@ from the supervisor. The desktop supplies its completed frame count and one
 four-bit workspace number per app role (zero means closed). The client draws
 the list from shared names and icons. No title pointers, window records, timer
 imports or heap addresses cross the boundary.
+
+Tasks receives ten completion flags and ten 56-byte label slots on draw.
+The client keeps its draft, selection and scroll position in its private page.
+On focused input it can request a toggle by one-based row number or append
+1–48 printable ASCII bytes. The desktop rejects malformed requests and full
+lists, checks the inode, creation time and original bytes of `tasks.txt` before
+writing, then reads the file back. Only a successful append clears the draft.
+The client cannot supply a path, replace the file or request a filesystem grant.
 
 Each client draws its own content using a read-only glyph atlas and up to
 8 MiB of RW/NX pixel pages. It sends create, attach, full damage and commit

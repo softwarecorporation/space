@@ -19,6 +19,7 @@ var window-monitor-slot: Int = 0
 var window-hex-slot: Int = 0
 const WINDOW-FILE-PAGE = 88
 const WINDOW-STACK-FRAMES = 96
+var window-tasks-slot: Int = 0
 
 fn window-load(kind: Int, base: Int, name: Int) -> Int {
   let image = boot-image-find(kind)
@@ -160,6 +161,10 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     else if kind == BOOT-IMAGE-WINDOW-CALENDAR { slot = window-calendar-slot }
     else if kind == BOOT-IMAGE-WINDOW-GRAPH { slot = window-graph-slot }
     else if kind == BOOT-IMAGE-WINDOW-MONITOR { slot = window-monitor-slot }
+    else if kind == BOOT-IMAGE-WINDOW-TASKS {
+      if message > COMP-HEAP-VIRT + COMP-HEAP-SIZE - TASKS-SIZE { return -1 }
+      slot = window-tasks-slot
+    }
     else { return -1 }
   }
   if slot == 0 {
@@ -186,9 +191,12 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     } else if kind == BOOT-IMAGE-WINDOW-GRAPH {
       window-graph-slot = window-load(kind, 0x6A000000, "Component Graph")
       slot = window-graph-slot
-    } else {
+    } else if kind == BOOT-IMAGE-WINDOW-MONITOR {
       window-monitor-slot = window-load(kind, 0x68000000, "System Monitor")
       slot = window-monitor-slot
+    } else {
+      window-tasks-slot = window-load(kind, 0x67000000, "Tasks")
+      slot = window-tasks-slot
     }
     domain-switch(parent)
     if slot == 0 { return -1 }
@@ -230,6 +238,9 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     if kind == BOOT-IMAGE-WINDOW-CLOCKS { store64(mail + WINDOW-TICKS, ticks-now()) }
   }
   mem-copy64(mail, message, 8)
+  if kind == BOOT-IMAGE-WINDOW-TASKS && op == WINDOW-DRAW {
+    mem-copy64(mail + TASKS-ROWS, message + TASKS-ROWS, (TASKS-SIZE - TASKS-ROWS) / 8)
+  }
   if kind == BOOT-IMAGE-WINDOW-GRAPH && op == WINDOW-DRAW { window-graph-snapshot(mail) }
   if kind == BOOT-IMAGE-WINDOW-MONITOR && op == WINDOW-DRAW {
     store64(mail + MONITOR-UPTIME, ticks-now() / 100)
@@ -262,6 +273,9 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     if op == WINDOW-OPEN { store64(slot + 32, parent) }
     if load64(slot + 32) == parent { store64(component + 56, 1) }
     mem-copy64(message + WINDOW-STATUS, mail + WINDOW-STATUS, 2)
+    if kind == BOOT-IMAGE-WINDOW-TASKS && (op == WINDOW-KEY || op == WINDOW-CLICK) && load64(mail + WINDOW-STATUS) == TASKS-APPEND {
+      mem-copy64(message + 8, mail + TASKS-ROWS, TASKS-INPUT-MAX / 8)
+    }
   } else {
     window-revoke(slot)
     if rc == -2 { serial-line(com1(), "window: CPL3 activation timed out") }

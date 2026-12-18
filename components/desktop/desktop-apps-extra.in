@@ -1,27 +1,21 @@
 package space.app
 
-import "task-row.generated.in"
-
-const TASKS-MAX = 10
-const TASKS-TEXT-LEN = 56
-
 var tasks-done: Int = 0   // TASKS-MAX * 4 bytes
 var tasks-text: Int = 0   // TASKS-MAX * TASKS-TEXT-LEN bytes
 var tasks-count: Int = 0
-var tasks-selected: Int = 0
-var tasks-top: Int = 0
-var tasks-input: Int = 0
-var tasks-input-len: Int = 0
+var tasks-view: Int = 0
 var tasks-save-buf: Int = 0
 var tasks-original: Int = 0
 var tasks-inode: Int = -1
+var tasks-created: Int = 0
 var tasks-status: Int = 0
 
 fn tasks-save() -> Int {
   let name = desk-cstr-ptr("tasks.txt")
   let inode = sf-lookup-path(name)
-  tasks-status = desk-cstr-ptr("File changed. Not saved.")
+  tasks-status = TASKS-STALE
   if inode != tasks-inode { return 0 }
+  if inode >= 0 && load64(sf-inode-addr(inode) + DSF-IN-CTIME) != tasks-created { return 0 }
   if inode >= 0 && file-matches(name, inode, tasks-original) == 0 { return 0 }
   let pos = 0
   let i = 0
@@ -43,11 +37,12 @@ fn tasks-save() -> Int {
     i += 1
   }
   store8(tasks-save-buf + pos, 0)
-  tasks-status = desk-cstr-ptr("Save failed")
+  tasks-status = TASKS-FAILED
   if fs-write-file(name, tasks-save-buf, pos) < 0 { return 0 }
   inode = sf-lookup-path(name)
   if file-matches(name, inode, tasks-save-buf) == 0 { return 0 }
   tasks-inode = inode
+  tasks-created = load64(sf-inode-addr(inode) + DSF-IN-CTIME)
   desk-cstr-copy(tasks-original, tasks-save-buf, 1024)
   tasks-status = 0
   files-scan-root()
@@ -56,15 +51,15 @@ fn tasks-save() -> Int {
 
 fn tasks-load() -> void {
   tasks-count = 0
-  tasks-selected = 0
-  tasks-top = 0
+  mem-fill64(tasks-done, 0, (TASKS-SIZE - TASKS-ROWS) / 8)
   tasks-status = 0
   let name = desk-cstr-ptr("tasks.txt")
   tasks-inode = sf-lookup-path(name)
   let n = fs-read-file(name, tasks-original, 1023)
   if tasks-inode < 0 && n < 0 { return }
-  tasks-status = desk-cstr-ptr("Cannot load tasks.txt. Read only.")
+  tasks-status = TASKS-READONLY
   if tasks-inode < 0 || n < 0 || n != load64(sf-inode-addr(tasks-inode) + DSF-IN-SIZE) { return }
+  tasks-created = load64(sf-inode-addr(tasks-inode) + DSF-IN-CTIME)
   store8(tasks-original + n, 0)
   if desk-cstr-len(tasks-original, 1024) != n { return }
   if n > 0 {
@@ -97,166 +92,34 @@ fn tasks-load() -> void {
   return
 }
 
+fn tasks-apply() -> void {
+  let action = load64(tasks-view + WINDOW-STATUS)
+  if action == 0 || tasks-status == TASKS-READONLY { return }
+  if action >= 1 && action <= tasks-count {
+    let slot = tasks-done + (action - 1) * 4
+    store32(slot, 1 - load32(slot))
+    if tasks-save() == 0 { store32(slot, 1 - load32(slot)) }
+    return
+  }
+  if action != TASKS-APPEND || tasks-count >= TASKS-MAX { return }
+  let n = load64(tasks-view + WINDOW-VALUE)
+  if n < 1 || n > TASKS-INPUT-MAX { return }
+  for i in 0..n {
+    let b = load8(tasks-view + 8 + i)
+    if b < 32 || b > 126 { return }
+  }
+  store32(tasks-done + tasks-count * 4, 0)
+  desk-cstr-copy(tasks-text + tasks-count * TASKS-TEXT-LEN, tasks-view + 8, n + 1)
+  tasks-count += 1
+  if tasks-save() == 0 { tasks-count -= 1 }
+  return
+}
+
 fn apps-extra-init() -> void {
-  tasks-done = desk-alloc(TASKS-MAX * 4)
-  tasks-text = desk-alloc(TASKS-MAX * TASKS-TEXT-LEN)
-  tasks-input = desk-alloc(64)
+  tasks-view = desk-alloc(TASKS-SIZE)
+  tasks-done = tasks-view + TASKS-ROWS
+  tasks-text = tasks-view + TASKS-LABELS
   tasks-save-buf = desk-alloc(1024)
   tasks-original = desk-alloc(1024)
-  store8(tasks-input, 0)
-  tasks-input-len = 0
-  tasks-load()
-  if tasks-status != 0 { tasks-original = 0; tasks-count = 0 }
-  return
-}
-
-// ============================================================================
-// 9. Tasks App (SpaciousFS-Persisted Interactive Checklist)
-// ============================================================================
-
-fn tasks-visible(h: Int) -> Int {
-  if h < 172 { return 0 }
-  return (h - 130) / 42
-}
-
-fn tasks-toggle(index: Int) -> void {
-  tasks-selected = index
-  let slot = tasks-done + index * 4
-  store32(slot, 1 - load32(slot))
-  if tasks-save() == 0 { store32(slot, 1 - load32(slot)) }
-  desk-dirty = 1
-  return
-}
-
-fn tasks-submit() -> void {
-  if tasks-input-len == 0 || tasks-count >= TASKS-MAX { return }
-  store32(tasks-done + tasks-count * 4, 0)
-  desk-cstr-copy(tasks-text + tasks-count * TASKS-TEXT-LEN, tasks-input, TASKS-TEXT-LEN)
-  tasks-count += 1
-  desk-dirty = 1
-  if tasks-save() == 0 { tasks-count -= 1; return }
-  tasks-selected = tasks-count - 1
-  tasks-input-len = 0
-  store8(tasks-input, 0)
-  return
-}
-
-fn app-render-tasks(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
-  desk-fill(cx, cy, cw, ch, app-bg())
-  let pad = 20
-  let iw = cw - pad * 2
-
-  // Count completed tasks
-  let done-c = 0
-  let i = 0
-  while i < tasks-count {
-    if load32(tasks-done + i * 4) != 0 { done-c += 1 }
-    i += 1
-  }
-
-  // Header + progress bar
-  let label = desk-cstr-ptr("Up / Down   Select      Enter   Toggle")
-  if tasks-count == 0 { label = desk-cstr-ptr("No tasks yet") }
-  if tasks-status != 0 { label = tasks-status }
-  desk-text(cx + pad, cy + 16, label, 13, app-muted())
-  if tasks-original == 0 { return }
-  let cw1 = desk-text-dec(cx + cw - pad - 104, cy + 18, done-c, 13, 0x909094)
-  let cw2 = desk-text(cx + cw - pad - 104 + cw1, cy + 18, desk-cstr-ptr(" / "), 13, app-muted())
-  let cw3 = desk-text-dec(cx + cw - pad - 104 + cw1 + cw2, cy + 18, tasks-count, 13, app-fg())
-  desk-text(cx + cw - pad - 100 + cw1 + cw2 + cw3, cy + 18, desk-cstr-ptr("done"), 13, app-muted())
-
-  desk-fill-rrect(cx + pad, cy + 44, iw, 8, 4, app-card-bg())
-  if tasks-count > 0 && done-c > 0 {
-    let fw = (iw * done-c) / tasks-count
-    if fw < 8 { fw = 8 }
-    desk-fill-rrect(cx + pad, cy + 44, fw, 8, 4, 0x909094)
-  }
-
-  let visible = tasks-visible(ch)
-  if visible > 0 {
-    if tasks-top + visible > tasks-count { tasks-top = tasks-count - visible }
-    if tasks-top < 0 { tasks-top = 0 }
-    if tasks-selected < tasks-top { tasks-top = tasks-selected }
-    if tasks-selected >= tasks-top + visible { tasks-top = tasks-selected - visible + 1 }
-  }
-  let ry = cy + 68
-  i = tasks-top
-  while i < tasks-count && i < tasks-top + visible {
-    let is-done = load32(tasks-done + i * 4)
-    let state = desk-cstr-ptr("Open")
-    if is-done != 0 { state = desk-cstr-ptr("Done") }
-    view-paint(VIEW-TASK-ROW, cx + pad, ry, iw, 36, tasks-text + i * TASKS-TEXT-LEN, state, is-done)
-    if i == tasks-selected { desk-stroke-rrect(cx + pad, ry, iw, 36, 6, desk-accent()) }
-    ry += 42
-    i += 1
-  }
-
-  // Bottom new-task input bar
-  if ch < 116 { return }
-  let iy = cy + ch - 54
-  if tasks-count == TASKS-MAX {
-    desk-text(cx + pad, iy + 10, desk-cstr-ptr("Task list full"), 13, app-muted())
-    return
-  }
-  desk-fill-rrect(cx + pad, iy, iw - 116, 36, 9, app-sidebar-bg())
-  desk-stroke-rrect(cx + pad, iy, iw - 116, 36, 9, app-border())
-  if tasks-input-len == 0 {
-    desk-text(cx + pad + 12, iy + 10, desk-cstr-ptr("Type a new task and press Enter..."), 13, app-muted())
-  } else {
-    let tw = desk-text-n(cx + pad + 12, iy + 10, tasks-input, tasks-input-len, 14, app-fg())
-    desk-fill(cx + pad + 14 + tw, iy + 9, 2, 18, desk-accent())
-  }
-  desk-fill-rrect(cx + cw - pad - 104, iy, 104, 36, 9, desk-accent())
-  desk-text-center(cx + cw - pad - 104, iy + 10, 104, desk-cstr-ptr("Add Task"), 13, UI-INK)
-  return
-}
-
-fn app-click-tasks(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> void {
-  if tasks-original == 0 { return }
-  let pad = 20
-  let iw = cw - pad * 2
-  // Toggle checklist row
-  let dy = my - cy - 68
-  if mx >= cx + pad && mx < cx + pad + iw && dy >= 0 && dy / 42 < tasks-visible(ch) && dy % 42 < 36 {
-    let idx = tasks-top + dy / 42
-    if idx < tasks-count { tasks-toggle(idx) }
-    return
-  }
-  // Add Task button
-  let iy = cy + ch - 54
-  if ch >= 116 && view-contains(cx + cw - pad - 104, iy, 104, 36, mx, my) != 0 {
-    tasks-submit()
-  }
-  return
-}
-
-fn app-key-tasks(ch: Int) -> void {
-  if tasks-original == 0 { return }
-  if ch == 128 || ch == 131 {
-    if ch == 128 && tasks-selected > 0 { tasks-selected -= 1 }
-    if ch == 131 && tasks-selected + 1 < tasks-count { tasks-selected += 1 }
-    desk-dirty = 1
-    return
-  }
-  if ch == 10 || ch == 13 {
-    if tasks-input-len > 0 { tasks-submit() }
-    else if tasks-count > 0 { tasks-toggle(tasks-selected) }
-    return
-  }
-  if tasks-count >= TASKS-MAX { return }
-  if ch == 8 {
-    if tasks-input-len > 0 {
-      tasks-input-len -= 1
-      store8(tasks-input + tasks-input-len, 0)
-      desk-dirty = 1
-    }
-    return
-  }
-  if ch >= 32 && ch < 127 && tasks-input-len < 48 {
-    store8(tasks-input + tasks-input-len, ch)
-    tasks-input-len += 1
-    store8(tasks-input + tasks-input-len, 0)
-    desk-dirty = 1
-  }
   return
 }

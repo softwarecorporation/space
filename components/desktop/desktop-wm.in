@@ -139,6 +139,7 @@ fn wm-seat-focus() -> void {
   wm-seat-role(APP-GRAPH)
   wm-seat-role(APP-SYSMON)
   wm-seat-role(APP-HEX)
+  wm-seat-role(APP-TASKS)
   return
 }
 
