@@ -89,8 +89,9 @@ switches between shells.
    Auto-Tile layout, keyboard shortcuts, and About Space.
 7. **Clocks**: UTC clock and interactive stopwatch. Pause retains elapsed time;
    Reset or closing and reopening the window clears it.
-8. **Hex Inspector**: live SpaciousFS binary/text inspector showing 8-byte hex rows
-   (with ASCII/header highlights) and printable ASCII preview alongside a file list.
+8. **Hex Inspector**: open a binary file from Files or click a sidebar row to
+   inspect up to 512 saved bytes. Each row shows eight bytes and, when space
+   permits, the corresponding printable ASCII characters.
 9. **Tasks**: interactive SpaciousFS `/tasks.txt` checklist with completion progress
    bar and up to ten rows. Up/Down scrolls the selection. Click a row or
    press Enter with an empty input to toggle it. Enter with text or Add Task
@@ -148,7 +149,8 @@ command is a separate 32-bit implementation with its own in-memory storage.
   evaluator, including requests from Terminal and the launcher.
 - `components/desktop/desktop-reader.in`: Files routing and bounded SpaciousFS snapshots.
 - `components/desktop/window-reader.in`: document layout, scrolling and painting at CPL3.
-- `components/desktop/desktop-apps-extra.in`: Hex Inspector and SpaciousFS Tasks.
+- `components/desktop/window-hex.in`: file list, offsets, hexadecimal and ASCII columns.
+- `components/desktop/desktop-apps-extra.in`: SpaciousFS Tasks.
 - `components/desktop/window-graph.in`: scrolling and rendering the supervisor's live snapshot.
 - `components/desktop/window-monitor.in`: guest statistics and open windows by app role.
 - `components/desktop/window-calendar.in`: month browsing. `desktop-calendar.in` holds the shared
@@ -180,9 +182,9 @@ loses the realm link to the new desktop. The original desktop shows Exited.
 
 ## Runtime Scope Note
 
-`app-desktop.sci` and six app implementations still run at CPL0 on a cloned
+`app-desktop.sci` and five app implementations still run at CPL0 on a cloned
 identity map with direct kernel imports. The desktop controls placement, chrome
-and focus. Calculator, Base Converter, Clocks, Calendar, Reader, Component Graph and System Monitor run
+and focus. Calculator, Base Converter, Clocks, Calendar, Reader, Component Graph, Hex Inspector and System Monitor run
 in separate [CPL3 window domains](compositor-client-split.md#native-sci-window-clients).
 The desktop can access their memory. Clients cannot access each other's
 private pages or call the desktop's privileged imports.

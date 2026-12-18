@@ -44,6 +44,14 @@ reported bytes. Reader sees that page read-only and non-executable at
 the page. Reader wraps UTF-8 text using copied mono masks, renders the
 partial label and returns the snapshot length and first visible row.
 
+Hex Inspector uses a different physical page at the same virtual address.
+OPEN and SET carry byte count at +8 (−1 on failure), file count at +16 and
+selected row at +24. The inline area holds up to 512 raw bytes followed at
+offset 512 by up to sixteen terminated 32-byte names. The supervisor checks
+the counts, selection and names before replacing the snapshot. The desktop
+chooses the file from Files or a visible sidebar click and reads it itself.
+Guest replies report length and selection but never authorize a read.
+
 Component Graph receives a snapshot of up to 63 bound domains in its draw
 mailbox. The supervisor samples before entry, so the viewer sees itself as
 Loaded and the calling desktop as Running. The client can truncate its own
@@ -79,6 +87,9 @@ Component Graph then faults reading Calendar at `0x6C000040`. Calendar still
 responds to the next month key in the same session.
 Reader faults on a snapshot write and a read of Calculator's entry. Closing
 and reopening from Files restores the same document pixels after each fault.
+In both shells Hex Inspector switches from `test.sci` to `README.md` and back,
+faults on a snapshot write and a read of Reader at `0x6B000040`, and recovers
+the original binary rows after each reopen.
 Stock QEMU records CPL3 faults on a sibling code read, a supervisor read and
 a post-close pixel read. The check also compares Calculator pixels across focus
 changes and relaunch and rejects a commit wider than the assigned surface.
