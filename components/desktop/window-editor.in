@@ -1,0 +1,250 @@
+package space.app
+
+import "../../protocol/window.in"
+import "../text/text-utf8.in"
+import "../text/text-count.in"
+import "../text/text-edit.in"
+import "../crepus-view.in"
+import "window-paint.in"
+import "window-view.in"
+import "editor-status.generated.in"
+import "keycap.generated.in"
+
+component TextEditor {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+  capability memory: PixelMemory(map)
+  capability display: PixelDisplay(present)
+  export entry: EditorEntry
+}
+
+interface EditorEntry { fn editor-entry(mail: Int) -> Int }
+
+const CARET = 8
+const TOP = 16
+const LEFT = 24
+const GOAL = 32
+const desk-num-buf = WINDOW-STATE + 1024
+
+fn editor-entry(mail: Int) -> Int {
+  let op = load64(mail)
+  let arg = load64(mail + 8)
+  let w = load64(mail + 16)
+  let h = load64(mail + 24)
+  let tab = load8(mail + EDITOR-TAB)
+  let state = WINDOW-STATE + tab * 40
+  let buf = EDITOR-DATA + tab * NOTES-MAX
+  if op == WINDOW-OPEN || op == WINDOW-SET {
+    mem-fill64(state, 0, 5)
+    store64(state, arg)
+    store64(state + GOAL, -1)
+  } else if op == WINDOW-DRAW {
+    app-render-notes(state, buf, 0, 0, w, h, arg)
+    return window-commit(w, h)
+  } else if editor-save-input(op, arg, w, h) != 0 {
+    if load8(mail + EDITOR-DIRTY) != 0 { store64(mail + WINDOW-STATUS, EDITOR-SAVE) }
+  } else if op == WINDOW-KEY {
+    app-key-notes(state, buf, arg)
+  } else if op == WINDOW-CLICK {
+    app-click-notes(state, buf, h, arg >> 32, arg & 0xFFFFFFFF)
+  } else { return -1 }
+  store64(mail + WINDOW-VALUE, load64(state))
+  return 0
+}
+
+// Keep the caret at a byte boundary. A displayed column is one decoded cell.
+fn notes-next(buf: Int, len: Int, pos: Int) -> Int {
+  if pos >= len { return len }
+  let step = text-utf8-unit(buf, pos, len - pos) & 7
+  if step == 0 { return pos + 1 }
+  return pos + step
+}
+
+fn notes-start(buf: Int, pos: Int) -> Int {
+  let p = pos
+  while p > 0 && load8(buf + p - 1) != 10 { p -= 1 }
+  return p
+}
+
+fn notes-end(buf: Int, len: Int, pos: Int) -> Int {
+  let p = pos
+  while p < len && load8(buf + p) != 10 { p += 1 }
+  return p
+}
+
+fn notes-column(buf: Int, len: Int, caret: Int) -> Int {
+  let p = notes-start(buf, caret)
+  let col = 0
+  while p < caret { p = notes-next(buf, len, p); col += 1 }
+  return col
+}
+
+fn notes-at(buf: Int, len: Int, start: Int, col: Int) -> Int {
+  let p = start
+  let i = 0
+  while i < col && p < len && load8(buf + p) != 10 {
+    p = notes-next(buf, len, p)
+    i += 1
+  }
+  return p
+}
+
+fn notes-previous(buf: Int, len: Int, caret: Int) -> Int {
+  if caret == 0 { return 0 }
+  let p = notes-start(buf, caret - 1)
+  while notes-next(buf, len, p) < caret { p = notes-next(buf, len, p) }
+  return p
+}
+
+fn app-key-notes(state: Int, buf: Int, ch: Int) -> void {
+  if ch == 14 || ch == 16 { return }
+  let len = load64(state)
+  let caret = load64(state + CARET)
+  if ch == 128 || ch == 131 {
+    let goal = load64(state + GOAL)
+    if goal < 0 { goal = notes-column(buf, len, caret); store64(state + GOAL, goal) }
+    if ch == 128 {
+      let start = notes-start(buf, caret)
+      if start > 0 { caret = notes-at(buf, len, notes-start(buf, start - 1), goal) }
+    } else {
+      let end = notes-end(buf, len, caret)
+      if end < len { caret = notes-at(buf, len, end + 1, goal) }
+    }
+    store64(state + CARET, caret)
+    return
+  }
+  store64(state + GOAL, -1)
+  if ch == 129 { store64(state + CARET, notes-previous(buf, len, caret)); return }
+  if ch == 130 { store64(state + CARET, notes-next(buf, len, caret)); return }
+  if ch == 132 { store64(state + CARET, notes-start(buf, caret)); return }
+  if ch == 133 { store64(state + CARET, notes-end(buf, len, caret)); return }
+  if load8(WINDOW-MAIL + EDITOR-READONLY) != 0 { return }
+  if ch == 8 || ch == 134 {
+    let start = caret
+    let end = caret
+    if ch == 8 { start = notes-previous(buf, len, caret) } else { end = notes-next(buf, len, caret) }
+    if start == end { return }
+    len = text-erase(buf, len, start, end)
+    caret = start
+  } else {
+    let out = ch
+    if out == 13 { out = 10 }
+    if out != 10 && (out < 32 || out >= 127) { return }
+    let next = text-insert-byte(buf, len, NOTES-MAX, caret, out)
+    if next == len { store64(WINDOW-MAIL + WINDOW-STATUS, EDITOR-FULL); return }
+    len = next
+    caret += 1
+  }
+  store64(state, len)
+  store64(state + CARET, caret)
+  store64(WINDOW-MAIL + WINDOW-STATUS, EDITOR-CHANGED)
+  return
+}
+
+fn app-click-notes(state: Int, buf: Int, h: Int, mx: Int, my: Int) -> void {
+  if my < 6 || my >= h - 24 { return }
+  let len = load64(state)
+  let row = load64(state + TOP) + (my - 6) / 22
+  let p = 0
+  while row > 0 && p < len {
+    if load8(buf + p) == 10 { row -= 1 }
+    p += 1
+  }
+  let cell = load64(window-mono-glyph(32) + 16)
+  let col = 0
+  if mx >= 58 { col = load64(state + LEFT) + (mx - 58 + cell / 2) / cell }
+  store64(state + CARET, notes-at(buf, len, p, col))
+  store64(state + GOAL, -1)
+  return
+}
+
+fn editor-status(result: Int) -> Int {
+  if result == EDITOR-FULL { return desk-cstr-ptr("Buffer full") }
+  if result == EDITOR-STALE { return desk-cstr-ptr("File changed") }
+  if result == EDITOR-FAILED { return desk-cstr-ptr("Save failed") }
+  if result == EDITOR-READ-FAILED { return desk-cstr-ptr("Read failed") }
+  if result == EDITOR-LIMIT { return desk-cstr-ptr("Tab limit") }
+  if load8(WINDOW-MAIL + EDITOR-READONLY) != 0 { return desk-cstr-ptr("Read only") }
+  return desk-cstr-ptr("")
+}
+
+fn app-render-notes(state: Int, buf: Int, x: Int, y: Int, w: Int, h: Int, flags: Int) -> void {
+  let len = load64(state)
+  let caret = load64(state + CARET)
+  desk-fill(x, y, w, h, 0x1b1b1e)
+  let cell = load64(window-mono-glyph(32) + 16)
+  let rows = (h - 30) / 22
+  let cols = (w - 72) / cell
+  if rows < 1 || cols < 1 { return }
+  let line = 0
+  let p = 0
+  while p < caret {
+    if load8(buf + p) == 10 { line += 1 }
+    p += 1
+  }
+  let col = notes-column(buf, len, caret)
+  let top = load64(state + TOP)
+  let left = load64(state + LEFT)
+  if line < top { top = line }
+  if line >= top + rows { top = line - rows + 1 }
+  if col < left { left = col }
+  if col >= left + cols { left = col - cols + 1 }
+  store64(state + TOP, top)
+  store64(state + LEFT, left)
+  let row = 0
+  p = 0
+  while p <= len && row < top + rows {
+    let end = notes-end(buf, len, p)
+    if row >= top {
+      let ty = y + 6 + (row - top) * 22
+      let ink = 0x85858e
+      if row == line {
+        desk-fill(x, ty, w, 22, 0x29292e)
+        ink = 0xe4e4e7
+      }
+      desk-fmt-dec(desk-num-buf, row + 1)
+      desk-text-right(x + 40, ty + 4, desk-num-buf, 13, ink)
+      let at = notes-at(buf, len, p, left)
+      let c = 0
+      while at < end && c < cols {
+        let unit = text-utf8-unit(buf, at, end - at)
+        if unit == 0 { break }
+        if (unit >> 3) >= 32 { window-paint-glyph(x + 58 + c * cell, ty + 2, window-mono-glyph(unit >> 3), 0xe4e4e7) }
+        at += unit & 7
+        c += 1
+      }
+      if row == line && (flags & 1) != 0 {
+        desk-fill(x + 58 + (col - left) * cell, ty + 2, 2, 18, desk-accent())
+      }
+    }
+    p = end + 1
+    row += 1
+  }
+  let n = desk-cstr-copy(desk-num-buf, desk-cstr-ptr("Ln "), 8)
+  n += desk-fmt-dec(desk-num-buf + n, line + 1)
+  n += desk-cstr-copy(desk-num-buf + n, desk-cstr-ptr(", Col "), 8)
+  desk-fmt-dec(desk-num-buf + n, col + 1)
+  let info = desk-num-buf + 24
+  let words = text-word-count(buf, len)
+  n = desk-fmt-dec(info, words)
+  if words == 1 { n += desk-cstr-copy(info + n, desk-cstr-ptr(" word    "), 12) }
+  else { n += desk-cstr-copy(info + n, desk-cstr-ptr(" words    "), 12) }
+  n += desk-fmt-dec(info + n, len)
+  n += desk-cstr-copy(info + n, desk-cstr-ptr(" bytes"), 8)
+  let status = editor-status(load8(WINDOW-MAIL + EDITOR-RESULT))
+  if load8(status) != 0 {
+    n += desk-cstr-copy(info + n, desk-cstr-ptr("     "), 6)
+    desk-cstr-copy(info + n, status, 16)
+  }
+  let footer = y + h - 24
+  let width = w
+  if load8(WINDOW-MAIL + EDITOR-DIRTY) != 0 {
+    width -= 72
+    view-paint(VIEW-EDITOR-STATUS, x + width, footer, 72, 24, desk-cstr-ptr(""), desk-cstr-ptr(""), 0)
+    view-paint(VIEW-KEYCAP, x + width, footer + 2, 32, 20, desk-cstr-ptr("Ctrl"), 0, (flags >> 1) & 1)
+    view-paint(VIEW-KEYCAP, x + width + 35, footer + 2, 20, 20, desk-cstr-ptr("S"), 0, (flags >> 2) & 1)
+  }
+  view-paint(VIEW-EDITOR-STATUS, x, footer, width, 24, desk-num-buf, info, 0)
+  return
+}

@@ -1,13 +1,10 @@
 package space.app
 
-import "../text/text-edit.in"
 import "editor-tab.generated.in"
-import "editor-status.generated.in"
 
-const NOTES-MAX = 16384
+// The title strip identifies the host-authorized file, even for a hostile guest.
 struct EditorDocument {
   Int name
-  Int buf
   Int len
   Int original
   Int inode
@@ -15,16 +12,14 @@ struct EditorDocument {
   Int dirty
   Int status
   Int readonly
-  Int caret
-  Int top
-  Int left
-  Int goal
 }
 
 var documents: [EditorDocument] = array-repeat(EditorDocument {
   original: 0, inode: 0, created: 0,
-  name: 0, buf: 0, len: 0, dirty: 0, status: 0, readonly: 0, caret: 0, top: 0, left: 0, goal: -1
-}, FILES-MAX)
+  name: 0, len: 0, dirty: 0, status: 0, readonly: 0
+}, EDITOR-TABS)
+var editor-view: Int = 0
+var editor-originals: Int = 0
 var tab: Int = 0
 var tab-count: Int = 0
 var notes-check: Int = 0
@@ -35,9 +30,10 @@ fn notes-open(name: Int) -> void {
     if desk-cstr-eq(documents[i].name, name) != 0 { tab = i; return }
     i += 1
   }
-  if tab-count == FILES-MAX { desk-cstr-copy(documents[tab].status, desk-cstr-ptr("Tab limit"), 16); return }
-  let buf = desk-alloc(NOTES-MAX + 1)
-  let path = desk-alloc(FILES-NAME-LEN)
+  if tab-count == EDITOR-TABS { documents[tab].status = EDITOR-LIMIT; return }
+  let buf = editor-view + WINDOW-SIZE
+  let original = editor-originals + tab-count * (NOTES-MAX + FILES-NAME-LEN)
+  let path = original + NOTES-MAX
   desk-cstr-copy(path, name, FILES-NAME-LEN)
   let inode = sf-lookup-path(path)
   let created = 0
@@ -48,27 +44,22 @@ fn notes-open(name: Int) -> void {
     size = load64(addr + DSF-IN-SIZE)
   }
   let len = fs-read-file(path, buf, NOTES-MAX)
-  let status = desk-alloc(16)
-  store8(status, 0)
+  let status = 0
   let readonly = 0
   if len < 0 {
     len = 0
-    if inode >= 0 || tab-count != 0 { readonly = 1; desk-cstr-copy(status, desk-cstr-ptr("Read failed"), 16) }
+    if inode >= 0 || tab-count != 0 { readonly = 1; status = EDITOR-READ-FAILED }
   } else if len != size || len == NOTES-MAX || reader-is-binary(buf, len) != 0 {
     readonly = 1
-    desk-cstr-copy(status, desk-cstr-ptr("Read only"), 16)
   }
-  store8(buf + len, 0)
-  let original = 0
   if readonly == 0 {
-    original = desk-alloc(NOTES-MAX)
+    store8(buf + len, 0)
     desk-cstr-copy(original, buf, NOTES-MAX)
   }
   tab = tab-count
   documents[tab] = EditorDocument {
-    name: path, buf: buf, len: len, dirty: 0, status: status, readonly: readonly,
-    original: original, inode: inode, created: created,
-    caret: 0, top: 0, left: 0, goal: -1
+    name: path, len: len, dirty: 0, status: status, readonly: readonly,
+    original: original, inode: inode, created: created
   }
   tab-count += 1
   return
@@ -131,201 +122,51 @@ fn notes-unchanged() -> Int {
   return file-matches(doc.name, inode, doc.original)
 }
 
-fn notes-save() -> void {
+fn editor-request() -> void {
+  store8(editor-view + EDITOR-TAB, tab)
+  store8(editor-view + EDITOR-DIRTY, documents[tab].dirty)
+  store8(editor-view + EDITOR-READONLY, documents[tab].readonly)
+  store8(editor-view + EDITOR-RESULT, documents[tab].status)
+  return
+}
+
+fn editor-reply(op: Int, key: Int) -> void {
+  if wm-focused < 0 || windows[wm-focused].role != APP-NOTES { return }
+  if op == WINDOW-KEY && key == 14 { tab = (tab + 1) % tab-count; return }
+  if op == WINDOW-KEY && key == 16 { tab = (tab + tab-count - 1) % tab-count; return }
   let doc = documents[tab]
-  if doc.readonly != 0 || doc.dirty == 0 { return }
-  desk-dirty = 1
-  if notes-unchanged() == 0 {
-    desk-cstr-copy(doc.status, desk-cstr-ptr("File changed"), 16)
+  let action = load64(editor-view + WINDOW-STATUS)
+  let n = load64(editor-view + WINDOW-VALUE)
+  if action == EDITOR-CHANGED && op == WINDOW-KEY && doc.readonly == 0 && n >= 0 && n < NOTES-MAX {
+    documents[tab].dirty = 1
+    documents[tab].len = n
+    documents[tab].status = 0
     return
   }
-  desk-cstr-copy(doc.status, desk-cstr-ptr("Save failed"), 16)
-  if fs-write-file(doc.name, doc.buf, doc.len) < 0 { return }
+  if action == EDITOR-FULL { documents[tab].status = EDITOR-FULL; return }
+  if action != EDITOR-SAVE { return }
+  let buf = editor-view + WINDOW-SIZE
+  let save = editor-save-input(op, key, load64(editor-view + 16), load64(editor-view + 24))
+  if save == 0 || doc.readonly != 0 || doc.dirty == 0 || n != doc.len || reader-is-binary(buf, n) != 0 {
+    api-writeline(COM1, "desktop-sci: refused editor save")
+    return
+  }
+  if notes-unchanged() == 0 {
+    documents[tab].status = EDITOR-STALE
+    api-writeline(COM1, "desktop-sci: editor file changed")
+    return
+  }
+  documents[tab].status = EDITOR-FAILED
+  store8(buf + n, 0)
+  if fs-write-file(doc.name, buf, n) < 0 { return }
   let inode = sf-lookup-path(doc.name)
-  if file-matches(doc.name, inode, doc.buf) != 0 {
+  if file-matches(doc.name, inode, buf) != 0 {
     documents[tab].inode = inode
     documents[tab].created = load64(sf-inode-addr(inode) + DSF-IN-CTIME)
-    desk-cstr-copy(doc.original, doc.buf, NOTES-MAX)
+    desk-cstr-copy(doc.original, buf, NOTES-MAX)
     documents[tab].dirty = 0
-    store8(doc.status, 0)
+    documents[tab].status = 0
     files-scan-root()
   }
-  return
-}
-
-// Keep the caret at a byte boundary. A displayed column is one decoded cell.
-fn notes-next(pos: Int) -> Int {
-  if pos >= documents[tab].len { return documents[tab].len }
-  if text-utf8-bounded(documents[tab].buf, pos, documents[tab].len - pos) == 0 { return pos + 1 }
-  return pos + text-utf8-bytes
-}
-
-fn notes-start(pos: Int) -> Int {
-  let p = pos
-  while p > 0 && load8(documents[tab].buf + p - 1) != 10 { p -= 1 }
-  return p
-}
-
-fn notes-end(pos: Int) -> Int {
-  let p = pos
-  while p < documents[tab].len && load8(documents[tab].buf + p) != 10 { p += 1 }
-  return p
-}
-
-fn notes-column() -> Int {
-  let p = notes-start(documents[tab].caret)
-  let col = 0
-  while p < documents[tab].caret { p = notes-next(p); col += 1 }
-  return col
-}
-
-fn notes-at(start: Int, col: Int) -> Int {
-  let p = start
-  let i = 0
-  while i < col && p < documents[tab].len && load8(documents[tab].buf + p) != 10 {
-    p = notes-next(p)
-    i += 1
-  }
-  return p
-}
-
-fn notes-previous() -> Int {
-  let caret = documents[tab].caret
-  if caret == 0 { return 0 }
-  let p = notes-start(caret - 1)
-  while notes-next(p) < caret { p = notes-next(p) }
-  return p
-}
-
-fn app-key-notes(ch: Int) -> void {
-  if ch == 19 { notes-save(); return }
-  desk-dirty = 1
-  if ch == 14 { tab = (tab + 1) % tab-count; return }
-  if ch == 16 { tab = (tab + tab-count - 1) % tab-count; return }
-  let doc = documents[tab]
-  if ch == 128 || ch == 131 {
-    let goal = doc.goal
-    if goal < 0 { goal = notes-column(); documents[tab].goal = goal }
-    if ch == 128 {
-      let start = notes-start(doc.caret)
-      if start > 0 { documents[tab].caret = notes-at(notes-start(start - 1), goal) }
-    } else {
-      let end = notes-end(doc.caret)
-      if end < doc.len { documents[tab].caret = notes-at(end + 1, goal) }
-    }
-    return
-  }
-  documents[tab].goal = -1
-  if ch == 129 { documents[tab].caret = notes-previous(); return }
-  if ch == 130 { documents[tab].caret = notes-next(doc.caret); return }
-  if ch == 132 { documents[tab].caret = notes-start(doc.caret); return }
-  if ch == 133 { documents[tab].caret = notes-end(doc.caret); return }
-  if doc.readonly != 0 { return }
-  if ch == 8 || ch == 134 {
-    let start = doc.caret
-    let end = doc.caret
-    if ch == 8 { start = notes-previous() } else { end = notes-next(doc.caret) }
-    if start == end { return }
-    documents[tab].len = text-erase(doc.buf, doc.len, start, end)
-    documents[tab].caret = start
-  } else {
-    let out = ch
-    if out == 13 { out = 10 }
-    if out != 10 && (out < 32 || out >= 127) { return }
-    let len = text-insert-byte(doc.buf, doc.len, NOTES-MAX, doc.caret, out)
-    if len == doc.len { desk-cstr-copy(doc.status, desk-cstr-ptr("Buffer full"), 16); return }
-    documents[tab].len = len
-    documents[tab].caret = doc.caret + 1
-  }
-  documents[tab].dirty = 1
-  store8(doc.status, 0)
-  return
-}
-
-fn app-click-notes(x: Int, y: Int, w: Int, h: Int, mx: Int, my: Int) -> void {
-  let doc = documents[tab]
-  if doc.dirty != 0 && view-contains(x + w - 88, y + h - 24, 88, 24, mx, my) != 0 { notes-save(); return }
-  if my < y + 6 || my >= y + h - 24 { return }
-  let row = doc.top + (my - y - 6) / 22
-  let p = 0
-  while row > 0 && p < doc.len {
-    if load8(doc.buf + p) == 10 { row -= 1 }
-    p += 1
-  }
-  let cell = desk-mono-cell()
-  let col = 0
-  if mx >= x + 58 { col = doc.left + (mx - x - 58 + cell / 2) / cell }
-  documents[tab].caret = notes-at(p, col)
-  documents[tab].goal = -1
-  desk-dirty = 1
-  return
-}
-
-fn app-render-notes(x: Int, y: Int, w: Int, h: Int) -> void {
-  desk-fill(x, y, w, h, 0x1b1b1e)
-  let cell = desk-mono-cell()
-  let rows = (h - 30) / 22
-  let cols = (w - 72) / cell
-  if rows < 1 || cols < 1 { return }
-  let doc = documents[tab]
-  let line = 0
-  let p = 0
-  while p < doc.caret {
-    if load8(doc.buf + p) == 10 { line += 1 }
-    p += 1
-  }
-  let col = notes-column()
-  let top = doc.top
-  let left = doc.left
-  if line < top { top = line }
-  if line >= top + rows { top = line - rows + 1 }
-  if col < left { left = col }
-  if col >= left + cols { left = col - cols + 1 }
-  documents[tab].top = top
-  documents[tab].left = left
-  let row = 0
-  p = 0
-  while p <= doc.len && row < top + rows {
-    let end = notes-end(p)
-    if row >= top {
-      let ty = y + 6 + (row - top) * 22
-      let ink = 0x85858e
-      if row == line {
-        desk-fill(x, ty, w, 22, 0x29292e)
-        ink = 0xe4e4e7
-      }
-      desk-fmt-dec(desk-num-buf, row + 1)
-      desk-text-right(x + 40, ty + 4, desk-num-buf, 13, ink)
-      desk-text-mono(x + 58, ty + 2, doc.buf + notes-at(p, left), cols, 0xe4e4e7)
-      if row == line && wm-focused >= 0 && windows[wm-focused].role == APP-NOTES {
-        desk-fill(x + 58 + (col - left) * cell, ty + 2, 2, 18, desk-accent())
-      }
-    }
-    p = end + 1
-    row += 1
-  }
-  let n = desk-cstr-copy(desk-num-buf, desk-cstr-ptr("Ln "), 8)
-  n += desk-fmt-dec(desk-num-buf + n, line + 1)
-  n += desk-cstr-copy(desk-num-buf + n, desk-cstr-ptr(", Col "), 8)
-  desk-fmt-dec(desk-num-buf + n, col + 1)
-  let info = desk-num-buf + 24
-  let words = text-word-count(doc.buf, doc.len)
-  n = desk-fmt-dec(info, words)
-  if words == 1 { n += desk-cstr-copy(info + n, desk-cstr-ptr(" word    "), 12) }
-  else { n += desk-cstr-copy(info + n, desk-cstr-ptr(" words    "), 12) }
-  n += desk-fmt-dec(info + n, doc.len)
-  n += desk-cstr-copy(info + n, desk-cstr-ptr(" bytes"), 8)
-  if load8(doc.status) != 0 {
-    n += desk-cstr-copy(info + n, desk-cstr-ptr("     "), 6)
-    desk-cstr-copy(info + n, doc.status, 16)
-  }
-  let footer = y + h - 24
-  let width = w
-  if doc.dirty != 0 {
-    width -= 72
-    view-paint(VIEW-EDITOR-STATUS, x + width, footer, 72, 24, desk-cstr-ptr(""), desk-cstr-ptr(""), 0)
-    ctrl-shortcut(APP-NOTES, x + width, footer + 2, desk-cstr-ptr("S"), shortcut-hover(APP-NOTES, x + w - 88, footer, 88, 24))
-  }
-  view-paint(VIEW-EDITOR-STATUS, x, footer, width, 24, desk-num-buf, info, 0)
   return
 }

@@ -61,6 +61,7 @@ fn window-map-font(domain: Int) -> void {
 }
 
 fn window-revoke(slot: Int) -> void {
+  if slot == window-editor-slot { mem-fill64(window-editor-buffers, 0, EDITOR-TABS * NOTES-MAX / 8) }
   let snapshot = load64(slot + WINDOW-FILE-PAGE)
   if snapshot != 0 { mem-fill64(snapshot, 0, 512) }
   store64(slot + 32, 0)

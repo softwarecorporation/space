@@ -23,6 +23,8 @@ const WINDOW-STACK-FRAMES = 96
 var window-tasks-slot: Int = 0
 var window-terminal-slot: Int = 0
 var window-files-slot: Int = 0
+var window-editor-slot: Int = 0
+var window-editor-buffers: Int = 0
 
 fn window-load(kind: Int, base: Int, name: Int) -> Int {
   let image = boot-image-find(kind)
@@ -76,7 +78,13 @@ fn window-load(kind: Int, base: Int, name: Int) -> Int {
     store64(slot + WINDOW-FILE-PAGE, snapshot)
     domain-map-user-readonly(domain, WINDOW-SNAPSHOT, snapshot)
   }
-  if load64(slot + WINDOW-FILE-PAGE) != 0 || kind == BOOT-IMAGE-WINDOW-TERMINAL { window-map-mono(domain) }
+  if kind == BOOT-IMAGE-WINDOW-EDITOR {
+    window-editor-buffers = (alloc(EDITOR-TABS * NOTES-MAX + 4095) + 4095) & -4096
+    for i in 0..(EDITOR-TABS * NOTES-MAX / 4096) {
+      domain-map-user-data(domain, EDITOR-DATA + i * 4096, window-editor-buffers + i * 4096)
+    }
+  }
+  if load64(slot + WINDOW-FILE-PAGE) != 0 || kind == BOOT-IMAGE-WINDOW-TERMINAL || kind == BOOT-IMAGE-WINDOW-EDITOR { window-map-mono(domain) }
   for i in 0..WINDOW-PAGES {
     let page = frame-alloc()
     store64(slot + WINDOW-STACK-FRAMES + i * 8, page)
@@ -157,6 +165,15 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
         }
       }
     }
+  } else if kind == BOOT-IMAGE-WINDOW-EDITOR {
+    if op == WINDOW-PREVIEW || op == WINDOW-EVALUATE { return -1 }
+    if message > COMP-HEAP-VIRT + COMP-HEAP-SIZE - WINDOW-SIZE - NOTES-MAX { return -1 }
+    if load8(message + EDITOR-TAB) >= EDITOR-TABS { return -1 }
+    if op == WINDOW-OPEN || op == WINDOW-SET {
+      let count = load64(message + 8)
+      if count < 0 || count > NOTES-MAX { return -1 }
+    }
+    slot = window-editor-slot
   } else if kind != BOOT-IMAGE-WINDOW-CALC {
     if op == WINDOW-PREVIEW || op == WINDOW-EVALUATE || op == WINDOW-SET { return -1 }
     if kind == BOOT-IMAGE-WINDOW-RADIX { slot = window-radix-slot }
@@ -216,6 +233,9 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     } else if kind == BOOT-IMAGE-WINDOW-MONITOR {
       window-monitor-slot = window-load(kind, 0x68000000, "System Monitor")
       slot = window-monitor-slot
+    } else if kind == BOOT-IMAGE-WINDOW-EDITOR {
+      window-editor-slot = window-load(kind, 0x63000000, "Text Editor")
+      slot = window-editor-slot
     } else if kind == BOOT-IMAGE-WINDOW-TASKS {
       window-tasks-slot = window-load(kind, 0x67000000, "Tasks")
       slot = window-tasks-slot
@@ -266,6 +286,14 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     if kind == BOOT-IMAGE-WINDOW-CLOCKS { store64(mail + WINDOW-TICKS, ticks-now()) }
   }
   mem-copy64(mail, message, 8)
+  let editor = 0
+  if kind == BOOT-IMAGE-WINDOW-EDITOR {
+    editor = window-editor-buffers + load8(message + EDITOR-TAB) * NOTES-MAX
+    if op == WINDOW-OPEN || op == WINDOW-SET {
+      mem-fill64(editor, 0, NOTES-MAX / 8)
+      memcpy(editor, message + WINDOW-SIZE, load64(message + 8))
+    }
+  }
   if kind == BOOT-IMAGE-WINDOW-TERMINAL && op == WINDOW-DRAW {
     mem-copy64(mail + WINDOW-SIZE, message + WINDOW-SIZE, load64(message + 8) * TERM-LINE-LEN / 8)
   }
@@ -317,6 +345,12 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     if op == WINDOW-OPEN { store64(slot + 32, parent) }
     if load64(slot + 32) == parent { store64(component + 56, 1) }
     mem-copy64(message + WINDOW-STATUS, mail + WINDOW-STATUS, 2)
+    if kind == BOOT-IMAGE-WINDOW-EDITOR && load64(mail + WINDOW-STATUS) == EDITOR-SAVE {
+      let n = load64(mail + WINDOW-VALUE)
+      if n >= 0 && n < NOTES-MAX && editor-save-input(op, load64(message + 8), w, h) != 0 {
+        memcpy(message + WINDOW-SIZE, editor, n)
+      }
+    }
     if kind == BOOT-IMAGE-WINDOW-TASKS && (op == WINDOW-KEY || op == WINDOW-CLICK) && load64(mail + WINDOW-STATUS) == TASKS-APPEND {
       mem-copy64(message + 8, mail + TASKS-ROWS, TASKS-INPUT-MAX / 8)
     }

@@ -30,6 +30,7 @@ PROFILES = {
     'tasks': ('space.app/Tasks', 'tasks-entry'),
     'terminal': ('space.app/Terminal', 'terminal-entry'),
     'files': ('space.app/Files', 'files-entry'),
+    'editor': ('space.app/TextEditor', 'editor-entry'),
 }
 
 

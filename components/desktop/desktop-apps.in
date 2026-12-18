@@ -1,6 +1,5 @@
 package space.app
 
-import "keycap.generated.in"
 import "window-files-controls.in"
 import "desktop-calendar.in"
 import "desktop-editor.in"
@@ -225,8 +224,8 @@ fn apps-init() -> void {
   files-scan-root()
 
   notes-check = desk-alloc(NOTES-MAX)
-  tab-count = 0
-  notes-open(desk-cstr-ptr("notes.txt"))
+  editor-view = desk-alloc(WINDOW-SIZE + NOTES-MAX)
+  editor-originals = desk-alloc(EDITOR-TABS * (NOTES-MAX + FILES-NAME-LEN))
 
   calc-view = desk-alloc(WINDOW-SIZE)
   radix-view = desk-alloc(WINDOW-SIZE)
@@ -420,8 +419,10 @@ fn files-can-edit() -> Int {
 
 fn files-edit-selected() -> void {
   if files-can-edit() == 0 { return }
+  if wm-open-app(APP-NOTES) < 0 { return }
+  let before = tab-count
   notes-open(files-names + files-sel * FILES-NAME-LEN)
-  wm-open-app(APP-NOTES)
+  if tab-count > before { window-event(APP-NOTES, WINDOW-SET, documents[tab].len, 0) }
   return
 }
 
@@ -433,14 +434,6 @@ fn shortcut-hover(role: Int, x: Int, y: Int, w: Int, h: Int) -> Int {
   let hit = wm-hit-test(ptr-x, ptr-y)
   if hit < 0 || windows[hit].role != role { return 0 }
   return 1
-}
-
-fn ctrl-shortcut(role: Int, x: Int, y: Int, key: Int, hover: Int) -> void {
-  let held = hover
-  if kbd-ctrl != 0 && wm-focused >= 0 && windows[wm-focused].role == role { held = 1 }
-  view-paint(VIEW-KEYCAP, x, y, 32, 20, desk-cstr-ptr("Ctrl"), 0, held)
-  view-paint(VIEW-KEYCAP, x + 35, y, 20, 20, key, 0, hover)
-  return
 }
 
 fn files-apply() -> void {
@@ -493,6 +486,7 @@ var calc-query: Int = 0
 
 fn window-message(role: Int) -> Int {
   if role == APP-FILES { return files-view }
+  if role == APP-NOTES { return editor-view }
   if role == APP-READER { return reader-view }
   if role == APP-HEX { return hex-view }
   if role == APP-RADIX { return radix-view }
@@ -508,6 +502,7 @@ fn window-message(role: Int) -> Int {
 
 fn window-kind(role: Int) -> Int {
   if role == APP-FILES { return BOOT-IMAGE-WINDOW-FILES }
+  if role == APP-NOTES { return BOOT-IMAGE-WINDOW-EDITOR }
   if role == APP-READER { return BOOT-IMAGE-WINDOW-READER }
   if role == APP-HEX { return BOOT-IMAGE-WINDOW-HEX }
   if role == APP-RADIX { return BOOT-IMAGE-WINDOW-RADIX }
@@ -539,6 +534,14 @@ fn window-event(role: Int, op: Int, key: Int, text: Int) -> void {
     store64(message + 8, (rtc-year * 10000 + rtc-month * 100 + rtc-day) << 32)
   } else { store64(message + 8, key) }
   if text != 0 { desk-cstr-copy(message + 16, text, 64) }
+  if role == APP-NOTES {
+    if op == WINDOW-OPEN {
+      tab-count = 0
+      notes-open(desk-cstr-ptr("notes.txt"))
+      store64(message + 8, documents[tab].len)
+    }
+    editor-request()
+  }
   if role == APP-READER && (op == WINDOW-OPEN || op == WINDOW-SET) { reader-load(message) }
   if role == APP-HEX && (op == WINDOW-OPEN || op == WINDOW-SET) { hex-load(message) }
   if role == APP-TASKS {
@@ -553,6 +556,7 @@ fn window-event(role: Int, op: Int, key: Int, text: Int) -> void {
   }
   let rc = sci-window-call(window-kind(role), message)
   if rc == 0 && role == APP-FILES && (op == WINDOW-KEY || op == WINDOW-CLICK) { files-apply() }
+  if role == APP-NOTES && rc == 0 && (op == WINDOW-KEY || op == WINDOW-CLICK) { editor-reply(op, key) }
   if role == APP-TERMINAL {
     if op == WINDOW-OPEN || op == WINDOW-CLOSE || rc != 0 { store8(term-input, 0) }
     else if op == WINDOW-KEY {
@@ -600,6 +604,14 @@ fn window-render(role: Int, cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   let message = window-message(role)
   store64(message, WINDOW-DRAW)
   let arg = 0
+  if role == APP-NOTES {
+    editor-request()
+    if wm-focused >= 0 && windows[wm-focused].role == APP-NOTES {
+      arg = 1
+      if kbd-ctrl != 0 { arg |= 2 }
+    }
+    if shortcut-hover(APP-NOTES, cx + cw - 88, cy + ch - 24, 88, 24) != 0 { arg |= 6 }
+  }
   if role == APP-TERMINAL { arg = term-line-count }
   if role == APP-CLOCK || role == APP-CALENDAR { arg = (rtc-year * 10000 + rtc-month * 100 + rtc-day) << 32 }
   if role == APP-CLOCK { arg |= rtc-hour * 3600 + rtc-min * 60 + rtc-sec }
@@ -659,20 +671,17 @@ fn window-click(role: Int, cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int)
 // ============================================================================
 
 fn app-render(role: Int, cx: Int, cy: Int, cw: Int, ch: Int) -> void {
-  if role == APP-NOTES { app-render-notes(cx, cy, cw, ch); return }
   if window-kind(role) != 0 { window-render(role, cx, cy, cw, ch); return }
   return
 }
 
 fn app-click(role: Int, cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> void {
-  if role == APP-NOTES { app-click-notes(cx, cy, cw, ch, mx, my); return }
   if role == APP-HEX { hex-click(mx - cx, my - cy, ch); return }
   if window-kind(role) != 0 { window-click(role, cx, cy, cw, ch, mx, my); return }
   return
 }
 
 fn app-key(role: Int, ch: Int) -> void {
-  if role == APP-NOTES { app-key-notes(ch); return }
   if window-kind(role) != 0 { window-event(role, WINDOW-KEY, ch, 0); return }
   return
 }

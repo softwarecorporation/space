@@ -110,6 +110,9 @@ python3 "$SCRIPT_DIR/pack-spdp-sci.py" --profile terminal "$BUILD_DIR/window-ter
   "$BUILD_DIR/window-terminal.raw.component-metadata.json" "$BUILD_DIR/window-terminal.sci"
 python3 "$SCRIPT_DIR/pack-spdp-sci.py" --profile files "$BUILD_DIR/window-files.raw.sci" \
   "$BUILD_DIR/window-files.raw.component-metadata.json" "$BUILD_DIR/window-files.sci"
+sci "$SPACE_DIR/components/desktop/window-editor.in" editor-entry 0x63000000 "$BUILD_DIR/window-editor.raw.sci"
+python3 "$SCRIPT_DIR/pack-spdp-sci.py" --profile editor "$BUILD_DIR/window-editor.raw.sci" \
+  "$BUILD_DIR/window-editor.raw.component-metadata.json" "$BUILD_DIR/window-editor.sci"
 
 echo "[3/3] Compiling kernels and assembling images..."
 "$IN" compile --path "$SPACE_DIR/kernel/kernel-root.in" --entry kernel-entry --emit boot \
@@ -129,7 +132,8 @@ python3 "$SCRIPT_DIR/pack-sci-image.py" "$BUILD_DIR/kernel-standard.bin" "$BUILD
   "56:$BUILD_DIR/window-clocks.sci" "57:$BUILD_DIR/window-calendar.sci" \
   "58:$BUILD_DIR/window-reader.sci" "59:$BUILD_DIR/window-graph.sci" "60:$BUILD_DIR/window-hex.sci" "61:$BUILD_DIR/window-monitor.sci" \
   "62:$BUILD_DIR/window-tasks.sci" \
-  "63:$BUILD_DIR/window-settings.sci" "64:$BUILD_DIR/window-terminal.sci" "65:$BUILD_DIR/window-files.sci"
+  "63:$BUILD_DIR/window-settings.sci" "64:$BUILD_DIR/window-terminal.sci" \
+  "65:$BUILD_DIR/window-files.sci" "66:$BUILD_DIR/window-editor.sci"
 
 "$IN" compile --path "$SPACE_DIR/kernel/kernel-root-minimal.in" --entry kernel-entry --emit boot \
   --trampoline "$BUILD_DIR/trampoline.bin" \

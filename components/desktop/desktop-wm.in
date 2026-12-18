@@ -131,6 +131,7 @@ fn wm-refocus-top() -> void {
 }
 
 fn wm-seat-focus() -> void {
+  wm-seat-role(APP-NOTES)
   wm-seat-role(APP-CALC)
   wm-seat-role(APP-RADIX)
   wm-seat-role(APP-CLOCK)

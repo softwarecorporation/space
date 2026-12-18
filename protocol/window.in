@@ -46,6 +46,28 @@ const TASKS-READONLY = 3
 const TERM-MAX-LINES = 18
 const TERM-LINE-LEN = 88
 const TERM-INPUT-MAX = 80
+// Editor OPEN/SET seed one host-selected private tab. Only a save reply
+// to focused input may return bytes, from that same tab, never a pointer.
+const EDITOR-TABS = 16
+const NOTES-MAX = 16384
+const EDITOR-DATA = 0x40010000
+const EDITOR-TAB = 60
+const EDITOR-DIRTY = 61
+const EDITOR-READONLY = 62
+const EDITOR-RESULT = 63
+const EDITOR-CHANGED = 1
+const EDITOR-SAVE = 2
+const EDITOR-FULL = 3
+const EDITOR-STALE = 4
+const EDITOR-FAILED = 5
+const EDITOR-READ-FAILED = 6
+const EDITOR-LIMIT = 7
+
+fn editor-save-input(op: Int, arg: Int, w: Int, h: Int) -> Int {
+  if op == WINDOW-KEY && arg == 19 { return 1 }
+  if op == WINDOW-CLICK && (arg >> 32) >= w - 88 && (arg & 0xFFFFFFFF) >= h - 24 { return 1 }
+  return 0
+}
 // Graph draw: signed row count followed by up to 63 records. Each holds
 // domain/state (u32), object/realm IDs (u64) and a 32-byte terminated name.
 const WINDOW-GRAPH-COUNT = 112
