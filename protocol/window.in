@@ -60,6 +60,24 @@ const HEX-LIMIT = 512
 const HEX-FILES = 16
 const HEX-NAME = 32
 const HEX-SIZE = 1024 // 512 data bytes and sixteen 32-byte names
+// Files draw: count, selection, action flags and preview length precede
+// a read-only snapshot of the directory and selected preview.
+const FILES-NAMES-OFF = 0
+const FILES-SIZES-OFF = 512
+const FILES-TYPES-OFF = 640
+const FILES-PREVIEW-OFF = 704
+const FILES-SNAPSHOT-SIZE = 1216
+
+fn files-visible-rows(ch: Int) -> Int {
+  if ch < 107 { return 0 }
+  return (ch - 67) / 40
+}
+
+fn files-first-row(rows: Int, selected: Int) -> Int {
+  if rows > 0 && selected >= rows { return selected - rows + 1 }
+  return 0
+}
+
 const WINDOW-SNAPSHOT = 0x40009000
 const WINDOW-MONO = 0x72000000
 const MONO-GLYPH = 512

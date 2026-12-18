@@ -22,6 +22,7 @@ const WINDOW-FILE-PAGE = 88
 const WINDOW-STACK-FRAMES = 96
 var window-tasks-slot: Int = 0
 var window-terminal-slot: Int = 0
+var window-files-slot: Int = 0
 
 fn window-load(kind: Int, base: Int, name: Int) -> Int {
   let image = boot-image-find(kind)
@@ -70,7 +71,7 @@ fn window-load(kind: Int, base: Int, name: Int) -> Int {
   domain-map-user-data(domain, WINDOW-MAIL, load64(slot + 16))
   domain-map-user-data(domain, WINDOW-STATE, load64(slot + 24))
   store64(slot + WINDOW-FILE-PAGE, 0)
-  if kind == BOOT-IMAGE-WINDOW-READER || kind == BOOT-IMAGE-WINDOW-HEX {
+  if kind == BOOT-IMAGE-WINDOW-READER || kind == BOOT-IMAGE-WINDOW-HEX || kind == BOOT-IMAGE-WINDOW-FILES {
     let snapshot = frame-alloc()
     store64(slot + WINDOW-FILE-PAGE, snapshot)
     domain-map-user-readonly(domain, WINDOW-SNAPSHOT, snapshot)
@@ -166,6 +167,14 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     else if kind == BOOT-IMAGE-WINDOW-TASKS {
       if message > COMP-HEAP-VIRT + COMP-HEAP-SIZE - TASKS-SIZE { return -1 }
       slot = window-tasks-slot
+    } else if kind == BOOT-IMAGE-WINDOW-FILES {
+      if op == WINDOW-DRAW {
+        if message > COMP-HEAP-VIRT + COMP-HEAP-SIZE - WINDOW-SIZE - FILES-SNAPSHOT-SIZE { return -1 }
+        let n = load8(message + 8)
+        let sel = load8(message + 9)
+        if n > HEX-FILES || (sel != 0 && sel >= n) || load16(message + 14) > HEX-LIMIT { return -1 }
+      }
+      slot = window-files-slot
     } else if kind == BOOT-IMAGE-WINDOW-TERMINAL {
       if op == WINDOW-DRAW {
         let lines = load64(message + 8)
@@ -210,6 +219,9 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     } else if kind == BOOT-IMAGE-WINDOW-TASKS {
       window-tasks-slot = window-load(kind, 0x67000000, "Tasks")
       slot = window-tasks-slot
+    } else if kind == BOOT-IMAGE-WINDOW-FILES {
+      window-files-slot = window-load(kind, 0x64000000, "Files")
+      slot = window-files-slot
     } else {
       window-terminal-slot = window-load(kind, 0x65000000, "Terminal")
       slot = window-terminal-slot
@@ -266,7 +278,20 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     store64(mail + MONITOR-FREE, mem-heap-free() / 1048576)
   }
   let snapshot = load64(slot + WINDOW-FILE-PAGE)
-  if snapshot != 0 && (op == WINDOW-OPEN || op == WINDOW-SET) {
+  if kind == BOOT-IMAGE-WINDOW-FILES && op == WINDOW-DRAW {
+    mem-fill64(snapshot, 0, 512)
+    let src = message + WINDOW-SIZE
+    let n = load8(message + 8)
+    for i in 0..n {
+      let pos = i * HEX-NAME
+      let len = 0
+      while len < HEX-NAME - 1 && load8(src + pos + len) != 0 { len += 1 }
+      memcpy(snapshot + pos, src + pos, len)
+    }
+    memcpy(snapshot + FILES-SIZES-OFF, src + FILES-SIZES-OFF, n * 8)
+    memcpy(snapshot + FILES-TYPES-OFF, src + FILES-TYPES-OFF, n * 4)
+    memcpy(snapshot + FILES-PREVIEW-OFF, src + FILES-PREVIEW-OFF, load16(message + 14))
+  } else if snapshot != 0 && (op == WINDOW-OPEN || op == WINDOW-SET) {
     mem-fill64(snapshot, 0, 512)
     let count = load64(message + 8)
     if count > 0 { memcpy(snapshot, message + WINDOW-SIZE, count) }

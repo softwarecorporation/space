@@ -29,6 +29,7 @@ PROFILES = {
     'hex': ('space.app/HexInspector', 'hex-entry'),
     'tasks': ('space.app/Tasks', 'tasks-entry'),
     'terminal': ('space.app/Terminal', 'terminal-entry'),
+    'files': ('space.app/Files', 'files-entry'),
 }
 
 

@@ -1,0 +1,180 @@
+package space.app
+
+import "../../protocol/window.in"
+import "../text/text-utf8.in"
+import "../crepus-view.in"
+import "window-paint.in"
+import "window-view.in"
+import "keycap.generated.in"
+import "window-files-controls.in"
+import "files-range.generated.in"
+
+component Files {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+  capability memory: PixelMemory(map)
+  capability display: PixelDisplay(present)
+  export entry: FilesEntry
+}
+
+interface FilesEntry { fn files-entry(mail: Int) -> Int }
+
+fn files-actions(x: Int, y: Int, w: Int, mail: Int) -> void {
+  if w < 320 || load8(mail + 8) == 0 { return }
+  let open-x = x + w - 208
+  view-paint(VIEW-FILES-OPEN, open-x, y, 54, 26, desk-cstr-ptr("Open"), 0, 0)
+  view-paint(VIEW-KEYCAP, open-x + 52, y + 3, 44, 20, desk-cstr-ptr("Enter"), 0, load8(mail + 11))
+  if w >= 416 && load8(mail + 10) != 0 {
+    let edit-x = open-x - 108
+    let hover = load8(mail + 12)
+    view-paint(VIEW-FILES-EDIT, edit-x, y, 44, 26, desk-cstr-ptr("Edit"), 0, 0)
+    view-paint(VIEW-KEYCAP, edit-x + 42, y + 3, 32, 20, desk-cstr-ptr("Ctrl"), 0, hover | load8(mail + 13))
+    view-paint(VIEW-KEYCAP, edit-x + 77, y + 3, 20, 20, desk-cstr-ptr("E"), 0, hover)
+  }
+  return
+}
+
+fn files-entry(mail: Int) -> Int {
+  let op = load64(mail)
+  if op == WINDOW-OPEN { return 0 }
+  if op == WINDOW-KEY || op == WINDOW-CLICK {
+    store64(mail + WINDOW-STATUS, files-intent(mail))
+    return 0
+  }
+  if op != WINDOW-DRAW { return -1 }
+  let cx = 0
+  let cy = 0
+  let cw = load64(mail + 16)
+  let ch = load64(mail + 24)
+  let files-count = load8(mail + 8)
+  let files-sel = load8(mail + 9)
+  let files-names = WINDOW-SNAPSHOT + FILES-NAMES-OFF
+  let files-sizes = WINDOW-SNAPSHOT + FILES-SIZES-OFF
+  let files-types = WINDOW-SNAPSHOT + FILES-TYPES-OFF
+  let files-preview = WINDOW-SNAPSHOT + FILES-PREVIEW-OFF
+  let files-preview-len = load16(mail + 14)
+  let cell = load64(window-mono-glyph(32) + 16)
+  let sb-w = 172
+  if cw < 560 { sb-w = 136 }
+  desk-fill(cx, cy, sb-w, ch, app-sidebar-bg())
+  desk-fill(cx + sb-w, cy, cw - sb-w, ch, app-bg())
+  desk-vline(cx + sb-w, cy, ch, app-border())
+
+  // Sidebar Places
+  desk-text(cx + 16, cy + 16, desk-cstr-ptr("PLACES"), 12, app-muted())
+  desk-fill-rrect(cx + 10, cy + 38, sb-w - 20, 34, 8, app-card-bg())
+  desk-fill-rrect(cx + 10, cy + 44, 3, 22, 2, desk-accent())
+  desk-text(cx + 24, cy + 47, desk-cstr-ptr("Home  /"), 14, app-fg())
+  desk-text(cx + 24, cy + 84, desk-cstr-ptr("Documents"), 14, app-muted())
+  if ch >= 224 { desk-text(cx + 24, cy + 116, desk-cstr-ptr("SpaciousFS"), 14, app-muted()) }
+
+  // Action buttons in sidebar bottom
+  let by = cy + ch - 84
+  desk-fill-rrect(cx + 12, by, sb-w - 24, 32, 8, desk-accent())
+  desk-text-center(cx + 12, by + 8, sb-w - 24, desk-cstr-ptr("+ New File"), 14, UI-INK)
+  desk-fill-rrect(cx + 12, by + 40, sb-w - 24, 30, 8, app-card-bg())
+  desk-stroke-rrect(cx + 12, by + 40, sb-w - 24, 30, 8, app-border())
+  desk-text-center(cx + 12, by + 47, sb-w - 24, desk-cstr-ptr("Delete Selected"), 13, 0x00CCCCD2)
+
+  // Main content split: file list + preview pane
+  let mx = cx + sb-w + 16
+  let mw = cw - sb-w - 32
+  let list-w = (mw * 52) / 100
+  if list-w < 200 { list-w = mw }
+
+  // Breadcrumb bar
+  desk-fill-rrect(mx, cy + 12, mw, 34, 8, app-card-bg())
+  desk-text(mx + 14, cy + 21, desk-cstr-ptr("SpaciousFS  /"), 14, app-fg())
+  files-actions(mx, cy + 16, mw, mail)
+  let rows = files-visible-rows(ch)
+  let first = files-first-row(rows, files-sel)
+  let end = first + rows
+  if end > files-count { end = files-count }
+  let buf = WINDOW-STATE
+  if rows > 0 && rows < files-count {
+    let p = desk-fmt-dec(buf, first + 1)
+    store8(buf + p, 45)
+    p += 1
+    p += desk-fmt-dec(buf + p, end)
+    p += desk-cstr-copy(buf + p, desk-cstr-ptr(" of "), 5)
+    desk-fmt-dec(buf + p, files-count)
+  } else {
+    let p = desk-fmt-dec(buf, files-count)
+    if files-count == 1 { desk-cstr-copy(buf + p, desk-cstr-ptr(" item"), 6) }
+    else { desk-cstr-copy(buf + p, desk-cstr-ptr(" items"), 7) }
+  }
+  view-paint(VIEW-FILES-RANGE, mx + mw - 96, cy + 16, 82, 26, buf, 0, 0)
+
+  // File rows
+  let ry = cy + 58
+  let i = first
+  while i < end {
+    let nm = files-names + i * HEX-NAME
+    let sz = load64(files-sizes + i * 8)
+    let ty = load32(files-types + i * 4)
+    if i == files-sel {
+      desk-fill-rrect(mx, ry, list-w, 36, 8, desk-accent())
+    } else if (i & 1) == 1 {
+      desk-fill-rrect(mx, ry, list-w, 36, 6, app-card-bg())
+    }
+    let ic-col = 0x9C9CA0
+    if ty != 2 { ic-col = 0xDCDCE0 }
+    if i == files-sel { ic-col = UI-INK }
+    desk-fill-rrect(mx + 10, ry + 9, 16, 18, 3, ic-col)
+    let fg = app-fg()
+    if i == files-sel { fg = UI-INK }
+    desk-text(mx + 34, ry + 10, nm, 14, fg)
+    let sz-col = app-muted()
+    if i == files-sel { sz-col = UI-INK }
+    desk-fmt-dec(buf, sz)
+    desk-text(mx + list-w - 58, ry + 11, buf, 13, sz-col)
+    desk-text(mx + list-w - 22, ry + 11, desk-cstr-ptr("B"), 13, sz-col)
+    ry += 40
+    i += 1
+  }
+
+  // Right preview card
+  if mw - list-w > 180 {
+    let px = mx + list-w + 14
+    let pw = mw - list-w - 14
+    let py = cy + 58
+    let ph = ch - 72
+    desk-fill-rrect(px, py, pw, ph, 10, app-card-bg())
+    desk-stroke-rrect(px, py, pw, ph, 10, app-border())
+    desk-text(px + 14, py + 14, desk-cstr-ptr("PREVIEW"), 12, app-muted())
+    if files-count > 0 && files-sel < files-count {
+      let sn = files-names + files-sel * HEX-NAME
+      desk-text(px + 14, py + 34, sn, 15, app-fg())
+      desk-hline(px + 14, py + 58, pw - 28, app-border())
+      let pos = 0
+      let ly = py + 70
+      let max-ch = (pw - 28) / cell
+      while max-ch > 0 && pos < files-preview-len && ly + 20 < py + ph - 12 {
+        let st = pos
+        let cells = 0
+        let word = st
+        let prefix = 0
+        while pos < files-preview-len && cells < max-ch && load8(files-preview + pos) != 10 {
+          let cp = text-utf8-unit(files-preview, pos, files-preview-len - pos)
+          pos += cp & 7
+          if (cp >> 3) == 32 { word = pos; prefix = cells }
+          cells += 1
+        }
+        if pos < files-preview-len {
+          let next = load8(files-preview + pos)
+          if next == 10 || next == 32 { pos += 1 }
+          else if word > st && prefix > 0 { pos = word; cells = prefix }
+        }
+        let offset = st
+        for col in 0..cells {
+          let unit = text-utf8-unit(files-preview, offset, files-preview-len - offset)
+          window-paint-glyph(px + 14 + col * cell, ly, window-mono-glyph(unit >> 3), app-fg())
+          offset += unit & 7
+        }
+        ly += 20
+      }
+    }
+  }
+  return window-commit(cw, ch)
+}

@@ -142,6 +142,7 @@ fn wm-seat-focus() -> void {
   wm-seat-role(APP-TASKS)
   wm-seat-role(APP-TERMINAL)
   wm-seat-role(APP-SETTINGS)
+  wm-seat-role(APP-FILES)
   return
 }
 

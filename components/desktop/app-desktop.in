@@ -514,6 +514,7 @@ fn app-desktop-entry(cap-info: Int) -> Int {
   if wm-find-role(APP-TASKS) >= 0 { window-event(APP-TASKS, WINDOW-CLOSE, 0, 0) }
   if wm-find-role(APP-TERMINAL) >= 0 { window-event(APP-TERMINAL, WINDOW-CLOSE, 0, 0) }
   if wm-find-role(APP-SETTINGS) >= 0 { window-event(APP-SETTINGS, WINDOW-CLOSE, 0, 0) }
+  if wm-find-role(APP-FILES) >= 0 { window-event(APP-FILES, WINDOW-CLOSE, 0, 0) }
   api-writeline(COM1, "desktop-sci: exited")
   return result
 }

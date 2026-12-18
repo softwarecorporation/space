@@ -335,6 +335,7 @@ def check_shells(args, short_tiles):
                 send_and_wait_frame(f"desktop {shell}\n".encode(), "desktop-sci: frame ready")
                 pointer = (960, 540)
                 send_and_wait_frame(search, "focus=Files ws=0 placement=0 selected=0")
+                send_and_wait_frame(b"#", "desktop-sci: refused Files request")
                 send_and_wait_frame(b"\r", "hex=0 bytes=40")
                 rows = (x + 270, y + 94, 410, 108)
                 binary = shot(f"{shell}-hex-binary").region(*rows)
@@ -351,6 +352,13 @@ def check_shells(args, short_tiles):
                     click(close_x, y + 16, "focus=Files")
                     send_and_wait_frame(b"\r", "hex=0 bytes=40")
                     shot(f"{shell}-hex-recovered", lambda f: f.region(*rows) == binary)
+                click(close_x, y + 16, "focus=Files")
+                send_and_wait_frame(b"!" if shell == "orbit" else b"@", "window: CPL3 activation aborted")
+                wait_for(serial, buf, "focus=Files", timeout=10)
+                send_and_wait_frame(b"\r", "focus=Files")
+                click(1082 if shell == "orbit" else 1888, 456 if shell == "orbit" else 64, "focus=")
+                send_and_wait_frame(b"\x0fREADME.md\r" if shell == "orbit" else b"\t" + b"\x08" * 9 + b"/README.md\r", "focus=Files")
+                send_and_wait_frame(b"\r", "read=89 scroll=0")
                 send_and_wait_frame(b"\x11", "desktop-sci: exited")
             send_and_wait_frame(b"desktop alpenglowed\n", "desktop-sci: frame ready")
             pointer = (960, 540)
@@ -408,6 +416,9 @@ def check_shells(args, short_tiles):
                 click(switch_x, y + 156, f"desktop-sci: switched mode={target}")
                 send_and_wait_frame(b"\x11", "desktop-sci: exited")
             trace = (out_dir / "interrupts.log").read_text()
+            for error, address in (("0007", "40009000"), ("0004", "65000040")):
+                assert any(f"v=0e e={error} i=0 cpl=3 IP=001b:0000000064" in line and f"CR2=00000000{address}" in line
+                           for line in trace.splitlines()), f"missing Files denial at {address}"
             assert any("v=0e e=0004 i=0 cpl=3 IP=001b:0000000065" in line and "CR2=0000000067000040" in line
                        for line in trace.splitlines()), "Terminal could read Tasks text"
             assert any("v=0e e=0004 i=0 cpl=3 IP=001b:0000000067" in line and "CR2=0000000068000040" in line

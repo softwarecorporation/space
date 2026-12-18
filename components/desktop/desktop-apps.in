@@ -1,9 +1,7 @@
 package space.app
 
 import "keycap.generated.in"
-import "files-open.generated.in"
-import "files-edit.generated.in"
-import "files-range.generated.in"
+import "window-files-controls.in"
 import "desktop-calendar.in"
 import "desktop-editor.in"
 import "terminal-input.in"
@@ -39,6 +37,7 @@ var term-view: Int = 0
 var term-scratch: Int = 0
 
 // --- Files state ---
+var files-view: Int = 0
 var files-names: Int = 0
 var files-sizes: Int = 0
 var files-types: Int = 0
@@ -206,10 +205,11 @@ fn apps-init() -> void {
   term-push-line(desk-cstr-ptr(" Space OS 0.1.0    Type help for commands."))
   term-push-line(desk-cstr-ptr(""))
 
-  files-names = desk-alloc(FILES-MAX * FILES-NAME-LEN)
-  files-sizes = desk-alloc(FILES-MAX * 8)
-  files-types = desk-alloc(FILES-MAX * 4)
-  files-preview = desk-alloc(520)
+  files-view = desk-alloc(WINDOW-SIZE + FILES-SNAPSHOT-SIZE)
+  files-names = files-view + WINDOW-SIZE + FILES-NAMES-OFF
+  files-sizes = files-view + WINDOW-SIZE + FILES-SIZES-OFF
+  files-types = files-view + WINDOW-SIZE + FILES-TYPES-OFF
+  files-preview = files-view + WINDOW-SIZE + FILES-PREVIEW-OFF
   reader-view = desk-alloc(WINDOW-SIZE + READER-LIMIT)
   hex-view = desk-alloc(WINDOW-SIZE + HEX-SIZE)
   hex-sel = 0
@@ -411,16 +411,6 @@ fn terminal-bg() -> Int {
 // 2. Files App (Libadwaita Split-View SpaciousFS Browser)
 // ============================================================================
 
-fn files-visible-rows(ch: Int) -> Int {
-  if ch < 107 { return 0 }
-  return (ch - 67) / 40
-}
-
-fn files-first-row(rows: Int) -> Int {
-  if rows > 0 && files-sel >= rows { return files-sel - rows + 1 }
-  return 0
-}
-
 fn files-can-edit() -> Int {
   if files-count == 0 || files-binary != 0 { return 0 }
   if load32(files-types + files-sel * 4) == DSF-TYPE-DIR { return 0 }
@@ -453,152 +443,22 @@ fn ctrl-shortcut(role: Int, x: Int, y: Int, key: Int, hover: Int) -> void {
   return
 }
 
-fn files-actions(x: Int, y: Int, w: Int, mx: Int, my: Int) -> void {
-  if w < 320 || files-count == 0 { return }
-  let open-x = x + w - 208
-  let edit-x = open-x - 108
-  let edit = w >= 416 && files-can-edit() != 0
-  if mx < 0 {
-    view-paint(VIEW-FILES-OPEN, open-x, y, 54, 26, desk-cstr-ptr("Open"), 0, 0)
-    let hover = shortcut-hover(APP-FILES, open-x, y, 108, 26)
-    view-paint(VIEW-KEYCAP, open-x + 52, y + 3, 44, 20, desk-cstr-ptr("Enter"), 0, hover)
-    if edit {
-      view-paint(VIEW-FILES-EDIT, edit-x, y, 44, 26, desk-cstr-ptr("Edit"), 0, 0)
-      ctrl-shortcut(APP-FILES, edit-x + 42, y + 3, desk-cstr-ptr("E"), shortcut-hover(APP-FILES, edit-x, y, 108, 26))
-    }
-  } else if view-hit(VIEW-FILES-OPEN, open-x, y, 108, 26, mx, my, "open") != 0 {
-    files-open-selected()
-  } else if edit && view-hit(VIEW-FILES-EDIT, edit-x, y, 108, 26, mx, my, "edit") != 0 {
-    files-edit-selected()
+fn files-apply() -> void {
+  if wm-focused < 0 || windows[wm-focused].role != APP-FILES { return }
+  let action = files-intent(files-view)
+  if action != load64(files-view + WINDOW-STATUS) {
+    api-writeline(COM1, "desktop-sci: refused Files request")
+    return
   }
-  return
-}
-
-fn app-render-files(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
-  let sb-w = 172
-  if cw < 560 { sb-w = 136 }
-  desk-glass(cx, cy, sb-w, ch, 0, UI-SURFACE)
-  desk-fill(cx + sb-w, cy, cw - sb-w, ch, app-bg())
-  desk-vline(cx + sb-w, cy, ch, app-border())
-
-  // Sidebar Places
-  desk-text(cx + 16, cy + 16, desk-cstr-ptr("PLACES"), 12, app-muted())
-  desk-fill-rrect(cx + 10, cy + 38, sb-w - 20, 34, 8, app-card-bg())
-  desk-fill-rrect(cx + 10, cy + 44, 3, 22, 2, desk-accent())
-  desk-text(cx + 24, cy + 47, desk-cstr-ptr("Home  /"), 14, app-fg())
-  desk-text(cx + 24, cy + 84, desk-cstr-ptr("Documents"), 14, app-muted())
-  if ch >= 224 { desk-text(cx + 24, cy + 116, desk-cstr-ptr("SpaciousFS"), 14, app-muted()) }
-
-  // Action buttons in sidebar bottom
-  let by = cy + ch - 84
-  desk-fill-rrect(cx + 12, by, sb-w - 24, 32, 8, desk-accent())
-  desk-text-center(cx + 12, by + 8, sb-w - 24, desk-cstr-ptr("+ New File"), 14, UI-INK)
-  desk-fill-rrect(cx + 12, by + 40, sb-w - 24, 30, 8, app-card-bg())
-  desk-stroke-rrect(cx + 12, by + 40, sb-w - 24, 30, 8, app-border())
-  desk-text-center(cx + 12, by + 47, sb-w - 24, desk-cstr-ptr("Delete Selected"), 13, 0x00CCCCD2)
-
-  // Main content split: file list + preview pane
-  let mx = cx + sb-w + 16
-  let mw = cw - sb-w - 32
-  let list-w = (mw * 52) / 100
-  if list-w < 200 { list-w = mw }
-
-  // Breadcrumb bar
-  desk-fill-rrect(mx, cy + 12, mw, 34, 8, app-card-bg())
-  desk-text(mx + 14, cy + 21, desk-cstr-ptr("SpaciousFS  /"), 14, app-fg())
-  files-actions(mx, cy + 16, mw, -1, -1)
-  let rows = files-visible-rows(ch)
-  let first = files-first-row(rows)
-  let end = first + rows
-  if end > files-count { end = files-count }
-  let buf = desk-num-buf
-  if rows > 0 && rows < files-count {
-    let p = desk-fmt-dec(buf, first + 1)
-    store8(buf + p, 45)
-    p += 1
-    p += desk-fmt-dec(buf + p, end)
-    p += desk-cstr-copy(buf + p, desk-cstr-ptr(" of "), 5)
-    desk-fmt-dec(buf + p, files-count)
-  } else {
-    let p = desk-fmt-dec(buf, files-count)
-    if files-count == 1 { desk-cstr-copy(buf + p, desk-cstr-ptr(" item"), 6) }
-    else { desk-cstr-copy(buf + p, desk-cstr-ptr(" items"), 7) }
-  }
-  view-paint(VIEW-FILES-RANGE, mx + mw - 96, cy + 16, 82, 26, buf, 0, 0)
-
-  // File rows
-  let ry = cy + 58
-  let i = first
-  while i < end {
-    let nm = files-names + i * FILES-NAME-LEN
-    let sz = load64(files-sizes + i * 8)
-    let ty = load32(files-types + i * 4)
-    if i == files-sel {
-      desk-fill-rrect(mx, ry, list-w, 36, 8, desk-accent())
-    } else if (i & 1) == 1 {
-      desk-fill-rrect(mx, ry, list-w, 36, 6, app-card-bg())
-    }
-    let ic-col = 0x9C9CA0
-    if ty != DSF-TYPE-DIR { ic-col = 0xDCDCE0 }
-    if i == files-sel { ic-col = UI-INK }
-    desk-fill-rrect(mx + 10, ry + 9, 16, 18, 3, ic-col)
-    let fg = app-fg()
-    if i == files-sel { fg = UI-INK }
-    desk-text(mx + 34, ry + 10, nm, 14, fg)
-    let sz-col = app-muted()
-    if i == files-sel { sz-col = UI-INK }
-    desk-text-dec(mx + list-w - 58, ry + 11, sz, 13, sz-col)
-    desk-text(mx + list-w - 22, ry + 11, desk-cstr-ptr("B"), 13, sz-col)
-    ry += 40
-    i += 1
-  }
-
-  // Right preview card
-  if mw - list-w > 180 {
-    let px = mx + list-w + 14
-    let pw = mw - list-w - 14
-    let py = cy + 58
-    let ph = ch - 72
-    desk-fill-rrect(px, py, pw, ph, 10, app-card-bg())
-    desk-stroke-rrect(px, py, pw, ph, 10, app-border())
-    desk-text(px + 14, py + 14, desk-cstr-ptr("PREVIEW"), 12, app-muted())
-    if files-count > 0 && files-sel < files-count {
-      let sn = files-names + files-sel * FILES-NAME-LEN
-      desk-text(px + 14, py + 34, sn, 15, app-fg())
-      desk-hline(px + 14, py + 58, pw - 28, app-border())
-      let pos = 0
-      let ly = py + 70
-      let max-ch = (pw - 28) / desk-mono-cell()
-      while max-ch > 0 && pos < files-preview-len && ly + 20 < py + ph - 12 {
-        let st = pos
-        let cells = 0
-        let word = st
-        let prefix = 0
-        while pos < files-preview-len && cells < max-ch && load8(files-preview + pos) != 10 {
-          let cp = text-utf8-bounded(files-preview, pos, files-preview-len - pos)
-          pos += text-utf8-bytes
-          if cp == 32 { word = pos; prefix = cells }
-          cells += 1
-        }
-        if pos < files-preview-len {
-          let next = load8(files-preview + pos)
-          if next == 10 || next == 32 { pos += 1 }
-          else if word > st && prefix > 0 { pos = word; cells = prefix }
-        }
-        desk-text-mono(px + 14, ly, files-preview + st, cells, app-fg())
-        ly += 20
-      }
-    }
-  }
-  return
-}
-
-fn app-click-files(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> void {
-  let sb-w = 172
-  if cw < 560 { sb-w = 136 }
-  let by = cy + ch - 84
-  // "+ New File" button
-  if mx >= cx + 12 && mx < cx + sb-w - 12 && my >= by && my < by + 32 {
+  if action > 0 {
+    files-sel = action - 1
+    files-load-preview()
+  } else if action == FILES-OPEN { files-open-selected() }
+  else if action == FILES-EDIT { files-edit-selected() }
+  else if action == FILES-DELETE {
+    fs-delete(files-names + files-sel * FILES-NAME-LEN)
+    files-scan-root()
+  } else if action == FILES-NEW {
     let nb = term-scratch
     while true {
       let p = desk-cstr-copy(nb, desk-cstr-ptr("file-"), 16)
@@ -609,38 +469,8 @@ fn app-click-files(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> void
         let body = desk-cstr-ptr("Created from Space Files app.\n")
         fs-write-file(nb, body, desk-cstr-len(body, 64))
         files-scan-root()
-        desk-dirty = 1
         return
       }
-    }
-  }
-  // "Delete Selected" button
-  if mx >= cx + 12 && mx < cx + sb-w - 12 && my >= by + 40 && my < by + 70 {
-    if files-count > 0 && files-sel < files-count {
-      fs-delete(files-names + files-sel * FILES-NAME-LEN)
-      files-scan-root()
-      desk-dirty = 1
-    }
-    return
-  }
-  // File list row selection
-  let lx = cx + sb-w + 16
-  let mw = cw - sb-w - 32
-  if my >= cy + 16 && my < cy + 42 {
-    files-actions(lx, cy + 16, mw, mx, my)
-    return
-  }
-  let list-w = (mw * 52) / 100
-  if list-w < 200 { list-w = mw }
-  if mx >= lx && mx < lx + list-w && my >= cy + 58 {
-    let row = (my - (cy + 58)) / 40
-    let rows = files-visible-rows(ch)
-    if row >= rows { return }
-    let idx = files-first-row(rows) + row
-    if idx >= 0 && idx < files-count {
-      files-sel = idx
-      files-load-preview()
-      desk-dirty = 1
     }
   }
   return
@@ -662,6 +492,7 @@ var settings-scope: Int = 1
 var calc-query: Int = 0
 
 fn window-message(role: Int) -> Int {
+  if role == APP-FILES { return files-view }
   if role == APP-READER { return reader-view }
   if role == APP-HEX { return hex-view }
   if role == APP-RADIX { return radix-view }
@@ -676,6 +507,7 @@ fn window-message(role: Int) -> Int {
 }
 
 fn window-kind(role: Int) -> Int {
+  if role == APP-FILES { return BOOT-IMAGE-WINDOW-FILES }
   if role == APP-READER { return BOOT-IMAGE-WINDOW-READER }
   if role == APP-HEX { return BOOT-IMAGE-WINDOW-HEX }
   if role == APP-RADIX { return BOOT-IMAGE-WINDOW-RADIX }
@@ -714,7 +546,13 @@ fn window-event(role: Int, op: Int, key: Int, text: Int) -> void {
     store8(message + TASKS-COUNT-OFF, tasks-count)
     store8(message + TASKS-RESULT, tasks-status)
   }
+  if role == APP-FILES && (op == WINDOW-KEY || op == WINDOW-CLICK) {
+    store8(message + 60, files-count)
+    store8(message + 61, files-sel)
+    store8(message + 62, files-can-edit())
+  }
   let rc = sci-window-call(window-kind(role), message)
+  if rc == 0 && role == APP-FILES && (op == WINDOW-KEY || op == WINDOW-CLICK) { files-apply() }
   if role == APP-TERMINAL {
     if op == WINDOW-OPEN || op == WINDOW-CLOSE || rc != 0 { store8(term-input, 0) }
     else if op == WINDOW-KEY {
@@ -775,6 +613,16 @@ fn window-render(role: Int, cx: Int, cy: Int, cw: Int, ch: Int) -> void {
     store32(message + MONITOR-FRAMES, desk-frame-count)
   }
   store64(message + 8, arg)
+  if role == APP-FILES {
+    let open-x = cx + cw - 224
+    store8(message + 8, files-count)
+    store8(message + 9, files-sel)
+    store8(message + 10, files-can-edit())
+    store8(message + 11, shortcut-hover(role, open-x, cy + 16, 108, 26))
+    store8(message + 12, shortcut-hover(role, open-x - 108, cy + 16, 108, 26))
+    if wm-focused >= 0 && windows[wm-focused].role == role { store8(message + 13, kbd-ctrl) }
+    store16(message + 14, files-preview-len)
+  }
   store64(message + 16, cw)
   store64(message + 24, ch)
   store32(message + 32, app-bg())
@@ -811,14 +659,12 @@ fn window-click(role: Int, cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int)
 // ============================================================================
 
 fn app-render(role: Int, cx: Int, cy: Int, cw: Int, ch: Int) -> void {
-  if role == APP-FILES { app-render-files(cx, cy, cw, ch); return }
   if role == APP-NOTES { app-render-notes(cx, cy, cw, ch); return }
   if window-kind(role) != 0 { window-render(role, cx, cy, cw, ch); return }
   return
 }
 
 fn app-click(role: Int, cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> void {
-  if role == APP-FILES { app-click-files(cx, cy, cw, ch, mx, my); return }
   if role == APP-NOTES { app-click-notes(cx, cy, cw, ch, mx, my); return }
   if role == APP-HEX { hex-click(mx - cx, my - cy, ch); return }
   if window-kind(role) != 0 { window-click(role, cx, cy, cw, ch, mx, my); return }
@@ -826,16 +672,6 @@ fn app-click(role: Int, cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) ->
 }
 
 fn app-key(role: Int, ch: Int) -> void {
-  if role == APP-FILES && files-count > 0 {
-    if ch == 5 { files-edit-selected(); return }
-    if ch == 10 || ch == 13 { files-open-selected(); return }
-    if ch == 128 && files-sel > 0 { files-sel -= 1 }
-    else if ch == 131 && files-sel + 1 < files-count { files-sel += 1 }
-    else { return }
-    files-load-preview()
-    desk-dirty = 1
-    return
-  }
   if role == APP-NOTES { app-key-notes(ch); return }
   if window-kind(role) != 0 { window-event(role, WINDOW-KEY, ch, 0); return }
   return

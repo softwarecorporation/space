@@ -36,7 +36,17 @@ ticks. Opening seeds the month before the first input batch finishes. Calendar
 owns the browsed month and returns YYYYMM. Orbit's popover shares the grid
 code but always highlights the desktop's current date.
 
-Files reads the selected saved file. Reader's OPEN and SET carry the count
+Files receives up to 16 names, sizes and types, plus at most 512 bytes of
+preview in a private read-only page. Each draw clears the page and copies
+only the populated entries and preview bytes. The client handles layout,
+UTF-8 wrapping and input. The host derives the same action from the focused
+event and rejects any mismatch. Only the host selects paths, creates files,
+deletes the selected entry or sends saved data to a viewer. The probe sends
+a forged delete in both shells, then opens the original binary. It also
+tests a read of Terminal code in Orbit and a snapshot write in Alpenglowed.
+After each fault, closing and reopening Files lets Reader open `README.md`.
+
+Reader's OPEN and SET carry the count
 at +8 (−1 on read failure), source size at +16, a terminated 32-byte name
 at +24 and up to 4096 inline bytes after the 104-byte host request. The
 supervisor checks the extent, clears a private page and copies only the
