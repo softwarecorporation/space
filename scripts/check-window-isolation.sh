@@ -23,6 +23,10 @@ sed '/^  let arg = load64(mail + 8)/a\
   if op == WINDOW-KEY && arg == 64 { store64(READER-TOP, load64(0x6D000040)); return 0 }
 ' components/desktop/window-reader.in > "$probe/components/desktop/window-reader.in"
 sed '/^  let arg = load64(mail + 8)/a\
+  if op == WINDOW-KEY && arg == 33 { store8(WINDOW-SNAPSHOT, 0); return 0 }\
+  if op == WINDOW-KEY && arg == 64 { store64(HEX-LEN, load64(0x6B000040)); return 0 }
+' components/desktop/window-hex.in > "$probe/components/desktop/window-hex.in"
+sed '/^  let arg = load64(mail + 8)/a\
   if op == WINDOW-KEY && arg == 33 { store64(SW-ACCUM, load64(0x6D000040)); return 0 }
 ' components/desktop/window-clocks.in > "$probe/components/desktop/window-clocks.in"
 sed '/^fn radix-key(ch: Int)/a\
@@ -65,7 +69,11 @@ python3 scripts/pack-spdp-sci.py --profile graph "$probe/graph.sci" "$probe/grap
   --entry monitor-entry --target native --target-triple x86_64-unknown-none \
   --emit sci --base 0x68000000 --out "$probe/monitor.sci"
 python3 scripts/pack-spdp-sci.py --profile monitor "$probe/monitor.sci" "$probe/monitor.component-metadata.json" "$probe/monitor.sci"
+"$IN" compile --path "$probe/components/desktop/window-hex.in" \
+  --entry hex-entry --target native --target-triple x86_64-unknown-none \
+  --emit sci --base 0x69000000 --out "$probe/hex.sci"
+python3 scripts/pack-spdp-sci.py --profile hex "$probe/hex.sci" "$probe/hex.component-metadata.json" "$probe/hex.sci"
 python3 scripts/pack-sci-image.py "$build/kernel-standard.bin" "$probe/image.bin" \
   "7:$build/libspace.sci" "14:$build/appapi.sci" "49:$build/app-desktop.sci" "54:$probe/calc.sci" "55:$probe/radix.sci" \
-  "56:$probe/clocks.sci" "57:$probe/calendar.sci" "58:$probe/reader.sci" "59:$probe/graph.sci" "61:$probe/monitor.sci"
+  "56:$probe/clocks.sci" "57:$probe/calendar.sci" "58:$probe/reader.sci" "59:$probe/graph.sci" "60:$probe/hex.sci" "61:$probe/monitor.sci"
 python3 scripts/check-desktop-shells.py --image "$probe/image.bin" --out-dir "$probe/screens" --window-probe

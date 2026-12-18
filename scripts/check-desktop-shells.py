@@ -328,9 +328,36 @@ def check_shells(args, short_tiles):
                 send_and_wait_frame(b"\r", "read=89 scroll=0")
                 shot(f"reader-restored-{key[0]}", lambda f: f.region(990, 830, 650, 80) == original)
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
+            for shell, search, x, y, close_x in (
+                ("orbit", b"\x0ftest.sci\r", 276, 228, 1136),
+                ("alpenglowed", b"/test.sci\r", 966, 734, 1888),
+            ):
+                send_and_wait_frame(f"desktop {shell}\n".encode(), "desktop-sci: frame ready")
+                pointer = (960, 540)
+                send_and_wait_frame(search, "focus=Files ws=0 placement=0 selected=0")
+                send_and_wait_frame(b"\r", "hex=0 bytes=40")
+                rows = (x + 270, y + 94, 410, 108)
+                binary = shot(f"{shell}-hex-binary").region(*rows)
+                assert max(binary) > 150
+                for key in (b"!", b"@"):
+                    click(x + 90, y + 126, "hex=1 bytes=89")
+                    text = shot(f"{shell}-hex-text").region(*rows)
+                    assert text != binary and max(text) > 150
+                    click(x + 90, y + 90, "hex=0 bytes=40")
+                    shot(f"{shell}-hex-back", lambda f: f.region(*rows) == binary)
+                    send_and_wait_frame(key, "window: CPL3 activation aborted")
+                    wait_for(serial, buf, "focus=Hex Inspector", timeout=10)
+                    shot(f"{shell}-hex-fault", lambda f: max(f.region(*rows)) < 100)
+                    click(close_x, y + 16, "focus=Files")
+                    send_and_wait_frame(b"\r", "hex=0 bytes=40")
+                    shot(f"{shell}-hex-recovered", lambda f: f.region(*rows) == binary)
+                send_and_wait_frame(b"\x11", "desktop-sci: exited")
             trace = (out_dir / "interrupts.log").read_text()
             assert any("v=0e e=0004 i=0 cpl=3 IP=001b:0000000068" in line and "CR2=000000006f000040" in line
                        for line in trace.splitlines()), "System Monitor could read Clocks text"
+            for error, address in (("0007", "40009000"), ("0004", "6b000040")):
+                assert sum(f"v=0e e={error} i=0 cpl=3 IP=001b:0000000069" in line and f"CR2=00000000{address}" in line
+                           for line in trace.splitlines()) == 2, f"expected Hex denial at {address} in both shells"
             assert any("v=0e e=0004 i=0 cpl=3 IP=001b:000000006a" in line and "CR2=000000006c000040" in line
                        for line in trace.splitlines()), "Component Graph could read Calendar text"
             assert any("v=0e e=0004 i=0 cpl=3 IP=001b:000000006c" in line and "CR2=000000006f000040" in line
@@ -443,6 +470,14 @@ def check_shells(args, short_tiles):
                 else:
                     assert frame.region(575, 340, 175, 370) == body
                     assert max(frame.region(658, 741, 40, 16)) > 100
+            # Both clients map the same virtual address. Replacing and then
+            # revoking Hex's shorter snapshot must leave Reader's copy intact.
+            send_and_wait_frame(b"\x0fhex inspector\r", "hex=0 bytes=40")
+            click(220, 288, "hex=3 bytes=512")
+            large = shot("hex-limit")
+            assert max(large.region(415, 320, 260, 100)) > 150
+            click(1000, 108, "read=4096 scroll=0")
+            shot("reader-after-hex", lambda f: f.region(575, 340, 175, 370) == body)
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
             serial.close()
             mon.close()
