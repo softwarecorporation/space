@@ -16,9 +16,31 @@ A future Wayland adapter must translate into these native contracts rather than
 replace them with foreign kernel semantics. Neither source modularization nor a
 kernel-linked window demo establishes isolated SCI desktop services.
 
+## Native SCI window clients
+
+On the standard image, Orbit and Alpenglowed use the same [two SCI clients](../sci-schema.md#desktop-window-images).
+The host sends a [bounded request](../protocol/window.in) for each event. The
+supervisor checks the desktop domain and lease generation, gates keyboard and
+local pointer input on focus, and copies only the two reply words back. Launcher
+preview and Terminal evaluation can enter Calculator without a surface.
+
+Each client draws its own content using a read-only glyph atlas and up to
+8 MiB of RW/NX pixel pages. It sends create, attach, full damage and commit
+through a page channel. After user execution stops, [the supervisor](../components/runtime/window-surface.in)
+validates the entire batch against the assigned extent before copying clipped
+rows. The desktop keeps the screen coordinates. Close or fault clears the
+state and channel, unmaps and wipes the pixel loan and ends focus. The slot,
+domain and backing allocation remain reserved for reuse. Calls are synchronous:
+a client that never returns can still stall the desktop.
+
+`scripts/check-window-isolation.sh` builds probe copies of the two clients.
+Stock QEMU records CPL3 faults on a sibling code read, a supervisor read and
+a post-close pixel read. The check also compares Calculator pixels across focus
+changes and relaunch and rejects a commit wider than the assigned surface.
+
 ## Problem
 
-Today every compositor window lives in the kernel's address space. The window
+Classic compositor windows live in the kernel's address space. The window
 manager (`comp-*` in `components/display/display.in`) is kernel-linked: window records,
 terminal ring buffers, the ~8 MB backbuffer, and the cursor all sit in the
 kernel heap/identity map. The surface pipeline (`dsp-*` in

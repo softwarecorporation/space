@@ -134,20 +134,21 @@ command is a separate 32-bit implementation with its own in-memory storage.
   [display owner's surface and pitch](../architecture.md#framebuffer), rounded
   rectangles, frosted surfaces, Geist Regular/Bold/Mono typography via the
   kernel-linked `font-ttf.in` / `SpaceGeist.ttf` TrueType renderer, geometric
-  app icons for all 13 apps, CMOS RTC clock/calendar math, and integer expression
-  engine.
+  app icons for all 13 apps and CMOS RTC clock/calendar math.
 - `components/desktop/desktop-wm.in`: both shells share one Inauguration
   `DesktopWindow` slot per app for geometry, stacking order, focus and workspace
   membership. Minimizing preserves the record. Closing releases the slot,
   and creating a window replaces the whole record before assigning focus.
-- `components/desktop/desktop-apps.in`: core 7 interactive windowed applications (Terminal,
-  Files, Text Editor, Calculator, System Monitor, Settings, Clocks).
+- `components/desktop/desktop-apps.in`: Terminal, Files, Text Editor, System Monitor,
+  Settings, Clocks and the host side of the two SCI window clients.
+- `components/desktop/window-calc.in`: Calculator state, history, keypad and
+  evaluator, including requests from Terminal and the launcher.
 - `components/desktop/desktop-apps-extra.in`: extended windowed applications (Hex Inspector,
   SpaciousFS Tasks, Component Graph).
 - `components/desktop/desktop-reader.in`: bounded SpaciousFS snapshots and document scrolling.
 - `components/desktop/desktop-calendar.in`: month browsing and the shared
   [Crepus day grid](../ui/apps/calendar/calendar-day.crepus) for Calendar and Orbit's clock.
-- `components/desktop/desktop-radix.in`: shared unsigned value and input handling for
+- `components/desktop/desktop-radix.in`: private unsigned value and input handling for
   the [Base Converter view](../ui/apps/radix/base-converter.crepus). Its Crepus column sets the repeated row bounds, selection styles and footer. The driver uses those bounds for pointer selection too.
 - `components/desktop/desktop-gnome.in`: Orbit chrome, Overview, Dash, and popovers.
 - `components/desktop/desktop-alpenglowed.in`: numbered workspace strip, command bar, and
@@ -158,7 +159,9 @@ command is a separate 32-bit implementation with its own in-memory storage.
 ## Verification
 
 ```bash
+export BUILD_DIR=/tmp/space-images
 bash scripts/build-images.sh
+IN="$IN" bash scripts/check-window-isolation.sh
 python3 scripts/check-component-graph.py --in "$IN"
 python3 scripts/check-desktop-shells.py \
   --image /tmp/space-images/standard.bin \
@@ -172,8 +175,8 @@ down four rows, loses the realm link and changes state when the desktop restarts
 
 ## Runtime Scope Note
 
-`app-desktop.sci` runs at CPL0 with a cloned identity map. The loader checks the
-manifest and grants at entry. The map does not protect the kernel from the desktop
-or isolate windows from each other.
-It binds kernel framebuffer/typography/SpaciousFS exports by name through the SCI v2
-dynamic linker at load time.
+`app-desktop.sci` and eleven app implementations still run at CPL0 on a cloned
+identity map with direct kernel imports. The desktop controls placement, chrome
+and focus. Calculator and Base Converter run in separate [CPL3 window domains](compositor-client-split.md#native-sci-window-clients).
+The desktop can access their memory. Neither client can access the other's
+private pages or call the desktop's privileged imports.

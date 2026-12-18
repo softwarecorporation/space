@@ -163,6 +163,19 @@ export unavailable: the same consumer fails before entry and the shell
 still accepts `halt`. This tests binding in the caller's domain, not CPL3
 isolation or a change to the shipped calculator.
 
+### Desktop window images
+
+`standard.bin` packs Calculator (kind 54, base `0x6D000000`) and Base Converter
+(kind 55, base `0x6E000000`) separately from desktop kind 49. The [packager](scripts/pack-spdp-sci.py)
+checks the component, entry and named operations before translating compiler
+mask 3 to memory and display rights (20). The [window loader](components/runtime/window.in)
+requires SCI v2, entry at base + 64, valid tables, zero imports, exact rights
+and matching realm grants. Each lazy load uses a separate `domain-create-user`
+tree, RX code and private RW/NX data and stack. `domain-enter-syscall-user`
+allows only return through the window trap. See the [surface contract](docs/compositor-client-split.md#native-sci-window-clients).
+
+### Preinstalled dynamic apps
+
 Preinstalled SCI v2 dynamic apps share the same loader and APP-API v1
 (`appapi`, kind 14) / `libspace` (kind 7) binding path across boot records
 9–13, 15–19, 49 (`app-desktop.sci`, linked at `0x6C000000` on `standard.bin`),
