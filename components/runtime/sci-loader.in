@@ -575,15 +575,34 @@ fn dyn-register-image-exports(port: Int, load-addr: Int, entry: Int, image-size:
     return -1
   }
   dyn-ensure-tables(0)
+  // Relaunches reuse the packed image. Match the whole sequence of provider
+  // records before charging capacity; a name alone may resolve to an earlier module.
+  let export-table = load-addr + export-off
+  let base = entry - SCI-V2-HEADER
+  let start = 0
+  while start <= dyn-count - export-count {
+    let matched = 0
+    while matched < export-count {
+      let slot = (start + matched) * 8
+      if load64(dyn-prov-phys + slot) != load-addr { break }
+      if load64(dyn-prov-base + slot) != base { break }
+      if load64(dyn-prov-size + slot) != image-size { break }
+      let row = export-table + matched * 16
+      if load64(dyn-name-tab + slot) != load-addr + load64(row) { break }
+      if load64(dyn-fn-tab + slot) != entry + load64(row + 8) { break }
+      matched = matched + 1
+    }
+    if matched == export-count { return 0 }
+    start = start + 1
+  }
   if export-count > dyn-capacity - dyn-count {
     serial-line(port, "  SCI: DENIED export registry full")
     return -1
   }
-  let export-table = load-addr + export-off
   let i = 0
   while i < export-count {
     let rec = export-table + i * 16
-    dyn-add(load-addr + load64(rec + 0), entry + load64(rec + 8), load-addr, entry - SCI-V2-HEADER, image-size)
+    dyn-add(load-addr + load64(rec + 0), entry + load64(rec + 8), load-addr, base, image-size)
     i = i + 1
   }
   return 0

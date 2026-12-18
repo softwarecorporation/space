@@ -145,6 +145,19 @@ fn main()->Int{
  if dyn-register-image-exports(1,IMG,ENTRY,SIZE)!=-1 || dyn-resolve-idx(IMG+208)!=-1{return 54;}
  store64(IMG+SCI-V2-EXPORT-COUNT,8);
  if dyn-register-image-exports(1,IMG,ENTRY,SIZE)!=0 || dyn-count!=9{return 55;}
+ // A full registry can reuse the same provider, but not a changed last export.
+ if dyn-register-image-exports(1,IMG,ENTRY,SIZE)!=0 || dyn-count!=9{return 56;}
+ rec(7,208,1);
+ if dyn-register-image-exports(1,IMG,ENTRY,SIZE)!=-1 || dyn-count!=9{return 57;}
+ // A colliding kernel name and a second mapping must not hide a relaunch.
+ setup(0,512);store64(IMG+SCI-V2-EXPORT-TABLE,512);store64(IMG+SCI-V2-EXPORT-COUNT,2);
+ rec(0,200,0);rec(1,208,8);
+ if dyn-register-image-exports(1,IMG,ENTRY,SIZE)!=0 || dyn-count!=3{return 58;}
+ if dyn-register-image-exports(1,IMG,ENTRY+4096,SIZE)!=0 || dyn-count!=5{return 59;}
+ if dyn-register-image-exports(1,IMG,ENTRY,SIZE)!=0 || dyn-count!=5{return 60;}
+ if dyn-resolve-idx(IMG+200)!=0 || dyn-resolve-idx(IMG+208)!=2{return 61;}
+ store8(IMG+208+3,65);i=IMG+212;while i<IMG+208+256{store8(i,65);i+=1;}
+ if dyn-register-image-exports(1,IMG,ENTRY,SIZE)!=-1 || dyn-count!=5{return 62;}
  return 42;
 }
 '''
