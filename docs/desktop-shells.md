@@ -94,13 +94,14 @@ switches between shells.
    or GPU work. The Orbit calendar shows session window and indexed file counts.
 6. **Settings**: live Orbit / Alpenglowed switcher, five accent colors, Floating vs
    Auto-Tile layout, keyboard shortcuts, and About Space.
-7. **Clocks**: UTC clock and interactive stopwatch. Pause retains elapsed time;
-   Reset or closing and reopening the window clears it.
+7. **Clocks**: Space or Enter starts and pauses the stopwatch. Escape leaves
+   elapsed time intact. Press R, click Reset or reopen the window to clear it.
 8. **Hex Inspector**: open a binary file from Files or click a sidebar row to
    inspect up to 512 saved bytes. Each row shows eight bytes and, when space
    permits, the corresponding printable ASCII characters.
 9. **Tasks**: interactive SpaciousFS `/tasks.txt` checklist with completion progress
-   bar and up to ten rows. Up/Down scrolls the selection. Click a row or
+   bar and up to ten rows. Up/Down moves the selection. Home/End selects the
+   first or last row, as in Files and Base Converter. Click a row or
    press Enter with an empty input to toggle it. Enter with text or Add Task
    appends an item and brings it into view. The first addition creates the file.
    Tasks accepts `[ ] ` or `[x] ` followed by 1–55 bytes of text per line.
@@ -187,6 +188,7 @@ export BUILD_DIR=/tmp/space-images
 bash scripts/build-images.sh
 IN="$IN" bash scripts/check-window-isolation.sh
 python3 scripts/check-component-graph.py --in "$IN"
+python3 scripts/check-desktop-interaction.py --in "$IN" --image "$BUILD_DIR/standard.bin"
 python3 scripts/check-desktop-shells.py \
   --image /tmp/space-images/standard.bin \
   --out-dir /tmp/space-desktop-shells

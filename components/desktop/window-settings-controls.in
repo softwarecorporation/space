@@ -1,5 +1,7 @@
 package space.app
 
+import "window-interaction.in"
+
 const SHELL-GNOME = 0
 const SHELL-ALPENGLOWED = 1
 const LAYOUT-FLOATING = 0
@@ -30,38 +32,37 @@ fn layout-button-top(ch: Int) -> Int {
 // Run independently on each side of the SCI boundary. The desktop uses
 // its original point, dimensions and last authorized sidebar selection.
 fn settings-hit(page: Int, w: Int, h: Int, x: Int, y: Int) -> Int {
-  if x < 0 || y < 0 || x >= w || y >= h { return 0 }
-  if x >= 10 && x < 186 && y >= 18 && y < 186 && (y - 18) % 42 < 36 {
-    return SETTINGS-PAGE + (y - 18) / 42
-  }
-  let dx = x - 222
-  if dx < 0 { return 0 }
+  if ui-rect-hit(0, 0, w, h, x, y) == 0 { return 0 }
+  let tab = ui-list-hit(x, y, 10, 18, 176, 42, 36, 4, 0, 4)
+  if tab >= 0 { return SETTINGS-PAGE + tab }
   let width = w - 248
   if page == 0 {
-    for p in 0..3 {
-      let top = PRESET-TOP + p * PRESET-STEP
-      if top + PRESET-HEIGHT > h { return 0 }
-      if dx < width && y >= top && y < top + PRESET-HEIGHT { return SETTINGS-PRESET + p }
+    let visible = 0
+    while visible < 3 && PRESET-TOP + visible * PRESET-STEP + PRESET-HEIGHT <= h {
+      visible += 1
     }
-    if h >= 296 && dx < 230 && y >= 250 && y < 286 {
-      let sx = dx % 46 - 18
-      let sy = y - 268
-      if sx * sx + sy * sy <= 324 { return SETTINGS-ACCENT + dx / 46 }
+    let preset = ui-list-hit(x, y, 222, PRESET-TOP, width, PRESET-STEP, PRESET-HEIGHT, visible, 0, 3)
+    if preset >= 0 { return SETTINGS-PRESET + preset }
+    if h >= 296 {
+      for s in 0..5 {
+        if ui-circle-hit(222 + 18 + s * 46, 268, 18, x, y) != 0 { return SETTINGS-ACCENT + s }
+      }
     }
   } else if page == 1 {
     let top = shell-card-top(h)
     let card = (width - 18) / 2
-    if y >= top && y < top + 138 && top + 138 <= h {
-      if dx < card { return SETTINGS-SHELL + SHELL-GNOME }
-      if dx >= card + 18 && dx < card * 2 + 18 { return SETTINGS-SHELL + SHELL-ALPENGLOWED }
+    if top + 138 <= h {
+      let shell = ui-hlist-hit(x, y, 222, top, card + 18, card, 138, 2)
+      if shell >= 0 { return SETTINGS-SHELL + shell }
     }
     let ly = layout-button-top(h)
-    if ly + 36 <= h && y >= ly && y < ly + 36 {
-      if dx < 160 { return SETTINGS-LAYOUT + LAYOUT-FLOATING }
-      if dx >= 174 && dx < 354 { return SETTINGS-LAYOUT + LAYOUT-TILED }
+    if ly + 36 <= h {
+      if ui-rect-hit(222, ly, 160, 36, x, y) != 0 { return SETTINGS-LAYOUT + LAYOUT-FLOATING }
+      if ui-rect-hit(222 + 174, ly, 180, 36, x, y) != 0 { return SETTINGS-LAYOUT + LAYOUT-TILED }
     }
-  } else if page == 2 && y >= 80 && y < 114 && h >= 114 {
-    if dx < 312 && dx % 104 < 96 { return SETTINGS-SPLIT + 40 + (dx / 104) * 10 }
+  } else if page == 2 && h >= 114 {
+    let split = ui-hlist-hit(x, y, 222, 80, 104, 96, 34, 3)
+    if split >= 0 { return SETTINGS-SPLIT + 40 + split * 10 }
   }
   return 0
 }

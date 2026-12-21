@@ -4,6 +4,7 @@ import "../../protocol/window.in"
 import "../crepus-view.in"
 import "window-paint.in"
 import "window-view.in"
+import "window-interaction.in"
 import "desktop-calendar.in"
 
 component Calendar {
@@ -43,16 +44,16 @@ fn calendar-entry(mail: Int) -> Int {
   let h = load64(mail + 24)
   if op == WINDOW-OPEN || op == WINDOW-DRAW { store64(CALENDAR-DATE, key >> 32) }
   else if op == WINDOW-KEY {
-    if key == 129 { calendar-step(-1) }
-    if key == 130 { calendar-step(1) }
-    if key == 10 || key == 13 { calendar-step(0) }
+    let delta = ui-roving-delta(key, UI-AXIS-HORIZONTAL)
+    if delta != 0 { calendar-step(delta) }
+    else if ui-key-is-activate(key, 1) != 0 || key == UI-KEY-HOME { calendar-step(0) }
   } else if op == WINDOW-CLICK {
     let x = key >> 32
     let y = key & 0xFFFFFFFF
     if h >= 44 {
-      if view-contains(w - 184, 8, 40, 32, x, y) != 0 { calendar-step(-1) }
-      if view-contains(w - 138, 8, 76, 32, x, y) != 0 { calendar-step(0) }
-      if view-contains(w - 56, 8, 40, 32, x, y) != 0 { calendar-step(1) }
+      if ui-rect-hit(w - 184, 8, 40, 32, x, y) != 0 { calendar-step(-1) }
+      if ui-rect-hit(w - 138, 8, 76, 32, x, y) != 0 { calendar-step(0) }
+      if ui-rect-hit(w - 56, 8, 40, 32, x, y) != 0 { calendar-step(1) }
     }
   } else { return -1 }
   let current = calendar-current()

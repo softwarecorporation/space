@@ -2,6 +2,7 @@ package space.app
 
 import "../../protocol/window.in"
 import "window-paint.in"
+import "window-interaction.in"
 
 component Clocks {
   target "x86_64-unknown-none"
@@ -20,6 +21,23 @@ const SW-ACCUM = WINDOW-STATE + 16
 const CLOCK-TEXT = WINDOW-STATE + 24
 const CLOCK-DATE = WINDOW-STATE + 40
 
+fn clocks-toggle(now: Int) -> void {
+  if load64(SW-RUNNING) == 0 {
+    store64(SW-RUNNING, 1)
+    store64(SW-START, now)
+  } else {
+    store64(SW-ACCUM, load64(SW-ACCUM) + now - load64(SW-START))
+    store64(SW-RUNNING, 0)
+  }
+  return
+}
+
+fn clocks-reset() -> void {
+  store64(SW-RUNNING, 0)
+  store64(SW-ACCUM, 0)
+  return
+}
+
 fn clocks-entry(mail: Int) -> Int {
   let op = load64(mail)
   let w = load64(mail + 16)
@@ -27,13 +45,16 @@ fn clocks-entry(mail: Int) -> Int {
   let arg = load64(mail + 8)
   let now = load64(mail + WINDOW-TICKS)
   if op == WINDOW-CLICK { app-click-clock(0, 0, w, h, arg >> 32, arg & 0xFFFFFFFF, now) }
-  else if op == WINDOW-DRAW {
+  else if op == WINDOW-KEY {
+    if ui-key-is-activate(arg, 1) != 0 { clocks-toggle(now) }
+    else if arg == 114 || arg == 82 { clocks-reset() }
+  } else if op == WINDOW-DRAW {
     let seconds = arg & 0xFFFFFFFF
     let date = arg >> 32
     desk-format-date(CLOCK-DATE, date / 10000, (date / 100) % 100, date % 100)
     app-render-clock(0, 0, w, h, seconds, now)
     return window-commit(w, h)
-  } else if op != WINDOW-OPEN && op != WINDOW-KEY { return -1 }
+  } else if op != WINDOW-OPEN { return -1 }
   return 0
 }
 
@@ -107,19 +128,10 @@ fn app-click-clock(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int, now: In
   let card-w = clock-card-width(cw, ch)
   let bx = cx + cw - 24 - card-w + card-w / 2 - 124
   let by = cy + stopwatch-top(cw, ch) + 106
-  if my >= by && my < by + 36 {
-    if mx >= bx && mx < bx + 116 {
-      if load64(SW-RUNNING) == 0 {
-        store64(SW-RUNNING, 1)
-        store64(SW-START, now)
-      } else {
-        store64(SW-ACCUM, load64(SW-ACCUM) + now - load64(SW-START))
-        store64(SW-RUNNING, 0)
-      }
-    } else if mx >= bx + 132 && mx < bx + 248 {
-      store64(SW-RUNNING, 0)
-      store64(SW-ACCUM, 0)
-    }
+  if ui-rect-hit(bx, by, 116, 36, mx, my) != 0 {
+    clocks-toggle(now)
+  } else if ui-rect-hit(bx + 132, by, 116, 36, mx, my) != 0 {
+    clocks-reset()
   }
   return
 }

@@ -1,5 +1,6 @@
 package space.app
 
+import "window-interaction.in"
 import "files-open.generated.in"
 import "files-edit.generated.in"
 
@@ -19,12 +20,12 @@ fn files-intent(mail: Int) -> Int {
     if count == 0 { return 0 }
     if arg == 18 { return FILES-OPEN }
     if arg == 5 && editable != 0 { return FILES-EDIT }
-    if arg == 10 || arg == 13 {
+    if ui-key-is-activate(arg, 0) != 0 {
       if editable != 0 { return FILES-EDIT }
       return FILES-OPEN
     }
-    if arg == 128 && selected > 0 { return selected }
-    if arg == 131 && selected + 1 < count { return selected + 2 }
+    let next = ui-list-step(arg, selected, count, UI-WRAP-CLAMP)
+    if next >= 0 && next != selected { return next + 1 }
     return 0
   }
   let x = arg >> 32
@@ -33,9 +34,9 @@ fn files-intent(mail: Int) -> Int {
   let h = load64(mail + 24)
   let sidebar = 172
   if w < 560 { sidebar = 136 }
-  if view-contains(12, h - 84, sidebar - 24, 32, x, y) != 0 { return FILES-NEW }
+  if ui-rect-hit(12, h - 84, sidebar - 24, 32, x, y) != 0 { return FILES-NEW }
   if count == 0 { return 0 }
-  if view-contains(12, h - 44, sidebar - 24, 30, x, y) != 0 { return FILES-DELETE }
+  if ui-rect-hit(12, h - 44, sidebar - 24, 30, x, y) != 0 { return FILES-DELETE }
   let width = w - sidebar - 32
   if y >= 16 && y < 42 {
     if width >= 320 && editable != 0 && view-hit(VIEW-FILES-EDIT, w - 224, 16, 108, 26, x, y, "edit") != 0 { return FILES-EDIT }
@@ -45,9 +46,7 @@ fn files-intent(mail: Int) -> Int {
   let list = (width * 52) / 100
   if list < 200 { list = width }
   let rows = files-visible-rows(h)
-  if view-contains(sidebar + 16, 58, list, rows * 40, x, y) != 0 {
-    let index = files-first-row(rows, selected) + (y - 58) / 40
-    if index < count { return index + 1 }
-  }
+  let row = ui-list-hit(x, y, sidebar + 16, 58, list, 40, 40, rows, files-first-row(rows, selected), count)
+  if row >= 0 { return row + 1 }
   return 0
 }

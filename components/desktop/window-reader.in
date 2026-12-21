@@ -3,6 +3,7 @@ package space.app
 import "../../protocol/window.in"
 import "../text/text-utf8.in"
 import "window-paint.in"
+import "window-interaction.in"
 
 component Reader {
   target "x86_64-unknown-none"
@@ -35,8 +36,8 @@ fn reader-entry(mail: Int) -> Int {
     store64(READER-BINARY, reader-is-binary(WINDOW-SNAPSHOT, arg))
   } else if op == WINDOW-KEY {
     let top = load64(READER-TOP)
-    if arg == 128 && top > 0 { store64(READER-TOP, top - 1) }
-    if arg == 131 && top < load64(READER-LAST) { store64(READER-TOP, top + 1) }
+    let next = ui-list-step(arg, top, load64(READER-LAST) + 1, UI-WRAP-CLAMP)
+    if next >= 0 { store64(READER-TOP, next) }
   } else if op == WINDOW-DRAW {
     app-render-reader(0, 0, load64(mail + 16), load64(mail + 24))
   } else if op != WINDOW-CLICK { return -1 }

@@ -24,9 +24,8 @@ fn hex-load(message: Int) -> void {
 // Only an actual click on a visible row selects a file. Never use a guest
 // reply as a path or index, or select a different file after a directory change.
 fn hex-click(x: Int, y: Int, height: Int) -> void {
-  if x < 8 || x >= 168 || y < 38 || (y - 38) % 36 >= 32 { return }
-  let i = (y - 38) / 36
-  if i >= files-count || hex-row-visible(i, height) == 0 { return }
+  let i = ui-list-hit(x, y, 8, 38, 160, 36, 32, files-count, 0, files-count)
+  if i < 0 || hex-row-visible(i, height) == 0 { return }
   if hex-stale != 0 { return }
   hex-sel = i
   window-event(APP-HEX, WINDOW-SET, 0, 0)

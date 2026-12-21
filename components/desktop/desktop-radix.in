@@ -4,6 +4,7 @@ import "../../protocol/window.in"
 import "../crepus-view.in"
 import "window-paint.in"
 import "window-view.in"
+import "window-interaction.in"
 import "base-converter.generated.in"
 
 component BaseConverter {
@@ -84,10 +85,10 @@ fn radix-key(ch: Int) -> void {
   let value = load64(RADIX-VALUE)
   let base = radix-base(row)
   store64(RADIX-OVERFLOW, 0)
-  if ch == 128 { store64(RADIX-ROW, (row + 2) % 3) }
-  else if ch == 131 { store64(RADIX-ROW, (row + 1) % 3) }
-  else if ch == 8 { store64(RADIX-VALUE, value / base) }
-  else if ch == 32 { store64(RADIX-VALUE, 0) }
+  let next-row = ui-list-step(ch, row, 3, UI-WRAP-LOOP)
+  if next-row >= 0 { store64(RADIX-ROW, next-row) }
+  else if ch == UI-KEY-BS { store64(RADIX-VALUE, value / base) }
+  else if ch == UI-KEY-SPACE { store64(RADIX-VALUE, 0) }
   else {
     let digit = ch - 48
     if ch >= 65 && ch <= 70 { digit = ch - 55 }

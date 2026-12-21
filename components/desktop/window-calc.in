@@ -2,6 +2,7 @@ package space.app
 
 import "../../protocol/window.in"
 import "window-paint.in"
+import "window-interaction.in"
 
 component Calculator {
   target "x86_64-unknown-none"
@@ -58,8 +59,8 @@ fn calculator-entry(mail: Int) -> Int {
 
 fn calc-key(ch: Int) -> void {
   let n = desk-cstr-len(EXPR, 64)
-  if ch == 10 || ch == 13 || ch == 61 { calc-eval-now() }
-  else if ch == 8 {
+  if ui-key-is-activate(ch, 0) != 0 || ch == 61 { calc-eval-now() }
+  else if ch == UI-KEY-BS {
     if n > 0 { store8(EXPR + n - 1, 0) }
   } else if ch == 99 || ch == 67 {
     store8(EXPR, 0)
@@ -292,12 +293,9 @@ fn app-click-calc(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> void 
   let bw = (dw - gap * 3) / 4
   let bh = (ch - (gy - cy) - 14 - gap * 4) / 5
   if bh < 16 { return }
-  if mx < gx || my < gy { return }
-  let col = (mx - gx) / (bw + gap)
-  let row = (my - gy) / (bh + gap)
-  if col < 0 || col >= 4 || row < 0 || row >= 5 { return }
-  let idx = row * 4 + col
-  if idx == 18 { calc-key(8) }
+  let idx = ui-grid-hit(mx, my, gx, gy, 4, 5, bw, bh, gap, gap)
+  if idx < 0 { return }
+  if idx == 18 { calc-key(UI-KEY-BS) }
   else { calc-key(load8(calc-key-label(idx))) }
   return
 }
