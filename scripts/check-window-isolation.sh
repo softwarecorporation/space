@@ -7,7 +7,7 @@ probe=$build/probe
 mkdir -p "$probe/components/desktop" "$probe/components/text" "$probe/protocol"
 cp components/text/text-{utf8,count,edit}.in "$probe/components/text/"
 cp protocol/*.in "$probe/protocol/"
-cp components/{ui-tokens,crepus-view}.in "$probe/components/"
+cp components/{ui-tokens,crepus-view,crepus-storage.generated}.in "$probe/components/"
 cp components/desktop/{window-*,desktop-icons,desktop-radix,base-converter.generated,desktop-calendar,calendar-*.generated,task-row.generated,appearance-preset.generated,terminal-input}.in "$probe/components/desktop/"
 cp components/desktop/{files-*,keycap,editor-status}.generated.in "$probe/components/desktop/"
 sed '/^  let op = load64(mail)/a\
@@ -15,14 +15,25 @@ sed '/^  let op = load64(mail)/a\
   if op == WINDOW-KEY && load64(mail + 8) == 35 { store64(mail + WINDOW-STATUS, FILES-DELETE); return 0 }\
   if op == WINDOW-KEY && load64(mail + 8) == 64 { store8(WINDOW-SNAPSHOT, 0); return 0 }
 ' components/desktop/window-files.in > "$probe/components/desktop/window-files.in"
+# Every lease, including reopen after the forced fault, must start clean.
+# The editor must retain work across DRAW and KEY entries in the same lease.
 # The serial shell accepts ASCII only. Seed aébc inside the private draft.
 sed '/^  let buf = EDITOR-DATA/a\
+  let cache = view-cache()\
+  if op == WINDOW-OPEN {\
+    for word in 0..(WINDOW-VIEW-BYTES / 8) { if load64(cache + word * 8) != 0 { return -1 } }\
+    store64(cache + WINDOW-VIEW-BYTES - 8, 731)\
+  }\
   if op == WINDOW-KEY && arg == 37 {\
+    if load64(cache + WINDOW-VIEW-BYTES - 8) != 731 || load64(cache + VIEW-LAYOUTS) == 0 { return -1 }\
     store64(buf, 0x6362A9C361); store64(state, 5)\
     store64(mail + WINDOW-STATUS, EDITOR-CHANGED); store64(mail + WINDOW-VALUE, 5); return 0\
   }\
   if op == WINDOW-KEY && arg == 33 { store64(state, load64(0x65000040)); return 0 }\
-  if op == WINDOW-KEY && arg == 64 { store64(mail + WINDOW-STATUS, EDITOR-SAVE); store64(mail + WINDOW-VALUE, load64(state)); return 0 }\
+  if op == WINDOW-KEY && arg == 64 {\
+    if load64(cache + VIEW-REUSES) == 0 { return -1 }\
+    store64(mail + WINDOW-STATUS, EDITOR-SAVE); store64(mail + WINDOW-VALUE, load64(state)); return 0\
+  }\
   if op == WINDOW-KEY && arg == 36 { store8(buf + 1, 0); return 0 }\
   if op == WINDOW-KEY && arg == 35 { store64(WINDOW-STATE + 2048, 1); return 0 }\
   if op == WINDOW-KEY && arg == 19 && load64(WINDOW-STATE + 2048) != 0 {\

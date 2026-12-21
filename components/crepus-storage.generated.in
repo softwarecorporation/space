@@ -1,0 +1,8 @@
+package space.ui
+
+// Private scene layout from scripts/crepus_view.py.
+const VIEW-STRIDE = 4
+const VIEW-ELEMENT = 248
+const VIEW-RECORD = 1088
+const VIEW-BYTES = 65536
+const VIEW-SCENES = 60

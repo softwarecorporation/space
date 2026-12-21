@@ -19,7 +19,8 @@ var window-monitor-slot: Int = 0
 var window-settings-slot: Int = 0
 var window-hex-slot: Int = 0
 const WINDOW-FILE-PAGE = 88
-const WINDOW-STACK-FRAMES = 96
+const WINDOW-VIEW-PAGE = 96
+const WINDOW-STACK-FRAMES = 104
 var window-tasks-slot: Int = 0
 var window-terminal-slot: Int = 0
 var window-files-slot: Int = 0
@@ -78,6 +79,15 @@ fn window-load(kind: Int, base: Int, name: Int) -> Int {
   domain-map-user-data(domain, WINDOW-RING, load64(slot + 48))
   domain-map-user-data(domain, WINDOW-MAIL, load64(slot + 16))
   domain-map-user-data(domain, WINDOW-STATE, load64(slot + 24))
+  store64(slot + WINDOW-VIEW-PAGE, 0)
+  if kind == BOOT-IMAGE-WINDOW-CALENDAR || kind == BOOT-IMAGE-WINDOW-EDITOR || kind == BOOT-IMAGE-WINDOW-FILES || kind == BOOT-IMAGE-WINDOW-RADIX || kind == BOOT-IMAGE-WINDOW-SETTINGS || kind == BOOT-IMAGE-WINDOW-TASKS {
+    let cache = (alloc(WINDOW-VIEW-BYTES + 4095) + 4095) & -4096
+    store64(slot + WINDOW-VIEW-PAGE, cache)
+    mem-fill64(cache, 0, WINDOW-VIEW-BYTES / 8)
+    for i in 0..(WINDOW-VIEW-BYTES / 4096) {
+      domain-map-user-data(domain, WINDOW-VIEW-BASE + i * 4096, cache + i * 4096)
+    }
+  }
   store64(slot + WINDOW-FILE-PAGE, 0)
   if kind == BOOT-IMAGE-WINDOW-READER || kind == BOOT-IMAGE-WINDOW-HEX || kind == BOOT-IMAGE-WINDOW-FILES {
     let snapshot = frame-alloc()

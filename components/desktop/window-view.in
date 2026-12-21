@@ -7,6 +7,7 @@ fn view-bind(key: Int, title: Int, detail: Int, selected: Int) -> Int {
   return 0
 }
 
+fn view-theme() -> Int { return desk-accent() }
 fn view-size(px: Int) -> Int { return px }
 fn view-measure(s: Int, px: Int) -> Int { return desk-text-w(s, px) }
 
@@ -15,7 +16,7 @@ fn view-fill(x: Int, y: Int, w: Int, h: Int, r: Int, color: Int) -> void {
   return
 }
 
-fn view-text(x: Int, cy: Int, right: Int, s: Int, px: Int, color: Int) -> void {
-  if desk-text-w(s, px) <= right - x { desk-text(x, cy - px / 2, s, px, color) }
+fn view-text(x: Int, cy: Int, right: Int, s: Int, px: Int, color: Int, width: Int) -> void {
+  if width <= right - x { desk-text(x, cy - px / 2, s, px, color) }
   return
 }

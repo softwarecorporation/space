@@ -66,9 +66,9 @@ fn calendar-entry(mail: Int) -> Int {
     store8(CALENDAR-BUF + 3, 32)
     desk-fmt-dec(CALENDAR-BUF + 4, year)
     view-paint(VIEW-CALENDAR-DAY, 16, 8, 82, 32, CALENDAR-BUF, 0, 0)
-    view-paint(VIEW-CALENDAR-CONTROL, w - 184, 8, 40, 32, desk-cstr-ptr("<"), 0, 0)
-    view-paint(VIEW-CALENDAR-CONTROL, w - 138, 8, 76, 32, desk-cstr-ptr("Today"), 0, 0)
-    view-paint(VIEW-CALENDAR-CONTROL, w - 56, 8, 40, 32, desk-cstr-ptr(">"), 0, 0)
+    view-paint-at(VIEW-CALENDAR-CONTROL, 1, w - 184, 8, 40, 32, desk-cstr-ptr("<"), 0, 0)
+    view-paint-at(VIEW-CALENDAR-CONTROL, 2, w - 138, 8, 76, 32, desk-cstr-ptr("Today"), 0, 0)
+    view-paint-at(VIEW-CALENDAR-CONTROL, 3, w - 56, 8, 40, 32, desk-cstr-ptr(">"), 0, 0)
     let highlight = 0
     if load64(CALENDAR-DATE) / 100 == year * 100 + month { highlight = load64(CALENDAR-DATE) % 100 }
     calendar-grid(14, 48, w - 28, h - 60, year, month, highlight, CALENDAR-BUF)

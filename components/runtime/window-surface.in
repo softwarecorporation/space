@@ -76,6 +76,8 @@ fn window-revoke(slot: Int) -> void {
   for i in 0..pages { store64(pt-ensure-pte(root, WINDOW-PIXELS + i * 4096), 0) }
   mem-fill64(load64(slot + 56), 0, pages * 512)
   store64(slot + 80, 0)
+  let cache = load64(slot + WINDOW-VIEW-PAGE)
+  if cache != 0 { mem-fill64(cache, 0, WINDOW-VIEW-BYTES / 8) }
   return
 }
 

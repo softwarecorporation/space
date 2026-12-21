@@ -87,7 +87,7 @@ fn app-render-settings(cx: Int, cy: Int, cw: Int, ch: Int, prefs: Int) -> void {
       if p == 2 { detail = desk-cstr-ptr("Mountain sunset") }
       let selected = 0
       if p == desk-wall-idx { selected = 1 }
-      view-paint(VIEW-APPEARANCE-PRESET, mx, y, mw, PRESET-HEIGHT, desk-preset-name(p), detail, selected)
+      view-paint-at(VIEW-APPEARANCE-PRESET, p, mx, y, mw, PRESET-HEIGHT, desk-preset-name(p), detail, selected)
     }
     if ch < 296 { return }
     desk-text(mx, cy + 224, desk-cstr-ptr("Accent color"), 15, app-fg())

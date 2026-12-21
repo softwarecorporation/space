@@ -16,6 +16,8 @@ fn app-fg() -> Int { return load32(WINDOW-MAIL + 44) }
 fn app-muted() -> Int { return load32(WINDOW-MAIL + 48) }
 fn app-card-bg() -> Int { return load32(WINDOW-MAIL + 52) }
 fn desk-accent() -> Int { return load32(WINDOW-MAIL + 56) }
+const VIEW-TEXT-LIMIT = 64
+fn view-cache() -> Int { return WINDOW-VIEW-BASE }
 
 fn window-commit(w: Int, h: Int) -> Int {
   if chan-page-send-frame(WINDOW-RING, SPDP-OBJ-COMPOSITOR, SPDP-COMPOSITOR-CREATE-SURFACE, 0, 0) != 1 { return -1 }

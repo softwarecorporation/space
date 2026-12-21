@@ -42,7 +42,9 @@ def size(value, minimum=0):
 
 def style(node, attrs):
     s = node['style']
-    keys(s, 'classes ' + attrs)
+    keys(s, 'classes id ' + attrs)
+    if 'id' in s:
+        require(isinstance(s['id'], str) and s['id'] and s['id'].isprintable(), 'invalid style.id')
     for key in ('foregroundColor', 'backgroundColor'):
         if key in s:
             require(re.fullmatch(r'#[0-9A-Fa-f]{6}', s[key]), f'invalid {key}')
@@ -81,9 +83,14 @@ def validate(node, scope='', sized=False):
             size(s['height'], 1)
         require(s.get('flexDirection', node['axis']) == node['axis'], 'inconsistent flex direction')
         require(node['children'], 'empty text stack')
+        ids = {s.get('id')}
         for child in node['children']:
             require(child['kind'] == 'text', 'expected a text child')
             validate(child, scope)
+            if 'id' in child['style']:
+                identity = child['style']['id']
+                require(identity not in ids, 'duplicate style.id in active subtree')
+                ids.add(identity)
     elif kind == 'input':
         keys(node, 'kind bind placeholder secure multiline style')
         require(node['bind'] == 'query', 'unbound input')
@@ -139,6 +146,31 @@ def embed(path, package):
             f'const VIEW-{path.stem.upper()} = {json.dumps(data, ensure_ascii=False)}\n').encode()
 
 
+def slots(node):
+    children = [child for key in ('thenChildren', 'elseChildren', 'itemBody', 'children')
+                for child in node.get(key, [])]
+    return max([1 + len(node.get('children', [])), *(slots(child) for child in children)])
+
+
+def storage(stride=4):
+    # Boot globals require integer literals. Derive the layout from its final
+    # offsets and the private mapping, including 128 binding bytes per leaf.
+    driver = (ROOT / 'components/crepus-view.in').read_text()
+    protocol = (ROOT / 'protocol/window.in').read_text()
+
+    def constant(source, name):
+        return int(re.search(rf'^const {name} = (\d+)$', source, re.M)[1])
+
+    capacity = constant(protocol, 'WINDOW-VIEW-BYTES')
+    element = constant(driver, 'VIEW-SNAPSHOT') + 128
+    record = constant(driver, 'VIEW-HEADER') + stride * element
+    scenes = (capacity - constant(driver, 'VIEW-PREFIX')) // record
+    require(scenes > 0, 'view exceeds private scene storage')
+    return ('package space.ui\n\n// Private scene layout from scripts/crepus_view.py.\n'
+            f'const VIEW-STRIDE = {stride}\nconst VIEW-ELEMENT = {element}\n'
+            f'const VIEW-RECORD = {record}\nconst VIEW-BYTES = {capacity}\nconst VIEW-SCENES = {scenes}\n').encode()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('templates', type=Path, nargs='*')
@@ -146,21 +178,28 @@ def main():
     args = parser.parse_args()
     requested = {p.resolve() for p in args.templates}
     outputs = {}
+    stride = 4
     for owner, (package, names) in OWNERS.items():
         for name in names:
             src = ROOT / 'ui' / f'{name}.crepus'
             dest = ROOT / 'components' / owner / f'{src.stem}.generated.in'
-            if args.templates and src not in requested:
+            if src not in requested and not src.exists() and not dest.exists():
                 continue
-            if not args.templates and not src.exists() and not dest.exists():
-                continue
-            requested.discard(src)
             try:
-                outputs[dest] = embed(src, package)
+                if args.templates and src not in requested:
+                    if not dest.exists():
+                        continue
+                    packed = dest.read_bytes()
+                else:
+                    requested.discard(src)
+                    packed = outputs[dest] = embed(src, package)
+                ir = json.loads(json.loads(packed.split(b' = ', 1)[1]))
+                stride = max(stride, slots(ir['root'][0]))
             except (OSError, subprocess.CalledProcessError, KeyError, TypeError, ValueError) as err:
                 parser.error(f'{src}: {err}')
     if requested or not outputs:
         parser.error(f'no surface binding for {requested}')
+    outputs[ROOT / 'components/crepus-storage.generated.in'] = storage(stride)
     for dest, data in outputs.items():
         if args.check:
             if not dest.is_file() or dest.read_bytes() != data:

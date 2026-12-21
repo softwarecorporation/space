@@ -12,6 +12,7 @@ import time
 p = argparse.ArgumentParser()
 p.add_argument('--in', dest='compiler', required=True, help='Explicit source-built Inauguration binary')
 p.add_argument('--build-dir', default='/tmp/space-desktop-launcher')
+p.add_argument('--check-scenes', action='store_true', help='Expect the check-crepus-launcher.sh work probe')
 p.add_argument('--selected-fill', type=bytes.fromhex, default='e4e4e7', help='Expected RGB hex for the selected launcher row')
 a = p.parse_args()
 root = pathlib.Path(__file__).resolve().parents[1]
@@ -156,6 +157,25 @@ with (out/'qemu.log').open('w') as qlog:
         wait('space interactive shell')
         serial.sendall(b'desktop\n'); wait('space: compositor frame ready')
         baseline = capture('desktop')
+        if a.check_scenes:
+            def scene(key_name, name, counts, row):
+                start = len(log)
+                command('sendkey ' + key_name)
+                wait('scene work: ' + counts, start)
+                frame = frame_until(name, lambda pixels: selected_rows(pixels) == [row])
+                print(f'{name}: layouts, measurements, reuses = {counts}')
+                return b''.join(frame[(y*1920+620)*3:(y*1920+1300)*3] for y in range(112, 264))
+
+            cold = scene('tab', 'cold', '6 10 0', 0)
+            command('sendkey esc')
+            frame_until('cleared', lambda pixels: not panel_visible(pixels))
+            warm = scene('tab', 'warm', '0 0 6', 0)
+            assert cold == warm, 'unchanged scene did not restore the same pixels'
+            changed = scene('ctrl-n', 'changed', '2 4 4', 1)
+            middle = len(cold) // 2
+            assert changed[:middle] != cold[:middle] and changed[middle:] == cold[middle:], 'wrong rows changed'
+            command('sendkey esc')
+            frame_until('scene-dismissed', lambda pixels: not panel_visible(pixels))
         # Launcher selection wraps over visible matches and query edits reset it.
         def choose(keys, title, name, row):
             start = len(log)

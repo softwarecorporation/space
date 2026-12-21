@@ -21,6 +21,9 @@ var desk-fb-h: Int = 0
 var desk-fb-pitch: Int = 0
 var desk-heap-ptr: Int = 0
 var desk-heap-end: Int = 0
+const VIEW-TEXT-LIMIT = 128
+var desk-view-cache: Int = 0
+fn view-cache() -> Int { return desk-view-cache }
 
 // Shell & appearance state.
 var desk-shell-mode: Int = 0       // 0 = Orbit, 1 = Alpenglowed
@@ -374,6 +377,8 @@ fn desk-rtc-refresh() -> void {
 fn desk-chrome-init(heap-base: Int, heap-size: Int) -> void {
   desk-heap-ptr = heap-base
   desk-heap-end = heap-base + heap-size
+  desk-view-cache = desk-alloc(VIEW-BYTES)
+  if desk-view-cache != 0 { view-clear(desk-view-cache) }
   desk-num-buf = desk-alloc(96)
   desk-clock-buf = desk-alloc(48)
   desk-date-buf = desk-alloc(48)

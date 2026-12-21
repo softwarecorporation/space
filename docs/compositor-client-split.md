@@ -37,6 +37,27 @@ ticks. Opening seeds the month before the first input batch finishes. Calendar
 owns the browsed month and returns YYYYMM. Orbit's popover shares the grid
 code but always highlights the desktop's current date.
 
+Calendar, Text Editor, Files, Base Converter, Settings and Tasks retain
+[View IR](../components/crepus-view.in) layout in 64 KiB of private RW/NX
+memory at `WINDOW-VIEW-BASE`. The supervisor maps separate pages per client,
+keeps the image RX and clears the entire cache on close, failed activation
+and before granting a new lease. The cache never crosses the mailbox or
+pixel loan. Classic and the desktop shell allocate their own caches.
+
+Within one lease, the owner supplies a repeat key (for example a calendar
+day). Within that template instance, `style.id` identifies an element across
+branches, otherwise its active structural path does. A changed branch,
+binding, scale, theme or layout advances affected generations. Replacing a
+cache entry assigns a new scope. Never use an element address as a handle or
+compare local IDs across leases. The driver replays paint even on layout hits
+because a client can receive a cleared surface.
+
+The [launcher probe](../scripts/check-crepus-launcher.sh) verifies six cold
+layouts, none on reopening and two after moving selection. It compares
+restored row pixels and checks that untouched rows stay identical. The
+[window probe](../scripts/check-window-isolation.sh) checks reuse between
+editor events and all cache words on reopen after a fault.
+
 Files receives up to 16 names, sizes and types, plus at most 512 bytes of
 preview in a private read-only page. Each draw clears the page and copies
 only the populated entries and preview bytes. The client handles layout,

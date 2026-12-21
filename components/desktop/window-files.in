@@ -31,8 +31,8 @@ fn files-actions(x: Int, y: Int, w: Int, mail: Int) -> void {
     let read-x = open-x - 108
     let hover = load8(mail + 12)
     view-paint(VIEW-FILES-OPEN, read-x, y, 44, 26, desk-cstr-ptr("Read"), 0, 0)
-    view-paint(VIEW-KEYCAP, read-x + 42, y + 3, 32, 20, desk-cstr-ptr("Ctrl"), 0, hover | load8(mail + 13))
-    view-paint(VIEW-KEYCAP, read-x + 77, y + 3, 20, 20, desk-cstr-ptr("R"), 0, hover)
+    view-paint-at(VIEW-KEYCAP, 1, read-x + 42, y + 3, 32, 20, desk-cstr-ptr("Ctrl"), 0, hover | load8(mail + 13))
+    view-paint-at(VIEW-KEYCAP, 2, read-x + 77, y + 3, 20, 20, desk-cstr-ptr("R"), 0, hover)
   }
   return
 }

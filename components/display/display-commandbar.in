@@ -243,9 +243,9 @@ fn comp-render-launcher() -> void {
     if row == comp-launcher-selected { selected = 1 }
     let ry = y + COMP-BAR-START + row * COMP-BAR-ROW
     if id < COMP-BAR-TILE {
-      view-paint(VIEW-LAUNCHER-ROW, x + 10, ry, w - 20, COMP-BAR-ROW, comp-bar-title(id), "Window", selected)
+      view-paint-at(VIEW-LAUNCHER-ROW, id, x + 10, ry, w - 20, COMP-BAR-ROW, comp-bar-title(id), "Window", selected)
     } else {
-      view-paint(VIEW-LAUNCHER-ROW, x + 10, ry, w - 20, COMP-BAR-ROW, comp-bar-title(id), "Command", selected)
+      view-paint-at(VIEW-LAUNCHER-ROW, id, x + 10, ry, w - 20, COMP-BAR-ROW, comp-bar-title(id), "Command", selected)
     }
   }
   if target < COMP-BAR-TILE {

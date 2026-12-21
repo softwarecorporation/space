@@ -97,6 +97,17 @@ fn view-bind(key: Int, a: Int, b: Int, c: Int) -> Int {
   return 0
 }
 
+const VIEW-TEXT-LIMIT = 96
+var classic-view-cache: Int = 0
+fn view-cache() -> Int {
+  if classic-view-cache == 0 {
+    classic-view-cache = alloc(VIEW-BYTES)
+    if classic-view-cache != 0 { view-clear(classic-view-cache) }
+  }
+  return classic-view-cache
+}
+
+fn view-theme() -> Int { return UI-MUTED }
 fn view-size(px: Int) -> Int { return px * fb-font-scale / 2 }
 
 fn view-fill(x: Int, y: Int, w: Int, h: Int, r: Int, color: Int) -> void {
@@ -106,7 +117,7 @@ fn view-fill(x: Int, y: Int, w: Int, h: Int, r: Int, color: Int) -> void {
 
 fn view-measure(s: Int, px: Int) -> Int { return ttf-measure-string(s, 96, px) }
 
-fn view-text(x: Int, cy: Int, right: Int, s: Int, px: Int, color: Int) -> void {
+fn view-text(x: Int, cy: Int, right: Int, s: Int, px: Int, color: Int, width: Int) -> void {
   ui-label(x, cy, right, s, px, 0, color)
   return
 }

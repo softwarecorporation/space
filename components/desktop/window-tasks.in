@@ -135,7 +135,7 @@ fn tasks-paint(cw: Int, ch: Int, tasks-count: Int, result: Int) -> void {
     let is-done = load32(WINDOW-MAIL + TASKS-ROWS + i * 4)
     let state = desk-cstr-ptr("Open")
     if is-done != 0 { state = desk-cstr-ptr("Done") }
-    view-paint(VIEW-TASK-ROW, pad, ry, iw, 36, WINDOW-MAIL + TASKS-LABELS + i * TASKS-TEXT-LEN, state, is-done)
+    view-paint-at(VIEW-TASK-ROW, i, pad, ry, iw, 36, WINDOW-MAIL + TASKS-LABELS + i * TASKS-TEXT-LEN, state, is-done)
     if i == tasks-selected { desk-stroke-rrect(pad, ry, iw, 36, 6, desk-accent()) }
     ry += 42
     i += 1

@@ -88,7 +88,7 @@ fn notes-tabs(x: Int, y: Int, width: Int, mx: Int) -> Int {
         desk-cstr-copy(desk-num-buf + n, desk-cstr-ptr("..."), 4)
         title = desk-num-buf
       }
-      view-paint(VIEW-EDITOR-TAB, tx, y + 3, 136, UI-HEADER-SM - 2, title, mark, active)
+      view-paint-at(VIEW-EDITOR-TAB, i, tx, y + 3, 136, UI-HEADER-SM - 2, title, mark, active)
     } else if mx >= tx && mx < tx + 136 {
       tab = i
       desk-dirty = 1

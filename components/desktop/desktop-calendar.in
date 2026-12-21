@@ -48,7 +48,7 @@ fn calendar-grid(x: Int, y: Int, w: Int, h: Int, year: Int, month: Int, highligh
   if row < 18 || col < 32 { return }
   let left = x + (w - 7 * col) / 2
   for i in 0..7 {
-    view-paint(VIEW-CALENDAR-LABEL, left + i * col, y, col, row, desk-dow-short(i), 0, 0)
+    view-paint-at(VIEW-CALENDAR-LABEL, i, left + i * col, y, col, row, desk-dow-short(i), 0, 0)
   }
   let first = desk-day-of-week(year, month, 1)
   let days = desk-days-in-month(year, month)
@@ -58,7 +58,7 @@ fn calendar-grid(x: Int, y: Int, w: Int, h: Int, year: Int, month: Int, highligh
     let today = 0
     if day == highlight { today = 1 }
     desk-fmt-dec(buf, day)
-    view-paint(VIEW-CALENDAR-DAY, left + (slot % 7) * col + 2, y + (slot / 7 + 1) * row + 1, col - 4, row - 2, buf, 0, today)
+    view-paint-at(VIEW-CALENDAR-DAY, day, left + (slot % 7) * col + 2, y + (slot / 7 + 1) * row + 1, col - 4, row - 2, buf, 0, today)
     day += 1
   }
   return

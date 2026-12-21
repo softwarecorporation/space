@@ -1,5 +1,7 @@
 package space.ui
 
+import "crepus-storage.generated.in"
+
 // Only immutable compact JSON validated by scripts/crepus_view.py enters here.
 // A value is a borrowed cursor into that string, never an IPC pointer. The
 // packager rejects escaped strings so quotes always delimit complete tokens.
@@ -133,80 +135,320 @@ fn view-placeholder(node: Int, scratch: Int) -> Int {
   return 0
 }
 
-// The surface supplies bounds, live bindings, font scale and clipped drawing.
-// No input dispatch or state mutation happens while traversing the view.
-fn view-paint(ir: Int, x: Int, y: Int, w: Int, h: Int, a: Int, b: Int, c: Int) -> void {
-  view-paint-node(view-root(ir), x, y, w, h, a, b, c)
+// Each surface owns its cache. An instance is the owner's repeat key, never
+// screen coordinates or a pointer to a transient label. The packager reserves
+// one active root plus enough slots for the widest validated text stack.
+const VIEW-CLOCK = 0
+const VIEW-NEXT-SCENE = 8
+const VIEW-LAST = 16
+const VIEW-LAYOUTS = 24
+const VIEW-MEASURES = 32
+const VIEW-REUSES = 40
+const VIEW-LIST-IR = 48
+const VIEW-LIST-X = 56
+const VIEW-LIST-Y = 64
+const VIEW-LIST-GAP = 72
+const VIEW-LIST-BODY = 80
+const VIEW-LIST-HEIGHT = 88
+const VIEW-LIST-FOOTER = 96
+const VIEW-LIST-FOOTER-HEIGHT = 104
+const VIEW-PREFIX = 128
+
+const VIEW-IR = 0
+const VIEW-INSTANCE = 8
+const VIEW-SCOPE = 16
+const VIEW-SOURCE = 24
+const VIEW-CONDITION = 32
+const VIEW-BRANCH = 40
+const VIEW-SCALE = 48
+const VIEW-THEME = 56
+const VIEW-BACKGROUND = 64
+const VIEW-RADIUS = 72
+const VIEW-INPUT = 80
+const VIEW-HINT = 88
+const VIEW-HEADER = 96
+
+const VIEW-ID = 0
+const VIEW-GENERATION = 8
+const VIEW-NODE = 16
+const VIEW-CHILDREN = 24
+const VIEW-X = 32
+const VIEW-Y = 40
+const VIEW-W = 48
+const VIEW-H = 56
+const VIEW-KEY = 64
+const VIEW-PX = 72
+const VIEW-INK = 80
+const VIEW-WIDTH = 88
+const VIEW-TX = 96
+const VIEW-CY = 104
+const VIEW-RIGHT = 112
+const VIEW-SNAPSHOT = 120
+
+fn view-clear(cache: Int) -> void {
+  for n in 0..(VIEW-BYTES / 8) { store64(cache + n * 8, 0) }
   return
 }
+
+// Explicit IDs share a key across mutually exclusive branches. Otherwise
+// the active root and its ordered children use paths 0, 1, ... in this scope.
+fn view-identity(scene: Int, node: Int, path: Int) -> Int {
+  let base = load64(scene + VIEW-SCOPE) * 16384
+  let id = view-get(view-get(node, "style"), "id")
+  if id == 0 { return base + path }
+  let ir = load64(scene + VIEW-IR)
+  let p = ir
+  while p < id {
+    if load8(p) == 34 {
+      let n = 1
+      while load8(p + n) == load8(id + n) {
+        if load8(id + n) == 34 { return base + VIEW-STRIDE + p - ir }
+        n += 1
+      }
+    }
+    p += 1
+  }
+  return base + VIEW-STRIDE + id - ir
+}
+
+// Compare bytes, never borrowed addresses. Stop at the surface's text limit
+// even for a nonterminated run. Pack eight bytes per word, at most 128 bytes.
+fn view-changed(slot: Int, text: Int) -> Int {
+  let changed = 0
+  for i in 0..(VIEW-TEXT-LIMIT / 8) {
+    let word = 0
+    let ch = 0
+    for j in 0..8 {
+      ch = load8(text)
+      word = word | (ch << (j * 8))
+      if ch == 0 { break }
+      text += 1
+    }
+    let at = slot + VIEW-SNAPSHOT + i * 8
+    if load64(at) != word {
+      store64(at, word)
+      changed = 1
+    }
+    if ch == 0 { break }
+  }
+  return changed
+}
+
+fn view-scene(ir: Int, instance: Int, source: Int) -> Int {
+  let cache = view-cache()
+  if cache == 0 { return 0 }
+  for n in 0..VIEW-SCENES {
+    let i = cache + VIEW-PREFIX + n * VIEW-RECORD
+    if load64(i + VIEW-IR) == ir && load64(i + VIEW-INSTANCE) == instance { return i }
+    if load64(i + VIEW-IR) == 0 { break }
+  }
+  let next = load64(cache + VIEW-NEXT-SCENE)
+  let i = cache + VIEW-PREFIX + next * VIEW-RECORD
+  store64(cache + VIEW-NEXT-SCENE, (next + 1) % VIEW-SCENES)
+  store64(cache + VIEW-CLOCK, load64(cache + VIEW-CLOCK) + 1)
+  store64(i + VIEW-SCOPE, load64(cache + VIEW-CLOCK))
+  store64(i + VIEW-IR, ir)
+  store64(i + VIEW-INSTANCE, instance)
+  if source == 0 { source = view-root(ir) }
+  store64(i + VIEW-SOURCE, source)
+  store64(i + VIEW-CONDITION, view-get(source, "condition"))
+  store64(i + VIEW-BRANCH, -1)
+  return i
+}
+
+fn view-paint(ir: Int, x: Int, y: Int, w: Int, h: Int, a: Int, b: Int, c: Int) -> void {
+  view-paint-at(ir, 0, x, y, w, h, a, b, c)
+  return
+}
+
+fn view-paint-at(ir: Int, instance: Int, x: Int, y: Int, w: Int, h: Int, a: Int, b: Int, c: Int) -> void {
+  view-render(view-scene(ir, instance, 0), x, y, w, h, a, b, c)
+  return
+}
+
+// A list lends its immutable geometry to both picking and painting. A change
+// of template replaces this cursor cache, never a live binding or row identity.
 
 // The owner lends one row at a time, so formatted values can share scratch
 // storage. Index count is the noninteractive footer. Short tiles shrink rows
 // before hiding the footer; painting and picking use the same bounds.
 fn view-list-item(ir: Int, x: Int, y: Int, w: Int, h: Int, count: Int, index: Int, a: Int, b: Int, c: Int, click: Bool, mx: Int, my: Int) -> Int {
-  let root = view-root(ir)
-  let style = view-get(root, "style")
-  let px = view-pixels(style, "paddingHorizontal")
-  let py = view-pixels(style, "paddingVertical")
-  let gap = view-pixels(root, "spacing")
-  let loop = view-first(root, "children")
-  let node = view-first(loop, "itemBody")
-  let height = view-pixels(view-get(view-first(node, "thenChildren"), "style"), "height")
+  let cache = view-cache()
+  if cache == 0 { return 0 }
+  store64(cache + VIEW-LAST, 0)
+  if load64(cache + VIEW-LIST-IR) != ir {
+    let root = view-root(ir)
+    let style = view-get(root, "style")
+    let loop = view-first(root, "children")
+    store64(cache + VIEW-LIST-X, view-pixels(style, "paddingHorizontal"))
+    store64(cache + VIEW-LIST-Y, view-pixels(style, "paddingVertical"))
+    store64(cache + VIEW-LIST-GAP, view-pixels(root, "spacing"))
+    store64(cache + VIEW-LIST-BODY, view-first(loop, "itemBody"))
+    store64(cache + VIEW-LIST-HEIGHT, view-pixels(view-get(view-first(load64(cache + VIEW-LIST-BODY), "thenChildren"), "style"), "height"))
+    store64(cache + VIEW-LIST-FOOTER, view-next(loop))
+    store64(cache + VIEW-LIST-FOOTER-HEIGHT, view-pixels(view-get(load64(cache + VIEW-LIST-FOOTER), "style"), "height"))
+    store64(cache + VIEW-LIST-IR, ir)
+  }
+  let px = load64(cache + VIEW-LIST-X)
+  let py = load64(cache + VIEW-LIST-Y)
+  let gap = load64(cache + VIEW-LIST-GAP)
+  let node = load64(cache + VIEW-LIST-BODY)
+  let height = load64(cache + VIEW-LIST-HEIGHT)
   let available = h - 2 * py
-  if count <= 0 || available < count * 16 + (count - 1) * gap { return 0 }
+  if count <= 0 || index < 0 || index > count || available < count * 16 + (count - 1) * gap { return 0 }
   let limit = (available + gap) / count - gap
   if height > limit { height = limit }
   let offset = (height + gap) * index
   if index == count {
     if click { return 0 }
-    node = view-next(loop)
-    height = view-pixels(view-get(node, "style"), "height")
+    node = load64(cache + VIEW-LIST-FOOTER)
+    height = load64(cache + VIEW-LIST-FOOTER-HEIGHT)
     if offset + height > available { return 0 }
   }
   if click { return view-contains(x + px, y + py + offset, w - 2 * px, height, mx, my) }
-  view-paint-node(node, x + px, y + py + offset, w - 2 * px, height, a, b, c)
+  let instance = index
+  if index == count { instance = -1 }
+  view-render(view-scene(ir, instance, node), x + px, y + py + offset, w - 2 * px, height, a, b, c)
   return 0
 }
 
-fn view-paint-node(node: Int, x: Int, y: Int, w: Int, h: Int, a: Int, b: Int, c: Int) -> void {
-  if node == 0 || w <= 0 || h <= 0 { return }
-  if view-is(view-get(node, "kind"), "if") != 0 {
-    if view-bind(view-get(node, "condition"), a, b, c) != 0 {
-      node = view-first(node, "thenChildren")
-    } else {
-      node = view-first(node, "elseChildren")
-    }
-  }
-  let kind = view-get(node, "kind")
+fn view-resolve(scene: Int, path: Int, node: Int) -> void {
+  let slot = scene + VIEW-HEADER + path * VIEW-ELEMENT
   let style = view-get(node, "style")
-  let bg = view-get(style, "backgroundColor")
-  if bg != 0 { view-fill(x, y, w, h, view-pixels(style, "cornerRadius"), view-color(bg)) }
+  let key = view-get(node, "bind")
+  if view-is(view-get(node, "kind"), "button") != 0 {
+    key = view-get(view-first(node, "labelParts"), "value")
+  }
+  store64(slot + VIEW-NODE, node)
+  store64(slot + VIEW-ID, view-identity(scene, node, path))
+  store64(slot + VIEW-GENERATION, load64(view-cache() + VIEW-CLOCK))
+  store64(slot + VIEW-CHILDREN, 0)
+  store64(slot + VIEW-KEY, key)
+  store64(slot + VIEW-PX, view-size(view-pixels(style, "fontSize")))
+  store64(slot + VIEW-INK, view-color(view-get(style, "foregroundColor")))
+  return
+}
+
+fn view-bounds(i: Int, x: Int, y: Int, w: Int, h: Int) -> void {
+  if load64(i + VIEW-X) != x || load64(i + VIEW-Y) != y || load64(i + VIEW-W) != w || load64(i + VIEW-H) != h {
+    store64(i + VIEW-GENERATION, load64(view-cache() + VIEW-CLOCK))
+    store64(i + VIEW-X, x)
+    store64(i + VIEW-Y, y)
+    store64(i + VIEW-W, w)
+    store64(i + VIEW-H, h)
+  }
+  store64(i + VIEW-TX, x)
+  store64(i + VIEW-CY, y + h / 2)
+  store64(i + VIEW-RIGHT, x + w)
+  return
+}
+
+fn view-render(scene: Int, x: Int, y: Int, w: Int, h: Int, a: Int, b: Int, c: Int) -> void {
+  if scene == 0 { return }
+  let cache = view-cache()
+  store64(cache + VIEW-LAST, 0)
+  let node = load64(scene + VIEW-SOURCE)
+  if node == 0 || w <= 0 || h <= 0 { return }
+  let slot = scene + VIEW-HEADER
+  let branch = 0
+  let condition = load64(scene + VIEW-CONDITION)
+  if condition != 0 && view-bind(condition, a, b, c) != 0 { branch = 1 }
+  let scale = view-size(16)
+  let theme = view-theme()
+  let reset = load64(scene + VIEW-BRANCH) != branch || load64(scene + VIEW-SCALE) != scale || load64(scene + VIEW-THEME) != theme
+  store64(cache + VIEW-CLOCK, load64(cache + VIEW-CLOCK) + 1)
+  if reset {
+    if condition != 0 {
+      if branch != 0 { node = view-first(node, "thenChildren") }
+      else { node = view-first(node, "elseChildren") }
+    }
+    store64(scene + VIEW-BRANCH, branch)
+    store64(scene + VIEW-SCALE, scale)
+    store64(scene + VIEW-THEME, theme)
+    let style = view-get(node, "style")
+    store64(scene + VIEW-BACKGROUND, view-get(style, "backgroundColor"))
+    store64(scene + VIEW-RADIUS, view-pixels(style, "cornerRadius"))
+    store64(scene + VIEW-INPUT, view-is(view-get(node, "kind"), "input"))
+    view-resolve(scene, 0, node)
+    let child = view-first(node, "children")
+    let count = 0
+    while child != 0 {
+      count += 1
+      if count >= VIEW-STRIDE { store64(scene + VIEW-BRANCH, -1); return }
+      view-resolve(scene, count, child)
+      child = view-next(child)
+    }
+    store64(slot + VIEW-CHILDREN, count)
+  }
+  let dirty = reset || load64(slot + VIEW-X) != x || load64(slot + VIEW-Y) != y || load64(slot + VIEW-W) != w || load64(slot + VIEW-H) != h
+  if load64(scene + VIEW-INPUT) != 0 && load64(scene + VIEW-HINT) != c {
+    store64(scene + VIEW-HINT, c)
+    dirty = true
+  }
+  let i = slot
+  let last = slot + load64(slot + VIEW-CHILDREN) * VIEW-ELEMENT
+  if last != slot { i += VIEW-ELEMENT }
+  while i <= last {
+    let value = view-bind(load64(i + VIEW-KEY), a, b, c)
+    if value == 0 { store64(scene + VIEW-BRANCH, -1); return }
+    if view-changed(i, value) != 0 || reset {
+      store64(i + VIEW-GENERATION, load64(cache + VIEW-CLOCK))
+      if load64(scene + VIEW-INPUT) == 0 {
+        store64(i + VIEW-WIDTH, view-measure(value, load64(i + VIEW-PX)))
+        store64(cache + VIEW-MEASURES, load64(cache + VIEW-MEASURES) + 1)
+      }
+      dirty = true
+    }
+    i += VIEW-ELEMENT
+  }
+  if dirty {
+    store64(cache + VIEW-LAYOUTS, load64(cache + VIEW-LAYOUTS) + 1)
+    store64(slot + VIEW-GENERATION, load64(cache + VIEW-CLOCK))
+    view-bounds(slot, x, y, w, h)
+    view-layout(slot, x, y, w, h)
+  } else { store64(cache + VIEW-REUSES, load64(cache + VIEW-REUSES) + 1) }
+  store64(cache + VIEW-LAST, slot)
+  view-replay(slot, a, b, c)
+  return
+}
+
+// Owners can clear or damage their surfaces independently. Even a cache hit
+// replays pixels, resolving the current borrow rather than a prior frame's.
+fn view-replay(slot: Int, a: Int, b: Int, c: Int) -> void {
+  let scene = slot - VIEW-HEADER
+  let background = load64(scene + VIEW-BACKGROUND)
+  if background != 0 {
+    view-fill(load64(slot + VIEW-X), load64(slot + VIEW-Y), load64(slot + VIEW-W), load64(slot + VIEW-H), load64(scene + VIEW-RADIUS), view-color(background))
+  }
+  let leaf = slot
+  let last = slot + load64(slot + VIEW-CHILDREN) * VIEW-ELEMENT
+  if last != slot { leaf += VIEW-ELEMENT }
+  while leaf <= last {
+    if load64(leaf + VIEW-W) > 0 {
+      let text = view-bind(load64(leaf + VIEW-KEY), a, b, c)
+      let ink = load64(leaf + VIEW-INK)
+      if load64(scene + VIEW-INPUT) != 0 && load8(text) == 0 {
+        text = view-placeholder(load64(slot + VIEW-NODE), b)
+        ink = c
+      }
+      if text != 0 {
+        view-text(load64(leaf + VIEW-TX), load64(leaf + VIEW-CY), load64(leaf + VIEW-RIGHT), text, load64(leaf + VIEW-PX), ink, load64(leaf + VIEW-WIDTH))
+      }
+    }
+    leaf += VIEW-ELEMENT
+  }
+  return
+}
+
+fn view-layout(slot: Int, x: Int, y: Int, w: Int, h: Int) -> void {
+  let node = load64(slot + VIEW-NODE)
+  let style = view-get(node, "style")
+  let count = load64(slot + VIEW-CHILDREN)
+  if count == 0 {
+    store64(slot + VIEW-TX, x + view-offset(view-get(style, "textAlign"), w - load64(slot + VIEW-WIDTH)))
+    return
+  }
   let cy = y + h / 2
-  if view-is(kind, "input") != 0 {
-    let query = view-bind(view-get(node, "bind"), a, b, c)
-    if query == 0 { return }
-    let ink = view-color(view-get(style, "foregroundColor"))
-    if load8(query) == 0 {
-      query = view-placeholder(node, b)
-      if query == 0 { return }
-      ink = c
-    }
-    view-text(x, cy, x + w, query, view-size(view-pixels(style, "fontSize")), ink)
-    return
-  }
-  if view-is(kind, "button") != 0 || view-is(kind, "text") != 0 {
-    let key = view-get(node, "bind")
-    if view-is(kind, "button") != 0 {
-      key = view-get(view-first(node, "labelParts"), "value")
-    }
-    let label = view-bind(key, a, b, c)
-    if label == 0 { return }
-    let px = view-size(view-pixels(style, "fontSize"))
-    let offset = view-offset(view-get(style, "textAlign"), w - view-measure(label, px))
-    view-text(x + offset, cy, x + w, label, px, view-color(view-get(style, "foregroundColor")))
-    return
-  }
-  if view-is(kind, "stack") == 0 { return }
   let pad = view-pixels(style, "padding")
   let pad-x = pad
   let pad-y = pad
@@ -216,46 +458,33 @@ fn view-paint-node(node: Int, x: Int, y: Int, w: Int, h: Int, a: Int, b: Int, c:
   y += pad-y
   w -= pad-x * 2
   h -= pad-y * 2
-  if w <= 0 || h <= 0 { return }
-
-  // Measure text on the main axis before distributing the remaining space.
   let column = view-is(view-get(node, "axis"), "column")
   let align = view-get(node, "alignItems")
   let justify = view-get(node, "justifyContent")
   let gap = view-pixels(node, "spacing")
-  let first = view-first(node, "children")
-  let child = first
-  let count = 0
   let free = w
   if column != 0 { free = h }
-  while child != 0 {
-    let value = view-bind(view-get(child, "bind"), a, b, c)
-    if value == 0 { return }
-    let size = view-size(view-pixels(view-get(child, "style"), "fontSize"))
-    if column != 0 { free -= size } else { free -= view-measure(value, size) }
-    if count > 0 { free -= gap }
-    count += 1
-    child = view-next(child)
+  free -= (count - 1) * gap
+  for n in 0..count {
+    let leaf = slot + (1 + n) * VIEW-ELEMENT
+    if column != 0 { free -= load64(leaf + VIEW-PX) } else { free -= load64(leaf + VIEW-WIDTH) }
   }
   let pos = view-offset(justify, free)
   let between = view-is(justify, "between")
-  child = first
-  while child != 0 {
-    let s = view-get(child, "style")
-    let text = view-bind(view-get(child, "bind"), a, b, c)
-    let px = view-size(view-pixels(s, "fontSize"))
-    let width = view-measure(text, px)
-    let color = view-color(view-get(s, "foregroundColor"))
+  let i = slot + VIEW-ELEMENT
+  while count > 0 && w > 0 && h > 0 {
+    let px = load64(i + VIEW-PX)
+    let width = load64(i + VIEW-WIDTH)
     if column != 0 {
       if pos + px > h { break }
-      let horizontal = view-get(s, "textAlign")
+      let horizontal = view-get(view-get(load64(i + VIEW-NODE), "style"), "textAlign")
       if horizontal == 0 { horizontal = align }
       let tx = x + view-offset(horizontal, w - width)
-      view-text(tx, y + pos + px / 2, x + w, text, px, color)
+      view-bounds(i, tx, y + pos, x + w - tx, px)
       pos += px
     } else {
       // Keep the trailing value readable when a long title overflows.
-      if between != 0 && count == 2 && child == first && free < 0 {
+      if between != 0 && count == 2 && i == slot + VIEW-ELEMENT && free < 0 {
         width += free
         if width < 0 {
           gap += width
@@ -268,8 +497,8 @@ fn view-paint-node(node: Int, x: Int, y: Int, w: Int, h: Int, a: Int, b: Int, c:
       if width > 0 && px <= h {
         let ty = y + view-offset(align, h - px) + px / 2
         if view-is(align, "center") != 0 { ty = cy }
-        view-text(x + pos, ty, x + pos + width, text, px, color)
-      }
+        view-bounds(i, x + pos, ty - px / 2, width, px)
+      } else { view-bounds(i, 0, 0, 0, 0) }
       pos += width
     }
     count -= 1
@@ -279,7 +508,12 @@ fn view-paint-node(node: Int, x: Int, y: Int, w: Int, h: Int, a: Int, b: Int, c:
       pos += extra
       free -= extra
     }
-    child = view-next(child)
+    i += VIEW-ELEMENT
+  }
+  while count > 0 {
+    view-bounds(i, 0, 0, 0, 0)
+    i += VIEW-ELEMENT
+    count -= 1
   }
   return
 }
