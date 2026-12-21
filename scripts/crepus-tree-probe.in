@@ -1,0 +1,67 @@
+// Linked only into the test copy of AppDesktop. Never follow client pointers,
+// serialize bindings or treat a cached (but unpainted) scene as visible.
+var probe-editor: Int = 0
+var probe-calendar: Int = 0
+var probe-open: Int = 0
+
+fn probe-begin() -> void {
+  if gnome-cal-open != 0 && probe-open == 0 { probe-calendar += 1 }
+  probe-open = gnome-cal-open
+  api-writeline(COM1, "view-begin")
+  return
+}
+
+fn probe-field(value: Int) -> void {
+  api-write(COM1, " ")
+  api-write-dec(COM1, value)
+  return
+}
+
+fn probe-tree(slot: Int) -> void {
+  let scene = slot - VIEW-HEADER
+  let ir = load64(scene + VIEW-IR)
+  let role = 0
+  let selected = 0
+  let focused = 0
+  let modified = 0
+  let instance = load64(scene + VIEW-INSTANCE)
+  let owner = probe-calendar * 2
+  if ir == desk-cstr-ptr(VIEW-EDITOR-TAB) {
+    role = desk-cstr-ptr("tab")
+    owner = probe-editor * 2 - 1
+    modified = documents[instance].dirty
+    selected = load64(scene + VIEW-BRANCH)
+    if selected != 0 && wm-focused >= 0 && windows[wm-focused].role == APP-NOTES {
+      focused = 1
+      if desk-shell-mode == SHELL-GNOME {
+        if gnome-overview != 0 || gnome-qs-open != 0 || gnome-cal-open != 0 { focused = 0 }
+      } else if alp-bar-open != 0 { focused = 0 }
+    }
+  } else if ir == desk-cstr-ptr(VIEW-CALENDAR-CONTROL) { role = desk-cstr-ptr("button") }
+  else if ir == desk-cstr-ptr(VIEW-CALENDAR-DAY) {
+    role = desk-cstr-ptr("day")
+    selected = load64(scene + VIEW-BRANCH)
+  } else if ir == desk-cstr-ptr(VIEW-CALENDAR-LABEL) { role = desk-cstr-ptr("weekday") }
+  else { return }
+
+  let i = 0
+  while i <= load64(slot + VIEW-CHILDREN) {
+    let element = slot + i * VIEW-ELEMENT
+    api-write(COM1, "view ")
+    if i == 0 { api-write(COM1, role) } else { api-write(COM1, "text") }
+    probe-field(owner)
+    probe-field(instance)
+    probe-field(load64(element + VIEW-ID))
+    probe-field(load64(element + VIEW-GENERATION))
+    if i == 0 { probe-field(0) } else { probe-field(load64(slot + VIEW-ID)) }
+    probe-field(load64(element + VIEW-X))
+    probe-field(load64(element + VIEW-Y))
+    probe-field(load64(element + VIEW-W))
+    probe-field(load64(element + VIEW-H))
+    if i == 0 { probe-field(focused); probe-field(selected); probe-field(modified) }
+    else { probe-field(0); probe-field(0); probe-field(0) }
+    api-writeline(COM1, "")
+    i += 1
+  }
+  return
+}
