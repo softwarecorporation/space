@@ -1,0 +1,502 @@
+package space.app
+
+// Positions use thousandths of a unit with three extra digits during integration.
+
+const MOTION-ONE = 1000
+const MOTION-SUB = 1000
+const MOTION-FRAME-TICKS = 2
+const MOTION-MAX-DT = 9
+
+const MOTION-SNAPPY = 0 // overlays
+const MOTION-QUICK = 1  // indicators and colors
+
+// Named declarative tracks shared across Orbit and Alpenglowed.
+const MT-OV-OPEN = 0
+const MT-OV-GRID = 1
+const MT-QS-OPEN = 2
+const MT-CAL-OPEN = 3
+const MT-QS-TILE = 4
+const MT-GNOME-WS = 5
+const MT-GNOME-SEL = 6
+const MT-ALP-BAR = 7
+const MT-ALP-WS = 8
+const MT-ALP-SEL = 9
+const MT-ACCENT-R = 10
+const MT-ACCENT-G = 11
+const MT-ACCENT-B = 12
+const MT-WIN-FOCUS = 13
+const MOTION-TRACK-MAX = MT-WIN-FOCUS + WM-MAX-WINS
+
+struct MotionTrack {
+  Int pos
+  Int target
+  Int vel
+  Int preset
+  Int active
+  Int seeded
+}
+
+var motion-tracks: [MotionTrack] = array-repeat(MotionTrack {
+  pos: 0, target: 0, vel: 0, preset: 0, active: 0, seeded: 0
+}, MOTION-TRACK-MAX)
+
+// Bounded overlay backdrop slots backed by one reusable pool.
+// Orbit uses QS + CAL concurrently (non-overlapping rects); Alpenglowed uses ALP.
+const MOTION-SLOT-QS = 0
+const MOTION-SLOT-CAL = 1
+const MOTION-SLOT-ALP = 2
+const MOTION-SLOTS = 3
+const MOTION-QS-BYTES = 515200   // 368 x 350 x 4
+const MOTION-CAL-BYTES = 931840  // 640 x 364 x 4
+const MOTION-ALP-BYTES = 1488000 // 750 x 496 x 4
+const MOTION-POOL-BYTES = MOTION-ALP-BYTES
+
+struct MotionBackdrop {
+  Int valid
+  Int x
+  Int y
+  Int w
+  Int h
+}
+
+var motion-backdrops: [MotionBackdrop] = array-repeat(MotionBackdrop {
+  valid: 0, x: 0, y: 0, w: 0, h: 0
+}, MOTION-SLOTS)
+
+var motion-pool: Int = 0
+var motion-bar-valid: Int = 0
+var motion-cursor-buf: Int = 0
+var motion-cursor-valid: Int = 0
+var motion-cursor-x: Int = 0
+var motion-cursor-y: Int = 0
+var motion-cursor-w: Int = 0
+var motion-cursor-h: Int = 0
+
+var motion-dirty: Int = 0
+var motion-base-valid: Int = 0
+var motion-last-tick: Int = 0
+var motion-was-active: Int = 0
+var motion-need-step: Int = 0
+var motion-ov-painted: Int = 0
+var motion-app-drawn: Int = 0
+
+// Scaled rectangle output (avoids allocations).
+var motion-rx: Int = 0
+var motion-ry: Int = 0
+var motion-rw: Int = 0
+var motion-rh: Int = 0
+
+fn motion-init() -> void {
+  let i = 0
+  while i < MOTION-TRACK-MAX {
+    motion-tracks[i] = MotionTrack {
+      pos: 0, target: 0, vel: 0, preset: MOTION-SNAPPY, active: 0, seeded: 0
+    }
+    i += 1
+  }
+  motion-slots-clear()
+  motion-pool = desk-alloc(MOTION-POOL-BYTES + ((desk-fb-w + 3) / 4) * UI-HEADER-SM * 4)
+  motion-cursor-buf = desk-alloc(18 * 18 * 4)
+  motion-cursor-valid = 0
+  motion-dirty = 0
+  motion-base-valid = 0
+  motion-last-tick = ticks-now()
+  motion-was-active = 0
+  motion-need-step = 0
+  motion-ov-painted = 0
+  motion-app-drawn = 0
+  return
+}
+
+fn motion-slots-clear() -> void {
+  motion-bar-valid = 0
+  let i = 0
+  while i < MOTION-SLOTS {
+    motion-backdrops[i].valid = 0
+    i += 1
+  }
+  return
+}
+
+fn motion-slot-addr(slot: Int) -> Int {
+  if motion-pool == 0 { return 0 }
+  if slot == MOTION-SLOT-QS { return motion-pool }
+  if slot == MOTION-SLOT-CAL { return motion-pool + MOTION-QS-BYTES }
+  if slot == MOTION-SLOT-ALP { return motion-pool }
+  return 0
+}
+
+fn motion-slot-cap(slot: Int) -> Int {
+  if slot == MOTION-SLOT-QS { return MOTION-QS-BYTES }
+  if slot == MOTION-SLOT-CAL { return MOTION-CAL-BYTES }
+  if slot == MOTION-SLOT-ALP { return MOTION-ALP-BYTES }
+  return 0
+}
+
+fn motion-abs(v: Int) -> Int {
+  if v < 0 { return 0 - v }
+  return v
+}
+
+fn motion-clamp(v: Int, lo: Int, hi: Int) -> Int {
+  if v < lo { return lo }
+  if v > hi { return hi }
+  return v
+}
+
+// --- Declarative track API ---------------------------------------------------
+
+fn motion-snap(id: Int, value: Int) -> void {
+  if id < 0 || id >= MOTION-TRACK-MAX { return }
+  let sub = value * MOTION-SUB
+  motion-tracks[id].pos = sub
+  motion-tracks[id].target = sub
+  motion-tracks[id].vel = 0
+  motion-tracks[id].active = 0
+  motion-tracks[id].seeded = 1
+  return
+}
+
+fn motion-set(id: Int, target: Int, preset: Int) -> void {
+  if id < 0 || id >= MOTION-TRACK-MAX { return }
+  let sub = target * MOTION-SUB
+  if motion-tracks[id].seeded == 0 || motion-pool == 0 || motion-cursor-buf == 0 {
+    motion-snap(id, target)
+    return
+  }
+  motion-tracks[id].preset = preset
+  if motion-tracks[id].target != sub {
+    motion-tracks[id].target = sub
+    if motion-tracks[id].pos != sub || motion-tracks[id].vel != 0 {
+      motion-tracks[id].active = 1
+      motion-need-step = 1
+    }
+  }
+  return
+}
+
+fn motion-set-color-accent(color: Int, preset: Int) -> void {
+  let r = ((color >> 16) & 0xFF) * 4
+  let g = ((color >> 8) & 0xFF) * 4
+  let b = (color & 0xFF) * 4
+  motion-set(MT-ACCENT-R, r, preset)
+  motion-set(MT-ACCENT-G, g, preset)
+  motion-set(MT-ACCENT-B, b, preset)
+  return
+}
+
+fn motion-snap-accent(color: Int) -> void {
+  motion-snap(MT-ACCENT-R, ((color >> 16) & 0xFF) * 4)
+  motion-snap(MT-ACCENT-G, ((color >> 8) & 0xFF) * 4)
+  motion-snap(MT-ACCENT-B, (color & 0xFF) * 4)
+  return
+}
+
+fn motion-val(id: Int) -> Int {
+  if id < 0 || id >= MOTION-TRACK-MAX { return 0 }
+  let p = motion-tracks[id].pos
+  if p >= 0 { return (p + MOTION-SUB / 2) / MOTION-SUB }
+  return (p - MOTION-SUB / 2) / MOTION-SUB
+}
+
+fn motion-unit(id: Int) -> Int {
+  return motion-clamp(motion-val(id), 0, MOTION-ONE)
+}
+
+fn motion-accent() -> Int {
+  let r = motion-clamp(motion-val(MT-ACCENT-R) / 4, 0, 255)
+  let g = motion-clamp(motion-val(MT-ACCENT-G) / 4, 0, 255)
+  let b = motion-clamp(motion-val(MT-ACCENT-B) / 4, 0, 255)
+  return (r << 16) | (g << 8) | b
+}
+
+fn motion-active() -> Int {
+  let i = 0
+  while i < MOTION-TRACK-MAX {
+    if motion-tracks[i].active != 0 { return 1 }
+    i += 1
+  }
+  return 0
+}
+
+fn motion-step-one(id: Int) -> void {
+  if motion-tracks[id].active == 0 { return }
+  let preset = motion-tracks[id].preset
+  let k = 320
+  let c = 920
+  let eps = 22000
+  if preset == MOTION-QUICK {
+    k = 400
+    c = 1040
+    eps = 24000
+  }
+  let pos = motion-tracks[id].pos
+  let tgt = motion-tracks[id].target
+  let vel = motion-tracks[id].vel
+  let disp = tgt - pos
+  let acc = (disp * k - vel * c) / 1000
+  vel += acc
+  pos += vel
+  let rem = tgt - pos
+  if motion-abs(rem) <= eps && motion-abs(vel) <= eps {
+    motion-tracks[id].pos = tgt
+    motion-tracks[id].vel = 0
+    motion-tracks[id].active = 0
+  } else {
+    motion-tracks[id].pos = pos
+    motion-tracks[id].vel = vel
+  }
+  return
+}
+
+fn motion-step(ticks: Int, now: Int) -> void {
+  let steps = motion-clamp(ticks, 1, MOTION-MAX-DT)
+  let s = 0
+  while s < steps {
+    let i = 0
+    while i < MOTION-TRACK-MAX {
+      if motion-tracks[i].active != 0 { motion-step-one(i) }
+      i += 1
+    }
+    s += 1
+  }
+  motion-last-tick = now
+  motion-need-step = 0
+  return
+}
+
+// --- Value, color and geometry interpolation helpers -------------------------
+
+fn motion-lerp(a: Int, b: Int, t: Int) -> Int {
+  if t <= 0 { return a }
+  if t >= MOTION-ONE { return b }
+  return a + ((b - a) * t) / MOTION-ONE
+}
+
+fn motion-alpha(t: Int) -> Int {
+  if t <= 0 { return 0 }
+  if t >= MOTION-ONE { return 255 }
+  return (t * 255) / MOTION-ONE
+}
+
+fn motion-color-lerp(c0: Int, c1: Int, t: Int) -> Int {
+  return desk-lerp(c0, c1, t, MOTION-ONE)
+}
+
+// Scale a rectangle around an anchor point (anchor-x, anchor-y in 0..1000:
+// 0 = left/top, 500 = center, 1000 = right/bottom) from min-permille to 1000.
+fn motion-scale-rect(x: Int, y: Int, w: Int, h: Int,
+                     min-pm: Int, t: Int, ax: Int, ay: Int,
+                     slide-y: Int) -> void {
+  if t >= MOTION-ONE {
+    motion-rx = x
+    motion-ry = y
+    motion-rw = w
+    motion-rh = h
+    return
+  }
+  let scale = motion-lerp(min-pm, MOTION-ONE, t)
+  let sw = (w * scale) / MOTION-ONE
+  let sh = (h * scale) / MOTION-ONE
+  if sw < 24 { sw = 24 }
+  if sh < 24 { sh = 24 }
+  let sx = x + ((w - sw) * ax) / MOTION-ONE
+  let sy = y + ((h - sh) * ay) / MOTION-ONE + motion-lerp(slide-y, 0, t)
+  motion-rx = sx
+  motion-ry = sy
+  motion-rw = sw
+  motion-rh = sh
+  return
+}
+
+// --- Fast row copy, backdrop snapshots & SWAR alpha compositing --------------
+
+fn motion-copy-row(dst: Int, src: Int, pixels: Int) -> void {
+  if pixels <= 0 { return }
+  let qwords = pixels >> 1
+  if qwords > 0 { mem-copy64(dst, src, qwords) }
+  if (pixels & 1) != 0 {
+    let off = qwords * 8
+    store32(dst + off, load32(src + off))
+  }
+  return
+}
+
+fn motion-slot-capture(slot: Int, x: Int, y: Int, w: Int, h: Int) -> void {
+  let buf = motion-slot-addr(slot)
+  if buf == 0 { return }
+  let x0 = motion-clamp(x, 0, desk-fb-w)
+  let y0 = motion-clamp(y, 0, desk-fb-h)
+  let x1 = motion-clamp(x + w, 0, desk-fb-w)
+  let y1 = motion-clamp(y + h, 0, desk-fb-h)
+  let cw = x1 - x0
+  let ch = y1 - y0
+  if cw <= 0 || ch <= 0 || cw * ch * 4 > motion-slot-cap(slot) {
+    motion-backdrops[slot].valid = 0
+    return
+  }
+  let row = 0
+  while row < ch {
+    let src = desk-fb-addr + (y0 + row) * desk-fb-pitch + x0 * 4
+    let dst = buf + row * cw * 4
+    motion-copy-row(dst, src, cw)
+    row += 1
+  }
+  motion-backdrops[slot] = MotionBackdrop { valid: 1, x: x0, y: y0, w: cw, h: ch }
+  return
+}
+
+fn motion-slot-restore(slot: Int) -> void {
+  if motion-backdrops[slot].valid == 0 { return }
+  let buf = motion-slot-addr(slot)
+  if buf == 0 { return }
+  let bx = motion-backdrops[slot].x
+  let by = motion-backdrops[slot].y
+  let bw = motion-backdrops[slot].w
+  let bh = motion-backdrops[slot].h
+  let row = 0
+  while row < bh {
+    let dst = desk-fb-addr + (by + row) * desk-fb-pitch + bx * 4
+    let src = buf + row * bw * 4
+    motion-copy-row(dst, src, bw)
+    row += 1
+  }
+  return
+}
+
+// desk-glass shades four pixels alike. Save one sample per group before drawing
+// the labels so later steps never frost the previous frame's tint or text.
+fn motion-topbar() -> void {
+  if motion-bar-valid == 0 {
+    desk-glass(0, 0, desk-fb-w, UI-HEADER-SM, 0, UI-CANVAS)
+  }
+  if motion-pool == 0 { return }
+  let sample = motion-pool + MOTION-POOL-BYTES
+  let y = 0
+  while y < UI-HEADER-SM && y < desk-fb-h {
+    let line = desk-fb-addr + y * desk-fb-pitch
+    let x = 0
+    while x < desk-fb-w {
+      let p = line + x * 4
+      if motion-bar-valid == 0 { store32(sample, load32(p)) }
+      else {
+        let color = load32(sample)
+        let end = x + 4
+        if end > desk-fb-w { end = desk-fb-w }
+        let pos = x
+        while pos < end { store32(line + pos * 4, color); pos += 1 }
+      }
+      sample += 4
+      x += 4
+    }
+    y += 1
+  }
+  motion-bar-valid = 1
+  return
+}
+
+fn motion-slot-blend(slot: Int, rx: Int, ry: Int, rw: Int, rh: Int, alpha: Int) -> void {
+  if alpha >= 255 { return }
+  if motion-backdrops[slot].valid == 0 { return }
+  let buf = motion-slot-addr(slot)
+  if buf == 0 { return }
+  if alpha <= 0 {
+    motion-slot-restore(slot)
+    return
+  }
+  let bx = motion-backdrops[slot].x
+  let by = motion-backdrops[slot].y
+  let bw = motion-backdrops[slot].w
+  let bh = motion-backdrops[slot].h
+  let x0 = rx
+  let y0 = ry
+  let x1 = rx + rw
+  let y1 = ry + rh
+  if x0 < bx { x0 = bx }
+  if y0 < by { y0 = by }
+  if x1 > bx + bw { x1 = bx + bw }
+  if y1 > by + bh { y1 = by + bh }
+  if x0 >= x1 || y0 >= y1 { return }
+  let inv = 256 - alpha
+  let py = y0
+  while py < y1 {
+    let fb-row = desk-fb-addr + py * desk-fb-pitch + x0 * 4
+    let bg-row = buf + ((py - by) * bw + (x0 - bx)) * 4
+    let n = x1 - x0
+    let col = 0
+    while col < n {
+      let off = col * 4
+      let fg = load32(fb-row + off)
+      let bg = load32(bg-row + off)
+      if fg != bg {
+        let rb = ((((fg & 0x00FF00FF) * alpha) + ((bg & 0x00FF00FF) * inv)) >> 8) & 0x00FF00FF
+        let g = ((((fg & 0x0000FF00) * alpha) + ((bg & 0x0000FF00) * inv)) >> 8) & 0x0000FF00
+        store32(fb-row + off, rb | g)
+      }
+      col += 1
+    }
+    py += 1
+  }
+  return
+}
+
+// Return 1 if any visible window stacked above idx overlaps (rx, ry, rw, rh).
+fn motion-window-occluded(idx: Int, rx: Int, ry: Int, rw: Int, rh: Int) -> Int {
+  let z = windows[idx].z
+  let i = 0
+  while i < WM-MAX-WINS {
+    if i != idx && wm-is-visible(i) != 0 && windows[i].z > z {
+      let ox = windows[i].x
+      let oy = windows[i].y
+      let ow = windows[i].width
+      let oh = windows[i].height
+      if rx < ox + ow && rx + rw > ox && ry < oy + oh && ry + rh > oy {
+        return 1
+      }
+    }
+    i += 1
+  }
+  return 0
+}
+
+// --- Software cursor save/restore for clean motion-only frames ---------------
+
+fn motion-cursor-restore() -> void {
+  if motion-cursor-valid == 0 || motion-cursor-buf == 0 { return }
+  let row = 0
+  while row < motion-cursor-h {
+    let dst = desk-fb-addr + (motion-cursor-y + row) * desk-fb-pitch + motion-cursor-x * 4
+    let src = motion-cursor-buf + row * motion-cursor-w * 4
+    motion-copy-row(dst, src, motion-cursor-w)
+    row += 1
+  }
+  motion-cursor-valid = 0
+  return
+}
+
+fn motion-cursor-save(mx: Int, my: Int) -> void {
+  if motion-cursor-buf == 0 { return }
+  let x0 = motion-clamp(mx, 0, desk-fb-w)
+  let y0 = motion-clamp(my, 0, desk-fb-h)
+  let x1 = motion-clamp(mx + 18, 0, desk-fb-w)
+  let y1 = motion-clamp(my + 18, 0, desk-fb-h)
+  let cw = x1 - x0
+  let ch = y1 - y0
+  if cw <= 0 || ch <= 0 {
+    motion-cursor-valid = 0
+    return
+  }
+  let row = 0
+  while row < ch {
+    let src = desk-fb-addr + (y0 + row) * desk-fb-pitch + x0 * 4
+    let dst = motion-cursor-buf + row * cw * 4
+    motion-copy-row(dst, src, cw)
+    row += 1
+  }
+  motion-cursor-x = x0
+  motion-cursor-y = y0
+  motion-cursor-w = cw
+  motion-cursor-h = ch
+  motion-cursor-valid = 1
+  return
+}

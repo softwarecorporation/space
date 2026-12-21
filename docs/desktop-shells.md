@@ -43,6 +43,14 @@ Frosted surfaces sample the backdrop four times per four pixels and add 1/16
 of the average luminance to the dark tint. For memory, open System Monitor:
 **Kernel heap free** measures unallocated kernel heap, not desktop memory use.
 
+The [guest compositor](../components/desktop/desktop-motion.in) advances
+transitions on timer ticks. Orbit's popovers and Alpenglowed's command bar
+reuse a 1,488,000-byte backdrop pool. The top bar saves one color per group
+of four pixels so repeated frames never tint the previous frame's labels.
+If the desktop heap cannot fit the snapshots, controls switch immediately.
+`anim=0` marks a settled frame. `appdraw=0` means the compositor skipped the
+window pass; it does not measure GPU activity or count client calls.
+
 Switch live only in **Settings → Desktop Shell**. Choose Orbit or Alpenglowed
 without closing your windows. Choosing the current desktop leaves your layout
 alone. Switching back to Alpenglowed opens the command bar with an empty search.

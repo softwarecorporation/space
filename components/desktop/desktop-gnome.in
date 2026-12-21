@@ -9,16 +9,86 @@ var gnome-qs-open: Int = 0
 var gnome-search-buf: Int = 0
 var gnome-search-len: Int = 0
 var gnome-search-sel: Int = 0
+var gnome-calc-val: Int = 0
+var gnome-calc-err: Int = 1
 
 fn gnome-init() -> void {
   gnome-search-buf = desk-alloc(64)
   store8(gnome-search-buf, 0)
   gnome-search-len = 0
   gnome-search-sel = 0
+  gnome-calc-val = 0
+  gnome-calc-err = 1
   gnome-overview = 0
   gnome-appgrid = 0
   gnome-cal-open = 0
   gnome-qs-open = 0
+  return
+}
+
+fn gnome-refresh-search-calc() -> void {
+  if gnome-search-len > 0 {
+    gnome-calc-val = desk-calc-eval(gnome-search-buf, gnome-search-len, 1)
+    gnome-calc-err = desk-calc-err
+  } else {
+    gnome-calc-val = 0
+    gnome-calc-err = 1
+  }
+  return
+}
+
+fn gnome-sync-motion() -> void {
+  motion-set(MT-OV-OPEN, gnome-overview * MOTION-ONE, MOTION-SNAPPY)
+  motion-set(MT-OV-GRID, gnome-appgrid * MOTION-ONE, MOTION-QUICK)
+  motion-set(MT-QS-OPEN, gnome-qs-open * MOTION-ONE, MOTION-SNAPPY)
+  motion-set(MT-CAL-OPEN, gnome-cal-open * MOTION-ONE, MOTION-SNAPPY)
+  motion-set(MT-QS-TILE, desk-layout-mode * MOTION-ONE, MOTION-QUICK)
+  motion-set(MT-GNOME-WS, wm-active-ws * MOTION-ONE, MOTION-QUICK)
+  if gnome-search-len > 0 {
+    motion-set(MT-GNOME-SEL, (gnome-search-sel - gnome-first-row()) * MOTION-ONE, MOTION-QUICK)
+  } else {
+    motion-snap(MT-GNOME-SEL, 0)
+  }
+  motion-set-color-accent(desk-accent(), MOTION-QUICK)
+  let i = 0
+  while i < WM-MAX-WINS {
+    let ft = 0
+    if windows[i].active != 0 && i == wm-focused { ft = MOTION-ONE }
+    motion-set(MT-WIN-FOCUS + i, ft, MOTION-QUICK)
+    i += 1
+  }
+  return
+}
+
+fn gnome-snap-motion() -> void {
+  motion-snap(MT-OV-OPEN, gnome-overview * MOTION-ONE)
+  motion-snap(MT-OV-GRID, gnome-appgrid * MOTION-ONE)
+  motion-snap(MT-QS-OPEN, gnome-qs-open * MOTION-ONE)
+  motion-snap(MT-CAL-OPEN, gnome-cal-open * MOTION-ONE)
+  motion-snap(MT-QS-TILE, desk-layout-mode * MOTION-ONE)
+  motion-snap(MT-GNOME-WS, wm-active-ws * MOTION-ONE)
+  if gnome-search-len > 0 {
+    motion-snap(MT-GNOME-SEL, (gnome-search-sel - gnome-first-row()) * MOTION-ONE)
+  } else {
+    motion-snap(MT-GNOME-SEL, 0)
+  }
+  motion-snap-accent(desk-accent())
+  let i = 0
+  while i < WM-MAX-WINS {
+    let ft = 0
+    if windows[i].active != 0 && i == wm-focused { ft = MOTION-ONE }
+    motion-snap(MT-WIN-FOCUS + i, ft)
+    i += 1
+  }
+  return
+}
+
+fn gnome-request-shell-redraw() -> void {
+  if motion-base-valid != 0 {
+    motion-dirty = 1
+  } else {
+    desk-dirty = 1
+  }
   return
 }
 
@@ -113,8 +183,10 @@ fn desk-wall-dusk(cx: Int, cy: Int, r: Int) -> void {
 }
 
 fn desk-render-wallpaper() -> void {
+  let ov = 0
+  if desk-shell-mode == SHELL-GNOME { ov = motion-unit(MT-OV-OPEN) }
   // The initial floating workspace leaves the upper right clear above Calculator.
-  if gnome-overview == 0 {
+  if ov == 0 {
     let r = desk-fb-h / 12
     let cx = desk-fb-w * 15 / 16
     let cy = desk-fb-h / 4
@@ -129,11 +201,19 @@ fn desk-render-wallpaper() -> void {
   let c-wave1 = 0x0038383D
   let c-wave2 = UI-SURFACE
   let c-wave3 = 0x00585860
-  if gnome-overview != 0 {
-    c-top = UI-INK; c-bot = 0x001B1B20; c-wave1 = 0x00242429; c-wave2 = UI-SURFACE; c-wave3 = UI-RAISED
+  if ov > 0 {
+    c-top = motion-color-lerp(c-top, UI-INK, ov)
+    c-bot = motion-color-lerp(c-bot, 0x001B1B20, ov)
+    c-wave1 = motion-color-lerp(c-wave1, 0x00242429, ov)
+    c-wave2 = motion-color-lerp(c-wave2, UI-SURFACE, ov)
+    c-wave3 = motion-color-lerp(c-wave3, UI-RAISED, ov)
   }
+  let step = 1
+  if ov > 0 && ov < MOTION-ONE { step = 2 }
   let py = 0
   while py < h {
+    let band = step
+    if py + band > h { band = h - py }
     let y = top + py
     // Paint each visible span once, even where the left ribbon crosses a seam.
     let left = (py * 4) / 7 - 120
@@ -143,32 +223,31 @@ fn desk-render-wallpaper() -> void {
     let cut2 = (desk-fb-w * 92) / 100 - (py * 5) / 8
     if cut1 < left { cut1 = left }
     if cut2 < left { cut2 = left }
-    if left > 0 { desk-fill(0, y, left, 1, c-wave2) }
-    if cut1 > left { desk-fill(left, y, cut1 - left, 1, desk-lerp(c-top, c-bot, py, h)) }
-    if cut2 > cut1 { desk-fill(cut1, y, cut2 - cut1, 1, desk-lerp(c-wave1, c-wave2, py, h)) }
-    desk-fill(cut2, y, desk-fb-w - cut2, 1, desk-lerp(c-wave3, c-wave1, py, h))
-    py += 1
+    if left > 0 { desk-fill(0, y, left, band, c-wave2) }
+    if cut1 > left { desk-fill(left, y, cut1 - left, band, desk-lerp(c-top, c-bot, py, h)) }
+    if cut2 > cut1 { desk-fill(cut1, y, cut2 - cut1, band, desk-lerp(c-wave1, c-wave2, py, h)) }
+    desk-fill(cut2, y, desk-fb-w - cut2, band, desk-lerp(c-wave3, c-wave1, py, h))
+    py += step
   }
   return
 }
 
 fn gnome-render-topbar() -> void {
-  desk-glass(0, 0, desk-fb-w, UI-HEADER-SM, 0, UI-CANVAS)
+  motion-topbar()
 
-  // Fixed slots keep occupied workspaces in place when focus changes.
+  // Fixed slots keep occupied workspaces in place while the active pill glides.
   let mid = UI-HEADER-SM / 2
+  let ws-pos = motion-clamp(motion-val(MT-GNOME-WS), 0, 3 * MOTION-ONE)
   let w = 0
   while w < 4 {
     let px = 16 + w * 24
-    if w == wm-active-ws {
-      desk-fill(px, mid - 2, 16, 4, UI-TEXT)
-    } else {
-      let col = 0x0068686E
-      if wm-count-ws(w) > 0 { col = UI-MUTED }
-      desk-fill(px + 4, mid - 2, 8, 4, col)
-    }
+    let col = 0x0068686E
+    if wm-count-ws(w) > 0 { col = UI-MUTED }
+    desk-fill(px + 4, mid - 2, 8, 4, col)
     w += 1
   }
+  let pill-x = 16 + (ws-pos * 24) / MOTION-ONE
+  desk-fill(pill-x, mid - 2, 16, 4, UI-TEXT)
 
   // At 14 px the clock baseline is 11 px down and digits are 10 px high.
   desk-text-center(0, mid - 6, desk-fb-w, desk-clock-buf, UI-BODY, UI-TEXT)
@@ -212,8 +291,7 @@ fn gnome-render-window(idx: Int) -> void {
   let rad = UI-RADIUS-SM
   if maxd != 0 { rad = 0 }
 
-  let bd-col = 0x0036363A
-  if focused != 0 { bd-col = 0x004B4B50 }
+  let bd-col = motion-color-lerp(0x0036363A, 0x004B4B50, motion-unit(MT-WIN-FOCUS + idx))
   desk-window-header(idx, rad, 96)
 
   // Minimize, maximize/restore and close.
@@ -238,6 +316,42 @@ fn gnome-render-window(idx: Int) -> void {
   // Floating window boundary
   if maxd == 0 {
     desk-stroke-rrect(wx, wy, ww, wh, rad, bd-col)
+  }
+  return
+}
+
+// Repaint only floating window border colors during motion-only steps.
+fn gnome-render-window-borders() -> void {
+  let last-z = -1
+  let pass = 0
+  while pass < WM-MAX-WINS {
+    let best = -1
+    let best-z = 0x7FFFFFFF
+    let i = 0
+    while i < WM-MAX-WINS {
+      if wm-is-visible(i) != 0 {
+        let z = windows[i].z
+        if z > last-z && z < best-z {
+          best-z = z
+          best = i
+        }
+      }
+      i += 1
+    }
+    if best < 0 { return }
+    let wx = windows[best].x
+    let wy = windows[best].y
+    let ww = windows[best].width
+    let wh = windows[best].height
+    if windows[best].role == APP-NOTES && motion-window-occluded(best, wx, wy, ww, UI-HEADER-SM) == 0 {
+      notes-tabs(wx, wy, ww - 96, -1)
+    }
+    if windows[best].placement == 0 && motion-window-occluded(best, wx, wy, ww, wh) == 0 {
+      let bd = motion-color-lerp(0x0036363A, 0x004B4B50, motion-unit(MT-WIN-FOCUS + best))
+      desk-stroke-rrect(wx, wy, ww, wh, UI-RADIUS-SM, bd)
+    }
+    last-z = best-z
+    pass += 1
   }
   return
 }
@@ -272,16 +386,13 @@ fn gnome-render-windows() -> void {
 }
 
 // Orbit calendar and session counts, centered under the top-bar clock.
-fn gnome-render-calendar() -> void {
-  let pw = 640
-  let ph = 344
-  let px = (desk-fb-w - pw) / 2
-  let py = 40
+fn gnome-render-calendar-at(px: Int, py: Int, pw: Int, ph: Int,
+                            lx: Int, ly: Int, lw: Int, lh: Int, live: Int) -> void {
   desk-glass(px, py, pw, ph, UI-RADIUS-MD, 0x00242426)
   desk-stroke-rrect(px, py, pw, ph, UI-RADIUS-MD, UI-BORDER)
 
   // Left: Desktop session
-  let nw = 296
+  let nw = (pw * 296) / 640
   desk-text(px + 20, py + 18, desk-cstr-ptr("Session"), 15, 0x00FFFFFF)
   desk-vline(px + nw, py + 14, ph - 28, 0x0038383C)
 
@@ -295,23 +406,41 @@ fn gnome-render-calendar() -> void {
   let fc-w = desk-text-dec(px + 58, py + 163, files-count, 12, 0x98989C)
   desk-text(px + 64 + fc-w, py + 163, desk-cstr-ptr("entries indexed"), 12, 0x98989C)
 
-  // Right: Real current-month Calendar grid
-  let cx = px + nw + 20
-  let cw = pw - nw - 38
-  desk-text(cx, py + 18, desk-dow-short(rtc-dow), 14, 0x98989C)
-  desk-text(cx, py + 38, desk-date-buf, 20, 0x00FFFFFF)
+  // Right: keep live Crepus controls at stable logical bounds while open;
+  // omit live Crepus controls once logically dismissed so the UI tree clears.
+  let cx = lx + 296 + 20
+  let cw = lw - 296 - 38
+  desk-text(cx, ly + 18, desk-dow-short(rtc-dow), 14, 0x98989C)
+  desk-text(cx, ly + 38, desk-date-buf, 20, 0x00FFFFFF)
+  if live != 0 {
+    view-paint(VIEW-CALENDAR-CONTROL, cx + cw - 86, ly + 26, 86, 32, desk-cstr-ptr("Calendar"), 0, 0)
+    calendar-grid(cx, ly + 72, cw, lh - 92, rtc-year, rtc-month, rtc-day, desk-num-buf)
+  }
+  return
+}
 
-  view-paint(VIEW-CALENDAR-CONTROL, cx + cw - 86, py + 26, 86, 32, desk-cstr-ptr("Calendar"), 0, 0)
-  calendar-grid(cx, py + 72, cw, 252, rtc-year, rtc-month, rtc-day, desk-num-buf)
+fn gnome-render-calendar() -> void {
+  let t = motion-unit(MT-CAL-OPEN)
+  if t <= 0 {
+    motion-backdrops[MOTION-SLOT-CAL].valid = 0
+    return
+  }
+  let pw = 640
+  let ph = 344
+  let px = (desk-fb-w - pw) / 2
+  let py = 40
+  if motion-backdrops[MOTION-SLOT-CAL].valid == 0 {
+    motion-slot-capture(MOTION-SLOT-CAL, px, 32, pw, ph + 8)
+  }
+  motion-scale-rect(px, py, pw, ph, 970, t, 500, 0, -8)
+  gnome-render-calendar-at(motion-rx, motion-ry, motion-rw, motion-rh, px, py, pw, ph, gnome-cal-open)
+  motion-slot-blend(MOTION-SLOT-CAL, px, 32, pw, ph + 8, motion-alpha(t))
   return
 }
 
 // GNOME Quick Settings Popover (top-right rounded card).
-fn gnome-render-quick-settings() -> void {
-  let pw = 368
-  let ph = 330
-  let px = desk-fb-w - pw - 14
-  let py = 40
+fn gnome-render-quick-settings-at(px: Int, py: Int, pw: Int, ph: Int) -> void {
+  let acc = motion-accent()
   desk-glass(px, py, pw, ph, UI-RADIUS-MD, 0x00242426)
   desk-stroke-rrect(px, py, pw, ph, UI-RADIUS-MD, UI-BORDER)
 
@@ -326,19 +455,18 @@ fn gnome-render-quick-settings() -> void {
   let sw = pw - 40
   desk-text(sx, py + 62, desk-cstr-ptr("Output Volume"), 12, 0x98989C)
   desk-fill-rrect(sx, py + 82, sw, 6, 3, 0x00404045)
-  desk-fill-rrect(sx, py + 82, (sw * 72) / 100, 6, 3, desk-accent())
+  desk-fill-rrect(sx, py + 82, (sw * 72) / 100, 6, 3, acc)
 
   desk-text(sx, py + 104, desk-cstr-ptr("Display Brightness"), 12, 0x98989C)
   desk-fill-rrect(sx, py + 124, sw, 6, 3, 0x00404045)
-  desk-fill-rrect(sx, py + 124, (sw * 88) / 100, 6, 3, desk-accent())
+  desk-fill-rrect(sx, py + 124, (sw * 88) / 100, 6, 3, acc)
 
   // Layout, accent and wallpaper controls
   let tw = (sw - 12) / 2
   let ty1 = py + 154
   let ty2 = py + 216
 
-  let p2-bg = 0x0036363A
-  if desk-layout-mode == LAYOUT-TILED { p2-bg = desk-accent() }
+  let p2-bg = motion-color-lerp(0x0036363A, acc, motion-unit(MT-QS-TILE))
   desk-fill-rrect(sx, ty1, sw, 50, UI-RADIUS-SM, p2-bg)
   desk-text(sx + 16, ty1 + 8, desk-cstr-ptr("Auto-Tile"), 14, desk-ink(p2-bg))
   let ltxt = desk-cstr-ptr("Floating")
@@ -346,7 +474,7 @@ fn gnome-render-quick-settings() -> void {
   desk-text(sx + 16, ty1 + 27, ltxt, 11, desk-ink(p2-bg))
 
   desk-fill-rrect(sx, ty2, tw, 50, UI-RADIUS-SM, 0x0036363A)
-  desk-fill-circle(sx + tw - 20, ty2 + 25, 9, desk-accent())
+  desk-fill-circle(sx + tw - 20, ty2 + 25, 9, acc)
   desk-text(sx + 16, ty2 + 8, desk-cstr-ptr("Accent"), 14, 0x00FFFFFF)
   desk-text(sx + 16, ty2 + 27, desk-cstr-ptr("Click to cycle"), 11, 0x98989C)
 
@@ -363,27 +491,50 @@ fn gnome-render-quick-settings() -> void {
   return
 }
 
-// Floating Bottom GNOME Dash (all 10 native apps + running dots + hover tooltip + Show Apps).
+fn gnome-render-quick-settings() -> void {
+  let t = motion-unit(MT-QS-OPEN)
+  if t <= 0 {
+    motion-backdrops[MOTION-SLOT-QS].valid = 0
+    return
+  }
+  let pw = 368
+  let ph = 330
+  let px = desk-fb-w - pw - 14
+  let py = 40
+  if motion-backdrops[MOTION-SLOT-QS].valid == 0 {
+    motion-slot-capture(MOTION-SLOT-QS, px, 32, pw, ph + 8)
+  }
+  motion-scale-rect(px, py, pw, ph, 970, t, 1000, 0, -8)
+  gnome-render-quick-settings-at(motion-rx, motion-ry, motion-rw, motion-rh)
+  motion-slot-blend(MOTION-SLOT-QS, motion-rx, motion-ry, motion-rw, motion-rh, motion-alpha(t))
+  return
+}
+
+// Floating Bottom GNOME Dash (all native apps + running dots + hover tooltip + Show Apps).
 fn gnome-render-dash() -> void {
+  let t = motion-unit(MT-OV-OPEN)
+  if t <= 0 { return }
+  let acc = motion-accent()
   let slot-w = 60
   let dash-w = APP-COUNT * slot-w + 20 + 60 + 28
   let dash-h = 74
   let dx = (desk-fb-w - dash-w) / 2
-  let dy = desk-fb-h - dash-h - 22
+  let dy = desk-fb-h - dash-h - 22 + motion-lerp(24, 0, t)
 
-  desk-glass(dx, dy, dash-w, dash-h, UI-RADIUS-MD, 0x00262629)
+  let tint = motion-color-lerp(UI-INK, 0x00262629, t)
+  desk-glass(dx, dy, dash-w, dash-h, UI-RADIUS-MD, tint)
 
   let hovered = -1
   let ix = dx + 16
   let role = 0
   while role < APP-COUNT {
-    if ptr-x >= ix && ptr-x < ix + slot-w && ptr-y >= dy && ptr-y < dy + dash-h {
+    if t >= MOTION-ONE && ptr-x >= ix && ptr-x < ix + slot-w && ptr-y >= dy && ptr-y < dy + dash-h {
       hovered = role
       desk-fill-rrect(ix + 2, dy + 6, slot-w - 4, dash-h - 14, UI-RADIUS-SM, 0x003A3A42)
     }
     desk-draw-icon(role, ix + 6, dy + 10, 48)
     if wm-find-role(role) >= 0 {
-      desk-fill-rrect(ix + 26, dy + 63, 8, 4, 2, desk-accent())
+      desk-fill-rrect(ix + 26, dy + 63, 8, 4, 2, motion-color-lerp(tint, acc, t))
     }
     ix += slot-w
     role += 1
@@ -400,17 +551,19 @@ fn gnome-render-dash() -> void {
   }
 
   // Separator + Show Apps dot grid button
-  desk-vline(ix + 6, dy + 16, dash-h - 32, 0x0044444A)
+  desk-vline(ix + 6, dy + 16, dash-h - 32, motion-color-lerp(tint, 0x0044444A, t))
   let gx = ix + 22
   let gy = dy + 18
-  if gnome-appgrid != 0 {
-    desk-fill-rrect(gx - 6, gy - 6, 48, 48, UI-RADIUS-SM, 0x003A3A40)
+  let gt = motion-unit(MT-OV-GRID)
+  if gt > 0 {
+    desk-fill-rrect(gx - 6, gy - 6, 48, 48, UI-RADIUS-SM, motion-color-lerp(tint, 0x003A3A40, gt))
   }
+  let dot-col = motion-color-lerp(tint, 0x00E6E6EA, t)
   let r = 0
   while r < 3 {
     let c = 0
     while c < 3 {
-      desk-fill-rrect(gx + 4 + c * 11, gy + 4 + r * 11, 6, 6, 2, 0x00E6E6EA)
+      desk-fill-rrect(gx + 4 + c * 11, gy + 4 + r * 11, 6, 6, 2, dot-col)
       c += 1
     }
     r += 1
@@ -429,6 +582,8 @@ const GNOME-STAGE-Y = 128
 fn gnome-clear-search() -> void {
   gnome-search-len = 0
   gnome-search-sel = 0
+  gnome-calc-val = 0
+  gnome-calc-err = 1
   store8(gnome-search-buf, 0)
 }
 
@@ -456,8 +611,8 @@ fn gnome-first-row() -> Int {
 }
 
 fn gnome-activate(row: Int) -> void {
-  desk-calc-eval(gnome-search-buf, gnome-search-len, 1)
-  if desk-calc-err == 0 {
+  gnome-refresh-search-calc()
+  if gnome-calc-err == 0 {
     if row != 0 { return }
     if wm-open-app(APP-CALC) >= 0 { window-event(APP-CALC, WINDOW-SET, 0, gnome-search-buf) }
   } else {
@@ -472,54 +627,59 @@ fn gnome-activate(row: Int) -> void {
 }
 
 fn gnome-render-overview() -> void {
+  let t = motion-unit(MT-OV-OPEN)
+  if t <= 0 { return }
+  let acc = motion-accent()
 
-  // Top-center search field
+  // Top-center search field (restrained slide + fade)
   let sw = 440
   let sx = (desk-fb-w - sw) / 2
-  let sy = 56
-  desk-glass(sx, sy, sw, 42, UI-RADIUS-SM, 0x00303034)
+  let sy = 56 - motion-lerp(12, 0, t)
+  let s-tint = motion-color-lerp(UI-INK, 0x00303034, t)
+  desk-glass(sx, sy, sw, 42, UI-RADIUS-SM, s-tint)
   if gnome-search-len == 0 {
-    desk-text(sx + 16, sy + 13, desk-cstr-ptr("Search apps, files or calculate"), 15, UI-MUTED)
+    desk-text(sx + 16, sy + 13, desk-cstr-ptr("Search apps, files or calculate"), 15, motion-color-lerp(s-tint, UI-MUTED, t))
   } else {
-    let tw = desk-text-n(sx + 16, sy + 13, gnome-search-buf, gnome-search-len, 15, UI-TEXT)
-    desk-fill(sx + 18 + tw, sy + 11, 2, 20, desk-accent())
+    let tw = desk-text-n(sx + 16, sy + 13, gnome-search-buf, gnome-search-len, 15, motion-color-lerp(s-tint, UI-TEXT, t))
+    desk-fill(sx + 18 + tw, sy + 11, 2, 20, motion-color-lerp(s-tint, acc, t))
   }
 
   if gnome-search-len > 0 {
     let rw = 620
     let rx = (desk-fb-w - rw) / 2
-    let ry = 118
-    let cval = desk-calc-eval(gnome-search-buf, gnome-search-len, 1)
+    let ry = 118 - motion-lerp(10, 0, t)
     let rows = 0
     let first = gnome-first-row()
     while rows < GNOME-ROWS && gnome-result(first + rows) >= 0 { rows += 1 }
     let rh = 32 + rows * GNOME-ROW-H
-    if rows == 0 || desk-calc-err == 0 { rh = 104 }
-    desk-glass(rx, ry, rw, rh, UI-RADIUS-MD, 0x00242428)
-    let cy = GNOME-ROW-Y
+    if rows == 0 || gnome-calc-err == 0 { rh = 104 }
+    let r-tint = motion-color-lerp(UI-INK, 0x00242428, t)
+    desk-glass(rx, ry, rw, rh, UI-RADIUS-MD, r-tint)
+    let cy = GNOME-ROW-Y - motion-lerp(10, 0, t)
 
-    // Inline Calculator Result
-    if desk-calc-err == 0 {
+    // Inline Calculator Result (cached on query edit, no SCI call during render)
+    if gnome-calc-err == 0 {
       desk-draw-icon(APP-CALC, rx + 30, cy + 16, 36)
-      desk-text(rx + 78, cy + 14, desk-cstr-ptr("Calculator"), 13, 0x98989C)
-      desk-text-n(rx + 78, cy + 34, gnome-search-buf, gnome-search-len, 16, 0x00FFFFFF)
-      let rv = desk-fmt-dec(desk-num-buf, cval)
-      desk-text-right(rx + rw - 36, cy + 20, desk-num-buf, 28, desk-accent())
+      desk-text(rx + 78, cy + 14, desk-cstr-ptr("Calculator"), 13, motion-color-lerp(r-tint, 0x98989C, t))
+      desk-text-n(rx + 78, cy + 34, gnome-search-buf, gnome-search-len, 16, motion-color-lerp(r-tint, 0x00FFFFFF, t))
+      let rv = desk-fmt-dec(desk-num-buf, gnome-calc-val)
+      desk-text-right(rx + rw - 36, cy + 20, desk-num-buf, 28, motion-color-lerp(r-tint, acc, t))
     } else if rows == 0 {
-      desk-text-center(rx, cy + 24, rw, desk-cstr-ptr("No results found"), 18, 0xBEBEC2)
+      desk-text-center(rx, cy + 24, rw, desk-cstr-ptr("No results found"), 18, motion-color-lerp(r-tint, 0xBEBEC2, t))
     } else {
+      // Smoothly gliding selection highlight bar behind result rows.
+      let sel-pos = motion-clamp(motion-val(MT-GNOME-SEL), 0, (rows - 1) * MOTION-ONE)
+      let sel-y = cy + (sel-pos * GNOME-ROW-H) / MOTION-ONE
+      desk-fill-rrect(rx + 16, sel-y, rw - 32, 52, UI-RADIUS-SM, motion-color-lerp(r-tint, 0x00424248, t))
       let row = first
       while row < first + rows {
         let id = gnome-result(row)
         let icon = id
         let kind = desk-cstr-ptr("App")
         if id >= APP-COUNT { icon = APP-FILES; kind = desk-cstr-ptr("File") }
-        if row == gnome-search-sel {
-          desk-fill-rrect(rx + 16, cy, rw - 32, 52, UI-RADIUS-SM, 0x00424248)
-        }
         desk-draw-icon(icon, rx + 28, cy + 10, 32)
-        desk-text(rx + 74, cy + 17, gnome-result-name(id), 16, 0x00FFFFFF)
-        desk-text-right(rx + rw - 32, cy + 18, kind, 13, 0xBEBEC2)
+        desk-text(rx + 74, cy + 17, gnome-result-name(id), 16, motion-color-lerp(r-tint, 0x00FFFFFF, t))
+        desk-text-right(rx + rw - 32, cy + 18, kind, 13, motion-color-lerp(r-tint, 0xBEBEC2, t))
         cy += GNOME-ROW-H
         row += 1
       }
@@ -528,20 +688,29 @@ fn gnome-render-overview() -> void {
     return
   }
 
-  // Show Apps
-  if gnome-appgrid != 0 {
+  // Show Apps (restrained scale + opacity)
+  let gt = motion-unit(MT-OV-GRID)
+  if gnome-appgrid != 0 || gt > 0 {
+    let eff = (t * gt) / MOTION-ONE
+    if gnome-appgrid != 0 && eff < 120 { eff = 120 }
     let gw = 1100
-    let gx = (desk-fb-w - gw) / 2
-    let gy = 180
-    desk-text-center(gx, gy - 42, gw, desk-cstr-ptr("All Applications"), 20, 0x00FFFFFF)
+    let gh = ((APP-COUNT + 4) / 5) * 210
+    let gx0 = (desk-fb-w - gw) / 2
+    let gy0 = 180
+    motion-scale-rect(gx0, gy0, gw, gh, 960, eff, 500, 500, 10)
+    let gx = motion-rx
+    let gy = motion-ry
+    let cw = motion-rw / 5
+    let rh = motion-rh / ((APP-COUNT + 4) / 5)
+    desk-text-center(gx, gy - 42, motion-rw, desk-cstr-ptr("All Applications"), 20, motion-color-lerp(UI-INK, 0x00FFFFFF, eff))
     let r = 0
     while r < APP-COUNT {
       let col = r % 5
       let row = r / 5
-      let tx = gx + col * 220 + 18
-      let ty = gy + row * 210 + 16
+      let tx = gx + col * cw + 18
+      let ty = gy + row * rh + 16
       desk-draw-icon(r, tx + 56, ty + 26, 72)
-      desk-text-center(tx, ty + 118, 184, desk-app-name(r), 14, 0xF5F5F9)
+      desk-text-center(tx, ty + 118, 184, desk-app-name(r), 14, motion-color-lerp(UI-INK, 0xF5F5F9, eff))
       r += 1
     }
     gnome-render-dash()
@@ -553,49 +722,62 @@ fn gnome-render-overview() -> void {
   let stage-h = GNOME-STAGE-H
   let stage-x = (desk-fb-w - stage-w) / 2
   let stage-y = GNOME-STAGE-Y
+  motion-scale-rect(stage-x, stage-y, stage-w, stage-h, 1040, t, 500, 500, 0)
+  let sx2 = motion-rx
+  let sy2 = motion-ry
+  let sw2 = motion-rw
+  let sh2 = motion-rh
 
   // Left & Right adjacent workspace peeks
+  let peek-bg = motion-color-lerp(UI-INK, UI-SURFACE, t)
+  let peek-fg = motion-color-lerp(UI-INK, UI-MUTED, t)
+  let peek-off = motion-lerp(24, 0, t)
   if wm-active-ws > 0 {
-    desk-fill-rrect(stage-x - 240, stage-y + 44, 210, stage-h - 88, UI-RADIUS-MD, UI-SURFACE)
-    desk-text-center(stage-x - 240, stage-y + stage-h / 2 - 10, 210, desk-cstr-ptr("Previous workspace"), 13, UI-MUTED)
+    desk-fill-rrect(sx2 - 240 - peek-off, sy2 + 44, 210, sh2 - 88, UI-RADIUS-MD, peek-bg)
+    desk-text-center(sx2 - 240 - peek-off, sy2 + sh2 / 2 - 10, 210, desk-cstr-ptr("Previous workspace"), 13, peek-fg)
   }
   if wm-active-ws < 3 {
-    desk-fill-rrect(stage-x + stage-w + 30, stage-y + 44, 210, stage-h - 88, UI-RADIUS-MD, UI-SURFACE)
-    desk-text-center(stage-x + stage-w + 30, stage-y + stage-h / 2 - 10, 210, desk-cstr-ptr("Next workspace"), 13, UI-MUTED)
+    desk-fill-rrect(sx2 + sw2 + 30 + peek-off, sy2 + 44, 210, sh2 - 88, UI-RADIUS-MD, peek-bg)
+    desk-text-center(sx2 + sw2 + 30 + peek-off, sy2 + sh2 / 2 - 10, 210, desk-cstr-ptr("Next workspace"), 13, peek-fg)
   }
 
   // Active Workspace Miniature Backdrop Card
-  desk-fill-rrect(stage-x, stage-y, stage-w, stage-h, UI-RADIUS-MD, UI-RAISED)
+  desk-fill-rrect(sx2, sy2, sw2, sh2, UI-RADIUS-MD, motion-color-lerp(UI-INK, UI-RAISED, t))
 
-  gnome-preview-cards(-1, -1)
+  gnome-preview-cards-at(-1, -1, sx2, sy2, sw2, sh2, t)
 
-  // Workspace selectors above Dash
+  // Workspace selectors above Dash (anchored below stage; active pill glides smoothly)
   let wx0 = desk-fb-w / 2 - 58
   let wy0 = stage-y + stage-h + 16
   let ws = 0
   while ws < 4 {
-    let pc = 0x00404046
-    if ws == wm-active-ws { pc = desk-accent() }
-    desk-fill(wx0 + ws * 30, wy0 + 2, 22, 4, pc)
+    desk-fill(wx0 + ws * 30, wy0 + 2, 22, 4, 0x00404046)
     ws += 1
   }
+  let ws-pos = motion-clamp(motion-val(MT-GNOME-WS), 0, 3 * MOTION-ONE)
+  let active-x = wx0 + (ws-pos * 30) / MOTION-ONE
+  desk-fill(active-x, wy0 + 2, 22, 4, acc)
 
   gnome-render-dash()
   return
 }
 
 // A negative pointer draws the preview cards. A real pointer resolves the same
-// layout: returns -2 if a card's close button was clicked, slot >= 0 to focus/
-// restore (including minimized windows), or -1 for empty stage.
+// logical settled layout so hit targets remain stable during motion.
 fn gnome-preview-cards(mx: Int, my: Int) -> Int {
   let stage-w = GNOME-STAGE-W
   let stage-h = GNOME-STAGE-H
   let stage-x = (desk-fb-w - stage-w) / 2
   let stage-y = GNOME-STAGE-Y
+  return gnome-preview-cards-at(mx, my, stage-x, stage-y, stage-w, stage-h, MOTION-ONE)
+}
+
+fn gnome-preview-cards-at(mx: Int, my: Int, stage-x: Int, stage-y: Int,
+                          stage-w: Int, stage-h: Int, t: Int) -> Int {
   let cnt = wm-count-ws(wm-active-ws)
   if cnt == 0 {
     if mx >= 0 { return -1 }
-    desk-text-center(stage-x, stage-y + stage-h / 2 - 16, stage-w, desk-cstr-ptr("Empty workspace"), 16, UI-MUTED)
+    desk-text-center(stage-x, stage-y + stage-h / 2 - 16, stage-w, desk-cstr-ptr("Empty workspace"), 16, motion-color-lerp(UI-INK, UI-MUTED, t))
   } else {
     let cols = 2
     if cnt == 1 { cols = 1 }
@@ -609,6 +791,8 @@ fn gnome-preview-cards(mx: Int, my: Int) -> Int {
     if card-h > 300 { card-h = 300 }
     let start-x = stage-x + (stage-w - (cols * card-w + (cols - 1) * pad-x)) / 2
     let start-y = stage-y + (stage-h - (rows * card-h + (rows - 1) * pad-y)) / 2 - 8
+    let card-bg = motion-color-lerp(UI-INK, UI-SURFACE, t)
+    let acc = motion-accent()
 
     let k = 0
     let i = 0
@@ -632,13 +816,13 @@ fn gnome-preview-cards(mx: Int, my: Int) -> Int {
           continue
         }
         let role = windows[i].role
-        let bd = 0x49494D
-        if i == wm-focused { bd = desk-accent() }
-        desk-fill-rrect(cx, cy, card-w, card-h, UI-RADIUS-SM, UI-SURFACE)
+        let bd = motion-color-lerp(0x49494D, acc, motion-unit(MT-WIN-FOCUS + i))
+        bd = motion-color-lerp(UI-INK, bd, t)
+        desk-fill-rrect(cx, cy, card-w, card-h, UI-RADIUS-SM, card-bg)
         desk-stroke-rrect(cx, cy, card-w, card-h, UI-RADIUS-SM, bd)
         gnome-close-glyph(cx + card-w - 16, cy + 15)
         desk-draw-icon(role, cx + card-w / 2 - 28, cy + card-h / 2 - 28, 56)
-        desk-text-center(cx, cy + card-h + 11, card-w, windows[i].title, UI-CAPTION, UI-TEXT)
+        desk-text-center(cx, cy + card-h + 11, card-w, windows[i].title, UI-CAPTION, motion-color-lerp(UI-INK, UI-TEXT, t))
       }
       i += 1
     }
@@ -646,18 +830,65 @@ fn gnome-preview-cards(mx: Int, my: Int) -> Int {
   return -1
 }
 
+fn gnome-render-overlays() -> void {
+  if motion-unit(MT-CAL-OPEN) > 0 {
+    gnome-render-calendar()
+  } else {
+    motion-backdrops[MOTION-SLOT-CAL].valid = 0
+  }
+  if motion-unit(MT-QS-OPEN) > 0 {
+    gnome-render-quick-settings()
+  } else {
+    motion-backdrops[MOTION-SLOT-QS].valid = 0
+  }
+  return
+}
+
 fn gnome-render() -> void {
   desk-rtc-refresh()
-  desk-render-wallpaper()
-  if gnome-overview != 0 {
+  if gnome-overview != 0 || motion-unit(MT-OV-OPEN) > 0 {
+    motion-slots-clear()
+    desk-render-wallpaper()
     gnome-render-topbar()
     gnome-render-overview()
-  } else {
-    gnome-render-windows()
-    gnome-render-topbar()
-    if gnome-cal-open != 0 { gnome-render-calendar() }
-    if gnome-qs-open != 0 { gnome-render-quick-settings() }
+    motion-ov-painted = 1
+    motion-base-valid = 1
+    motion-app-drawn = 0
+    return
   }
+  motion-slots-clear()
+  desk-render-wallpaper()
+  gnome-render-windows()
+  gnome-render-topbar()
+  motion-ov-painted = 0
+  motion-base-valid = 1
+  motion-app-drawn = 1
+  gnome-render-overlays()
+  return
+}
+
+// Motion-only Orbit compositor step: zero SCI app logic or window redraws.
+fn gnome-render-motion() -> void {
+  if gnome-overview != 0 || motion-unit(MT-OV-OPEN) > 0 {
+    motion-slots-clear()
+    desk-render-wallpaper()
+    gnome-render-topbar()
+    gnome-render-overview()
+    motion-ov-painted = 1
+    motion-app-drawn = 0
+    return
+  }
+  // Final settled frame after Overview dismissal restores underlying windows once.
+  if motion-ov-painted != 0 {
+    gnome-render()
+    return
+  }
+  motion-slot-restore(MOTION-SLOT-CAL)
+  motion-slot-restore(MOTION-SLOT-QS)
+  gnome-render-topbar()
+  gnome-render-window-borders()
+  gnome-render-overlays()
+  motion-app-drawn = 0
   return
 }
 
@@ -671,19 +902,19 @@ fn gnome-handle-click(mx: Int, my: Int) -> void {
       gnome-overview = 1 - gnome-overview
       gnome-appgrid = 0
       gnome-clear-search()
-      desk-dirty = 1
+      gnome-request-shell-redraw()
       return
     }
     if mx >= desk-fb-w / 2 - 120 && mx <= desk-fb-w / 2 + 120 {
       gnome-qs-open = 0
       gnome-cal-open = 1 - gnome-cal-open
-      desk-dirty = 1
+      gnome-request-shell-redraw()
       return
     }
     if mx >= desk-fb-w - 130 {
       gnome-cal-open = 0
       gnome-qs-open = 1 - gnome-qs-open
-      desk-dirty = 1
+      gnome-request-shell-redraw()
       return
     }
     return
@@ -697,7 +928,7 @@ fn gnome-handle-click(mx: Int, my: Int) -> void {
     let py = 40
     if mx < px || mx >= px + pw || my < py || my >= py + ph {
       gnome-qs-open = 0
-      desk-dirty = 1
+      gnome-request-shell-redraw()
       return
     }
     // Settings gear button
@@ -753,7 +984,7 @@ fn gnome-handle-click(mx: Int, my: Int) -> void {
     }
     if mx < px || mx >= px + pw || my < py || my >= py + ph {
       gnome-cal-open = 0
-      desk-dirty = 1
+      gnome-request-shell-redraw()
     }
     return
   }
@@ -779,7 +1010,7 @@ fn gnome-handle-click(mx: Int, my: Int) -> void {
       if rel >= APP-COUNT * slot-w + 10 {
         gnome-clear-search()
         gnome-appgrid = 1 - gnome-appgrid
-        desk-dirty = 1
+        gnome-request-shell-redraw()
         return
       }
     }
@@ -787,8 +1018,8 @@ fn gnome-handle-click(mx: Int, my: Int) -> void {
     if gnome-search-len > 0 {
       let y = my - GNOME-ROW-Y
       if mx >= desk-fb-w / 2 - 294 && mx < desk-fb-w / 2 + 294 && y >= 0 {
-        desk-calc-eval(gnome-search-buf, gnome-search-len, 1)
-        if desk-calc-err == 0 {
+        gnome-refresh-search-calc()
+        if gnome-calc-err == 0 {
           if y < 68 { gnome-activate(0) }
         } else if y < GNOME-ROWS * GNOME-ROW-H && y % GNOME-ROW-H < 52 {
           gnome-activate(gnome-first-row() + y / GNOME-ROW-H)
@@ -842,11 +1073,12 @@ fn gnome-handle-click(mx: Int, my: Int) -> void {
     if preview == -2 { return }
     if preview >= 0 { wm-focus(preview) }
     gnome-overview = 0
-    desk-dirty = 1
+    gnome-request-shell-redraw()
     return
   }
 
   // 5. Normal desktop window hit-testing
+  if motion-unit(MT-OV-OPEN) > 0 { motion-snap(MT-OV-OPEN, 0) }
   let hit = wm-hit-test(mx, my)
   if hit < 0 { return }
   wm-focus(hit)
@@ -878,21 +1110,21 @@ fn gnome-handle-key(ch: Int) -> Int {
     gnome-overview = 1 - gnome-overview
     gnome-appgrid = 0
     gnome-clear-search()
-    desk-dirty = 1
+    gnome-request-shell-redraw()
     return 1
   }
   // Let the focused editor handle Escape once overlays are closed.
   if ch == 27 {
     if gnome-qs-open != 0 || gnome-cal-open != 0 {
       gnome-close-popovers()
-      desk-dirty = 1
+      gnome-request-shell-redraw()
       return 1
     }
     if gnome-overview != 0 {
       gnome-overview = 0
       gnome-appgrid = 0
       gnome-clear-search()
-      desk-dirty = 1
+      gnome-request-shell-redraw()
       return 1
     }
     return 0
@@ -908,14 +1140,15 @@ fn gnome-handle-key(ch: Int) -> Int {
         gnome-search-len -= 1
         store8(gnome-search-buf + gnome-search-len, 0)
         gnome-search-sel = 0
-        desk-dirty = 1
+        gnome-refresh-search-calc()
+        gnome-request-shell-redraw()
       }
       return 1
     }
     if gnome-search-len > 0 && (ch == 128 || ch == 131) {
       if ch == 128 && gnome-search-sel > 0 { gnome-search-sel -= 1 }
       if ch == 131 && gnome-result(gnome-search-sel + 1) >= 0 { gnome-search-sel += 1 }
-      desk-dirty = 1
+      gnome-request-shell-redraw()
       return 1
     }
     if ch == 10 || ch == 13 {
@@ -928,7 +1161,8 @@ fn gnome-handle-key(ch: Int) -> Int {
       store8(gnome-search-buf + gnome-search-len, 0)
       gnome-appgrid = 0
       gnome-search-sel = 0
-      desk-dirty = 1
+      gnome-refresh-search-calc()
+      gnome-request-shell-redraw()
       return 1
     }
     return 1
@@ -937,6 +1171,7 @@ fn gnome-handle-key(ch: Int) -> Int {
   if gnome-cal-open != 0 || gnome-qs-open != 0 { return 1 }
   // Forward to focused app
   if wm-focused >= 0 {
+    if motion-unit(MT-OV-OPEN) > 0 { motion-snap(MT-OV-OPEN, 0) }
     if ch == 150 { wm-place(wm-focused, WM-FULL); return 1 }
     if ch == 151 { wm-place(wm-focused, WM-FREE); return 1 }
     if desk-layout-mode == LAYOUT-FLOATING {

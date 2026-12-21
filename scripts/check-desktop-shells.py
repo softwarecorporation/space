@@ -670,6 +670,7 @@ def check_shells(args, short_tiles):
 
         # Orbit Activities Overview (Ctrl+O)
         send_and_wait_frame(b"\x0f", "m=0 ov=1 qs=0 cal=0")
+        wait_for(serial, buf, "desktop-sci: motion anim=0 appdraw=0", timeout=10)
         img_ov = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-overview.png")
         assert img_ov.getpixel((200, 100))[0] < 20 and img_ov.getpixel((200, 100)) != img_gnome.getpixel((200, 100)), "Overview backdrop mismatch"
         print("[3/7] Captured Orbit Activities Overview + Dash")
@@ -762,8 +763,7 @@ def check_shells(args, short_tiles):
 
         key_frame("meta_l", "ov=1", "gnome-super")
         click(943, 888, "ws=1")
-        empty = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-workspace.png")
-        assert empty.getpixel((938, 888)) == img_ov.getpixel((908, 888))
+        empty = shot("gnome-workspace", lambda f: f.getpixel((938, 888)) == img_ov.getpixel((908, 888)))
         assert empty.getpixel((908, 888)) != img_ov.getpixel((908, 888))
         key_frame("left", "focus=Terminal ws=0", "gnome-workspace-return")
         send_and_wait_frame(b"\x1b", "ov=0 qs=0 cal=0")
@@ -819,12 +819,14 @@ def check_shells(args, short_tiles):
 
         # Orbit Quick Settings Popover (Ctrl+K)
         send_and_wait_frame(b"\x0b", "m=0 ov=0 qs=1 cal=0")
+        wait_for(serial, buf, "desktop-sci: motion anim=0 appdraw=0", timeout=10)
         img_qs = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-quick-settings.png")
         assert img_qs.getpixel((1560, 56)) != img_gnome.getpixel((1560, 56)) and 36 <= img_qs.getpixel((1560, 56))[0] <= 51, "Quick Settings card mismatch"
         print("[4/7] Captured Orbit Quick Settings popover")
 
         # Orbit calendar and session counts (Ctrl+L)
         send_and_wait_frame(b"\x0c", "m=0 ov=0 qs=0 cal=1")
+        wait_for(serial, buf, "desktop-sci: motion anim=0 appdraw=0", timeout=10)
         capture(mon, out_dir / "frame.ppm", out_dir / "gnome-calendar.png")
         print("[5/7] Captured Orbit calendar and session counts")
 
@@ -868,8 +870,7 @@ def check_shells(args, short_tiles):
             buf[0] = ""
             mon_cmd(mon, "sendkey down")
             wait_for(serial, buf, f"selection={index}", timeout=5)
-        scrolled = capture(mon, out_dir / "frame.ppm", out_dir / "alpenglowed-scroll.png")
-        assert scrolled.getpixel((600, 644)) == (55, 55, 61) != scrolled.getpixel((600, 604)), "off-screen selection"
+        shot("alpenglowed-scroll", lambda f: f.getpixel((600, 644)) == (55, 55, 61) != f.getpixel((600, 604)))
         send_and_wait_frame(b"zzz", "bar=1 q=3")
         capture(mon, out_dir / "frame.ppm", out_dir / "alpenglowed-empty.png")
         send_and_wait_frame(b"\x08\x08\x08", "bar=1 q=0")
@@ -887,6 +888,7 @@ def check_shells(args, short_tiles):
 
         # Dismiss Alpenglowed Command Bar (Esc) -> 2-Column Tiled Workspace
         send_and_wait_frame(b"\x1b", "m=1 ov=0 qs=0 cal=0 bar=0")
+        wait_for(serial, buf, "desktop-sci: motion anim=0 appdraw=0", timeout=10)
         tiled = capture(mon, out_dir / "frame.ppm", out_dir / "alpenglowed-tiled.png")
         check_terminal_header(tiled, 14, 46, 939, 32)
         # Three visible rows out of four. Moving off the last item scrolls

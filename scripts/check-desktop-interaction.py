@@ -241,8 +241,10 @@ def run_qemu_checks(image: pathlib.Path, out_dir: pathlib.Path, qemu: str):
 
         # Clocks Enter keyboard parity + r reset in tiled layout.
         send_wait(b"\t" + b"\x08" * 16 + b"clocks\r", "focus=Clocks")
-        alp_box = (1460, 820, 360, 170)
-        alp_idle = snap().region(*alp_box)
+        # In the fourth tile, compare only the stopwatch digits after Start appears.
+        alp_box = (1575, 915, 175, 40)
+        idle = shot_until(lambda f: f.getpixel((1555, 1000)) == (132, 197, 255), "alpenglowed-clocks-start")
+        alp_idle = idle.region(*alp_box)
         key_wait("ret", "focus=Clocks")
         shot_until(lambda f: f.region(*alp_box) != alp_idle, "alpenglowed-clocks-ret-run")
         key_wait("ret", "focus=Clocks")
