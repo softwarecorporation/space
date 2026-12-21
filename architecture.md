@@ -591,20 +591,37 @@ host plugin, virgl, 3D commands or hardware cursor are involved.
 
 The kernel retains the queue and contiguous backing in its identity-mapped
 heap for the boot. MMIO must fit below 4 GiB. Initialization failure resets
-the configured device and tries Bochs VBE (ports 0x1CE/0x1CF, VGA BAR0).
+the configured device. The display then tries SVGA II and finally Bochs VBE
+(ports 0x1CE/0x1CF, VGA BAR0).
 After a transfer or flush failure, presentation stops rather than reusing a
 possibly outstanding descriptor. The standalone display SCI stays VGA-only.
 
+On QEMU `-vga vmware`, [SVGA II](components/devices/svga.in) owns a 64 KiB
+legacy FIFO and maps 1920×1080 BGRX VRAM. The trusted SCI desktop can ask
+`fb-draw-fill` to draw an opaque rectangle on the active surface. The adapter
+checks the target and bounds, verifies the mode with an X-byte probe, and
+waits for SYNC, idle and FIFO consumption before returning success. CPU
+text and blending can then read or overwrite those pixels. A missing fill
+capability or inactive target leaves drawing to the CPU. On FIFO failure the
+adapter disables fills, resets the FIFO and uses UPDATE for CPU writes. If
+presentation cannot recover, it stops. RECT_FILL is a virtual device drawing
+command. UPDATE and VirtIO transfers only present pixels. None establishes
+host hardware acceleration.
+
 Classic sends the clipped damage rectangle including the old and new cursor
 footprints when the pointer moves. The SCI shell repaints the active surface
-and presents after its optional cursor. While Classic is inactive, its
-backbuffer stores the previous SCI frame. After the first full transfer the
+and presents after its optional cursor. SVGA II updates the full SCI frame.
+On VirtIO, Classic's inactive backbuffer stores the previous SCI frame.
+After the first full transfer the
 display compares pixel pairs and transfers and flushes only their changed
 bounding box. This limits device traffic, not CPU rendering. The trusted SCI
 shell still has direct pixel access; this is not an isolation boundary.
 
-Run `python3 scripts/check-virtio-gpu.py --image "$BUILD_DIR/standard.bin" --out-dir "$BUILD_DIR/gpu"`
-after the image gate. It checks QEMU GPU trace events, cursor restoration,
+Run `python3 scripts/check-virtio-gpu.py --in "$IN" --image "$BUILD_DIR/standard.bin" --out-dir "$BUILD_DIR/gpu"`
+after the image gate. `--in` adds a separate SCI probe for target and bounds
+denials, CPU/device ordering and FIFO wrap. The standard image gate checks
+VirtIO trace events, consumed SVGA II FIFO
+packets, pixel-exact color bars, stopped FIFO recovery, cursor restoration,
 dragged windows, both SCI pointer modes and matching VGA screendumps.
 
 Darwin's [display metadata grant](docs/compositor-client-split.md#display-metadata-before-a-window-exists)

@@ -1,0 +1,51 @@
+package space.app
+
+// Substitute for boot kind 49 only in the drawing contract test.
+component AppDesktop {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+  capability serial: DebugConsole(write)
+  capability storage: BlockStorage(read, write)
+  export entry: AppDesktopEntry
+}
+
+interface BlockStorage {
+  fn read(lba: Int, count: Int, buf: Int) -> Int
+  fn write(lba: Int, count: Int, buf: Int) -> Int
+}
+interface AppDesktopEntry {
+  fn app-desktop-entry(cap-info: Int) -> Int
+}
+interface DebugConsole {
+  fn write(msg: String) -> void
+}
+
+interrupt fn api-writeline(port: Int, addr: Int) -> void {}
+interrupt fn fb-surface() -> Int {}
+interrupt fn fb-draw-fill(surface: Int, x: Int, y: Int, w: Int, h: Int, color: Int) -> Int {}
+interrupt fn fb-present() -> Int {}
+
+fn app-desktop-entry(cap-info: Int) -> Int {
+  let v = fb-surface()
+  if v == 0 { return 1 }
+  if fb-draw-fill(v + 4, 0, 0, 1, 1, 123) != 0 { return 2 }
+  if fb-draw-fill(v, -1, 0, 1, 1, 123) != 0 { return 3 }
+  if fb-draw-fill(v, 0, 0, 0, 1, 123) != 0 { return 4 }
+  if fb-draw-fill(v, 1919, 0, 2, 1, 123) != 0 { return 5 }
+  if fb-draw-fill(v, 0, 1079, 1, 2, 123) != 0 { return 6 }
+  if fb-draw-fill(v, 12, 10, 0x7fffffffffffffff, 1, 123) != 0 { return 7 }
+
+  let last = v + (1920 * 1080 - 1) * 4
+  store32(last, 0x112233)
+  if fb-draw-fill(v, 1917, 1078, 3, 2, 0x456789) != 1 { return 8 }
+  if load32(last) != 0x456789 { return 9 }
+  store32(last, 0xabcdef)
+  // More than one 64 KiB FIFO of six-word commands.
+  for i in 0..2800 {
+    if fb-draw-fill(v, 0, 1, 1, 1, i) != 1 { return 10 }
+  }
+  if fb-present() != 0 || load32(last) != 0xabcdef || load32(v + 7680) != 2799 { return 11 }
+  api-writeline(0x3f8, "PASS: bounds, target, mixed writes, wrap")
+  return 0
+}
