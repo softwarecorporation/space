@@ -152,6 +152,8 @@ fn desk-fill(x: Int, y: Int, w: Int, h: Int, color: Int) -> void {
   if x1 > desk-fb-w { x1 = desk-fb-w }
   if y1 > desk-fb-h { y1 = desk-fb-h }
   if x0 >= x1 || y0 >= y1 { return }
+  // Keep thin gradient rows and rounded corners on the CPU.
+  if y1 - y0 > 1 && x1 - x0 > 1 && fb-draw-fill(desk-fb-addr, x0, y0, x1 - x0, y1 - y0, color) != 0 { return }
   let c64 = (color & 0xFFFFFFFF) | ((color & 0xFFFFFFFF) << 32)
   let span = x1 - x0
   let qwords = span >> 1

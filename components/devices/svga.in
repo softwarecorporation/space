@@ -1,0 +1,168 @@
+package space.display
+
+// QEMU SVGA II, legacy four-word FIFO. Only the display owner publishes
+// commands. UPDATE announces CPU writes; only RECT_FILL draws pixels.
+const SVGA-UPDATE = 1
+const SVGA-RECT-FILL = 2
+const SVGA-MIN = 16
+const SVGA-MAX = 65536
+var svga-io: Int = 0
+var svga-fifo: Int = 0
+var svga-next: Int = 0
+var svga-vram: Int = 0
+var svga-width: Int = 0
+var svga-height: Int = 0
+var svga-old-pitch: Int = 0
+var svga-fill-enabled: Int = 0
+var svga-mode-ready: Int = 0
+var svga-fills: Int = 0
+
+fn svga-read(reg: Int) -> Int {
+  outl(svga-io, reg)
+  return inl(svga-io + 1)
+}
+
+fn svga-write(reg: Int, value: Int) -> void {
+  outl(svga-io, reg)
+  outl(svga-io + 1, value)
+}
+
+fn svga-configure() -> Int {
+  svga-write(20, 0) // CONFIG_DONE: stop consumption before resetting offsets
+  if svga-read(20) != 0 { return 0 }
+  svga-next = SVGA-MIN
+  store32(svga-fifo, SVGA-MIN)
+  store32(svga-fifo + 4, SVGA-MAX)
+  store32(svga-fifo + 8, svga-next)
+  store32(svga-fifo + 12, svga-next)
+  svga-write(20, 1)
+  return svga-read(20)
+}
+
+fn svga-start(vram: Int, fifo: Int, w: Int, h: Int) -> Int {
+  svga-write(0, 0x90000002)
+  if svga-read(0) != 0x90000002 || svga-read(4) < w || svga-read(5) < h { return 0 }
+  if svga-read(13) != vram || svga-read(14) != 0 || svga-read(15) < w * h * 4 { return 0 }
+  if svga-read(18) != fifo || svga-read(19) != SVGA-MAX { return 0 }
+  let caps = svga-read(17)
+  if (caps & 0x8000) != 0 { return 0 } // extended FIFO needs a different header
+  svga-old-pitch = svga-read(12)
+  if svga-old-pitch <= 0 || svga-old-pitch > w * h * 4 - 4 { return 0 }
+  svga-write(2, w)
+  svga-write(3, h)
+  svga-write(7, 32)
+  if svga-read(2) != w || svga-read(3) != h || svga-read(7) != 32 || svga-read(12) != w * 4 { return 0 }
+  if svga-read(9) != 0xff0000 || svga-read(10) != 0xff00 || svga-read(11) != 255 { return 0 }
+  svga-fifo = fifo
+  svga-write(1, 1)
+  if svga-read(1) != 1 || svga-configure() != 1 {
+    svga-write(1, 0)
+    return 0
+  }
+  svga-width = w
+  svga-height = h
+  svga-fill-enabled = caps & 1
+  serial-write-cstr(com1(), "space: SVGA II FIFO ready\n")
+  return vram
+}
+
+fn svga-init(w: Int, h: Int) -> Int {
+  for dev in 0..32 {
+    if pci-read32(0, dev, 0, 0) == 0x040515ad {
+      let io = pci-read32(0, dev, 0, 16)
+      if (io & 15) != 1 || io < 16 || io > 65535 { return 0 }
+      svga-io = io - 1
+      let cmd = pci-read32(0, dev, 0, 4) & 65535
+      pci-write32(0, dev, 0, 4, cmd & -4)
+      let bytes = w * h * 4
+      let vram = pci-bar-mmio(0, dev, 0, 20, bytes)
+      let fifo = pci-bar-mmio(0, dev, 0, 24, SVGA-MAX)
+      if vram > 0 && vram <= 0x100000000 - bytes && fifo > 0 && fifo <= 0x100000000 - SVGA-MAX && (fifo >= vram + bytes || vram >= fifo + SVGA-MAX) {
+        pci-write32(0, dev, 0, 4, cmd | 3)
+        svga-vram = svga-start(vram, fifo, w, h)
+        if svga-vram != 0 { return svga-vram }
+      }
+      pci-write32(0, dev, 0, 4, cmd)
+      return 0
+    }
+  }
+  return 0
+}
+
+fn svga-word(value: Int) -> void {
+  store32(svga-fifo + svga-next, value)
+  svga-next += 4
+  if svga-next == SVGA-MAX { svga-next = SVGA-MIN }
+}
+
+// One synchronous packet at a time. Never use device-written offsets as
+// addresses. On x86 the port write orders FIFO publication before SYNC.
+fn svga-command(op: Int, x: Int, y: Int, w: Int, h: Int, color: Int) -> Int {
+  let q = svga-fifo
+  if load32(q) != SVGA-MIN || load32(q + 4) != SVGA-MAX { return 0 }
+  if load32(q + 8) != svga-next || load32(q + 12) != svga-next { return 0 }
+  svga-word(op)
+  if op == SVGA-RECT-FILL { svga-word(color) }
+  svga-word(x)
+  svga-word(y)
+  svga-word(w)
+  svga-word(h)
+  store32(q + 8, svga-next)
+  svga-write(21, 1)
+  let spins = 10000
+  while svga-read(22) != 0 {
+    spins -= 1
+    if spins == 0 { return 0 }
+  }
+  if load32(q + 12) != svga-next { return 0 }
+  return 1
+}
+
+fn svga-recover() -> void {
+  svga-fill-enabled = 0
+  serial-write-cstr(com1(), "space: SVGA II FIFO failure, software drawing\n")
+  if svga-configure() != 1 { gpu-failed = 1 }
+}
+
+fn svga-present(x: Int, y: Int, w: Int, h: Int) -> Int {
+  if svga-mode-ready < 0 { svga-mode-ready = 0 }
+  if svga-command(SVGA-UPDATE, x, y, w, h, 0) != 0 { return 0 }
+  svga-recover()
+  if gpu-failed == 0 && svga-command(SVGA-UPDATE, 0, 0, fb-width, fb-height, 0) != 0 { return 0 }
+  gpu-failed = 1
+  return -1
+}
+
+fn fb-draw-fill(surface: Int, x: Int, y: Int, w: Int, h: Int, color: Int) -> Int {
+  if svga-fill-enabled == 0 || fb-ready == 0 || gpu-failed != 0 || svga-mode-ready < 0 { return 0 }
+  if surface != svga-vram || surface != fb-addr || fb-pitch != fb-width * 4 { return 0 }
+  if fb-width != svga-width || fb-height != svga-height || fb-bpp != 32 { return 0 }
+  if x < 0 || y < 0 || w <= 0 || h <= 0 || w > fb-width - x || h > fb-height - y { return 0 }
+  // QEMU applies a mode on display refresh, after register readback. Probe
+  // row one (valid in both modes) and restore whichever stride was active.
+  if svga-mode-ready == 0 {
+    let row = surface + fb-pitch
+    let saved = load32(row)
+    let old = load32(surface + svga-old-pitch)
+    let probe = saved ^ 0x01000000
+    if svga-command(SVGA-RECT-FILL, 0, 1, 1, 1, probe) == 0 {
+      svga-recover()
+      store32(surface + svga-old-pitch, old)
+      store32(row, saved)
+      return 0
+    }
+    if load32(row) != probe {
+      store32(surface + svga-old-pitch, old)
+      svga-mode-ready = -1 // retry on the next frame, not on each rectangle
+      return 0
+    }
+    store32(row, saved)
+    svga-mode-ready = 1
+  }
+  if svga-command(SVGA-RECT-FILL, x, y, w, h, color) == 0 {
+    svga-recover()
+    return 0
+  }
+  svga-fills += 1
+  return 1
+}

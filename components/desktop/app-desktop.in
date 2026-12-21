@@ -67,6 +67,7 @@ interrupt fn fb-surface() -> Int {}
 interrupt fn fb-surface-width() -> Int {}
 interrupt fn fb-surface-height() -> Int {}
 interrupt fn fb-surface-pitch() -> Int {}
+interrupt fn fb-draw-fill(surface: Int, x: Int, y: Int, w: Int, h: Int, color: Int) -> Int {}
 interrupt fn fb-present() -> Int {}
 interrupt fn comp-clip-clear() -> void {}
 interrupt fn ttf-draw-char-aa(x: Int, y: Int, cp: Int, px: Int, color: Int) -> Int {}

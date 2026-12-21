@@ -2,6 +2,7 @@ package space.display
 
 import "../../protocol/display.in"
 import "../devices/virtio-gpu.in"
+import "../devices/svga.in"
 import "font.in"
 import "display-output.in"
 import "display-text.in"
@@ -129,6 +130,7 @@ fn fb-init(mb-info: Int) -> Int {
   let w = 1920
   let h = 1080
   let pixels = gpu-init(w, h)
+  if pixels == 0 { pixels = svga-init(w, h) }
   if pixels == 0 { return fb-init-vga(mb-info) }
   if out-commit-mode(w, h, 32, w * 4, 100, 100, OUT-TRANSFORM-NORMAL) == 0 { return -1 }
   fb-addr = pixels
@@ -149,9 +151,16 @@ fn fb-surface-width() -> Int { return fb-width }
 fn fb-surface-height() -> Int { return fb-height }
 fn fb-surface-pitch() -> Int { return fb-pitch }
 
+fn fb-publish(x: Int, y: Int, w: Int, h: Int) -> Int {
+  if gpu-failed != 0 { return -1 }
+  if svga-vram != 0 { return svga-present(x, y, w, h) }
+  if gpu-pixels != 0 { return gpu-present(x, y, w, h, fb-pitch) }
+  return 0
+}
+
 fn fb-present() -> Int {
   if fb-ready == 0 || gpu-failed != 0 { return -1 }
-  if gpu-pixels == 0 { return 0 }
+  if gpu-pixels == 0 { return fb-publish(0, 0, fb-width, fb-height) }
   if comp-backbuf == 0 { return -1 }
   if fb-have-frame == 0 {
     mem-copy64(comp-backbuf, gpu-pixels, fb-size / 8)
@@ -342,6 +351,7 @@ fn fb-fill-rect(x: Int, y: Int, w: Int, h: Int, color: Int) -> void {
     return
   }
 
+  if svga-vram != 0 && fb-draw-fill(fb-addr, x-start, y-start, x-end - x-start, y-end - y-start, color) != 0 { return }
   let color32 = color & 0xFFFFFFFF
   let color64 = color32 | (color32 << 32)
   let span = x-end - x-start
@@ -484,6 +494,10 @@ fn fb-info(port: Int) -> void {
   serial-write-hex(port, fb-addr)
   serial-write-cstr(port, " size=")
   serial-write-dec-wide(port, fb-size)
+  if svga-vram != 0 {
+    serial-write-cstr(port, " SVGA II completed fills=")
+    serial-write-dec-wide(port, svga-fills)
+  }
   serial-nl(port)
   return
 }
@@ -504,9 +518,7 @@ fn fb-test-pattern(port: Int) -> void {
   fb-fill-rect(5 * bw, 0, bw, fb-height, FB-COLOR-YELLOW)
   fb-fill-rect(6 * bw, 0, bw, fb-height, FB-COLOR-GRAY)
   fb-fill-rect(7 * bw, 0, fb-width - 7 * bw, fb-height, FB-COLOR-WHITE)
-  if gpu-pixels != 0 {
-    if gpu-present(0, 0, fb-width, fb-height, fb-pitch) != 0 { return }
-  }
+  if fb-publish(0, 0, fb-width, fb-height) != 0 { return }
   serial-write-cstr(port, "  fb: test pattern drawn")
   serial-nl(port)
   return
@@ -1606,13 +1618,13 @@ fn comp-render() -> void {
     comp-render-cursor()
     comp-cur-drawn = 1
   }
-  if gpu-pixels != 0 {
+  if gpu-pixels != 0 || svga-vram != 0 {
     if cursor-dirty {
       if had-cursor != 0 { comp-dmg-add(old-x, old-y, old-x + 24, old-y + 24) }
       comp-dmg-add(comp-prev-cx, comp-prev-cy, comp-prev-cx + 24, comp-prev-cy + 24)
     }
     if comp-dmg-valid != 0 {
-      if gpu-present(comp-dmg-x0, comp-dmg-y0, comp-dmg-x1 - comp-dmg-x0, comp-dmg-y1 - comp-dmg-y0, fb-pitch) != 0 {
+      if fb-publish(comp-dmg-x0, comp-dmg-y0, comp-dmg-x1 - comp-dmg-x0, comp-dmg-y1 - comp-dmg-y0) != 0 {
         comp-running = 0
       }
     }
