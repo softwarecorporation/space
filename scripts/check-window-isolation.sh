@@ -96,6 +96,9 @@ sed '/^fn calc-key(ch: Int)/a\
 /^  if op == WINDOW-PREVIEW ||/a\
     if load8(mail + 16) == 63 { store64(RESULT, load64(WINDOW-PIXELS)); return 0 }
 /^    return window-commit/i\
+    let draws = load64(WINDOW-STATE + 520) + 1\
+    store64(WINDOW-STATE + 520, draws)\
+    desk-fill(w - 8, 8, 2, 2, 0xAC0000 + draws)\
     if load64(WINDOW-STATE + 512) != 0 { window-commit(w + 1, h); return 0 }
 ' components/desktop/window-calc.in > "$probe/components/desktop/window-calc.in"
 "${IN:?source-built compiler required}" compile --path "$probe/components/desktop/window-calc.in" \

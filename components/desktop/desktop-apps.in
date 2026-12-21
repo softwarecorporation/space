@@ -658,7 +658,7 @@ fn settings-apply-click(message: Int, point: Int) -> void {
 fn window-render(role: Int, cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   if role == APP-HEX && hex-stale != 0 && wm-focused == wm-find-role(APP-HEX) { window-event(role, WINDOW-SET, 0, 0) }
   let message = window-message(role)
-  store64(message, WINDOW-DRAW)
+  store64(message, WINDOW-PRESENT)
   let arg = 0
   if role == APP-NOTES {
     editor-request()

@@ -61,6 +61,7 @@ fn window-map-font(domain: Int) -> void {
 }
 
 fn window-revoke(slot: Int) -> void {
+  mem-fill64(slot + window-cache-offset(), 0, window-cache-size() / 8)
   if slot == window-editor-slot { mem-fill64(window-editor-buffers, 0, EDITOR-TABS * NOTES-MAX / 8) }
   let snapshot = load64(slot + WINDOW-FILE-PAGE)
   if snapshot != 0 { mem-fill64(snapshot, 0, 512) }
@@ -109,6 +110,10 @@ fn window-present(slot: Int, message: Int, w: Int, h: Int) -> Int {
     if i == 2 { arg = (w << 16) | h }
     if load64(frame) != obj || load64(frame + 8) != i || load64(frame + 16) != 0 || load64(frame + 24) != arg { return -1 }
   }
+  return window-blit(slot, message, w, h)
+}
+
+fn window-blit(slot: Int, message: Int, w: Int, h: Int) -> Int {
   let x = load64(message + 64)
   let y = load64(message + 72)
   if fb-ready == 0 || x < -65535 || y < -65535 || x > 65535 || y > 65535 { return -1 }

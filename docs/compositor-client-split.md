@@ -121,6 +121,22 @@ rows. The desktop keeps the screen coordinates. Close or fault clears the
 state and channel, unmaps and wipes the pixel loan and ends focus. The slot,
 domain and backing allocation remain reserved for reuse.
 
+Both shells request `WINDOW-PRESENT` from the supervisor. It checks the
+caller, capability, owner, lease and bounds before consulting the slot's
+last commit. A match replays the reply and blits the existing pixels at the
+current position without entering the client. The supervisor keeps 1,688
+bytes per slot for the request and reply, including space for the longest
+inline transcript. It compares the local dimensions, colors, arguments and
+inline data byte for byte. Moving a window changes only the destination.
+Clocks, System Monitor and Component Graph still draw on each paint because
+the supervisor supplies live samples.
+
+Every entry into client code invalidates that slot first, including launcher
+evaluation: the guest can write its pixel loan while running. Only a successful
+DRAW with a validated commit can satisfy a later PRESENT. Revocation wipes the
+cached request with the loan. The guest still receives DRAW and uses the same
+SPDP batch. This skips client rendering, not the shell's composition pass.
+
 Each synchronous window call gets 50 user-mode timer interrupts, about half a
 second at 100 Hz. The supervisor enables IRQ0 before the first user instruction
 and counts ticks in the activation record. On expiry it discards the interrupted
@@ -129,6 +145,12 @@ budget covers client execution only. It assumes a functioning guest timer and
 does not bound kernel work or schedule other windows during the call.
 
 `scripts/check-window-isolation.sh` builds probe copies of the clients.
+Calculator stamps its private DRAW count into two by two pixels. In Orbit
+and Alpenglowed, typing X then Y changes the Editor text twice while the
+stamp and Calculator keypad pixels stay identical. Clicking Calculator and
+entering `42` advance the count and change its display. After close, a
+preview read at `0x70001000` faults at CPL3 in each shell.
+
 In both shells the editor deletes `é` from `aébc`, saves `abc` by pointer,
 and fails to save on an unrelated key, an embedded NUL or an oversized reply.
 Reading Terminal at `0x65000040` faults at CPL3. Reopening restores the saved

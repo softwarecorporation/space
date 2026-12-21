@@ -26,6 +26,11 @@ var window-files-slot: Int = 0
 var window-editor-slot: Int = 0
 var window-editor-buffers: Int = 0
 
+fn window-cache-offset() -> Int { return WINDOW-STACK-FRAMES + WINDOW-PAGES * 8 }
+
+// Terminal has the largest inline draw payload (larger than Files and Tasks).
+fn window-cache-size() -> Int { return WINDOW-SIZE + TERM-MAX-LINES * TERM-LINE-LEN }
+
 fn window-load(kind: Int, base: Int, name: Int) -> Int {
   let image = boot-image-find(kind)
   let rights = cap-memory() | cap-display()
@@ -56,7 +61,8 @@ fn window-load(kind: Int, base: Int, name: Int) -> Int {
   // mov edi,eax; xor eax,eax; syscall. No native services or I/O privilege.
   store64(stub, 0x050fc031c789)
   domain-map-user-code(domain, WINDOW-RETURN, stub)
-  let slot = alloc(WINDOW-STACK-FRAMES + WINDOW-PAGES * 8)
+  let slot = alloc(window-cache-offset() + window-cache-size())
+  store64(slot + window-cache-offset() + WINDOW-LEASE, 0)
   store64(slot, domain)
   store64(slot + 8, entry)
   store64(slot + 16, frame-alloc())
@@ -142,6 +148,8 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
   let desktop = boot-image-find(BOOT-IMAGE-APP-DESKTOP)
   if desktop == 0 || load64(caller + 8) != 5 || load64(caller + 40) != parent || load64(caller + 16) != load64(desktop + 16) { return -1 }
   let op = load64(message)
+  let present = op == WINDOW-PRESENT
+  if present { op = WINDOW-DRAW }
   if op < WINDOW-OPEN || op > WINDOW-BLUR { return -1 }
   let slot = window-calc-slot
   if kind == BOOT-IMAGE-WINDOW-READER || kind == BOOT-IMAGE-WINDOW-HEX {
@@ -290,7 +298,27 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     }
     if kind == BOOT-IMAGE-WINDOW-CLOCKS { store64(mail + WINDOW-TICKS, ticks-now()) }
   }
+  // Every guest entry can write its own loan, including preview/evaluation.
+  // Only a validated commit makes those pixels reusable again.
+  let cache = slot + window-cache-offset()
+  let tail = 0
+  if present {
+    if kind == BOOT-IMAGE-WINDOW-TERMINAL { tail = load64(message + 8) * TERM-LINE-LEN }
+    if kind == BOOT-IMAGE-WINDOW-FILES { tail = FILES-SNAPSHOT-SIZE }
+    if kind == BOOT-IMAGE-WINDOW-TASKS { tail = TASKS-SIZE - TASKS-ROWS }
+    // These clients also consume a live supervisor sample on every paint.
+    if kind == BOOT-IMAGE-WINDOW-CLOCKS || kind == BOOT-IMAGE-WINDOW-MONITOR || kind == BOOT-IMAGE-WINDOW-GRAPH { present = false }
+  }
+  // Position belongs to the compositor. Compare only local content inputs.
+  if present && load64(cache + WINDOW-LEASE) == load64(slot + 64) && memcmp(cache + 8, message + 8, 56) == 0 {
+    if memcmp(cache + WINDOW-SIZE, message + WINDOW-SIZE, tail) == 0 {
+      mem-copy64(message + WINDOW-STATUS, cache + WINDOW-STATUS, 2)
+      return window-blit(slot, message, w, h)
+    }
+  }
+  store64(cache + WINDOW-LEASE, 0)
   mem-copy64(mail, message, 8)
+  store64(mail, op)
   let editor = 0
   if kind == BOOT-IMAGE-WINDOW-EDITOR {
     editor = window-editor-buffers + load8(message + EDITOR-TAB) * NOTES-MAX
@@ -354,6 +382,7 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     if op == WINDOW-OPEN { store64(slot + 32, parent) }
     if load64(slot + 32) == parent { store64(component + 56, 1) }
     mem-copy64(message + WINDOW-STATUS, mail + WINDOW-STATUS, 2)
+    if present { mem-copy64(cache, message, (WINDOW-SIZE + tail) / 8) }
     if kind == BOOT-IMAGE-WINDOW-EDITOR && load64(mail + WINDOW-STATUS) == EDITOR-SAVE {
       let n = load64(mail + WINDOW-VALUE)
       if n >= 0 && n < NOTES-MAX && editor-save-input(op, load64(message + 8), w, h) != 0 {

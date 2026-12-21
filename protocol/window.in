@@ -12,6 +12,8 @@ const WINDOW-DRAW = 7
 const WINDOW-CLICK = 8
 const WINDOW-FOCUS = 9
 const WINDOW-BLUR = 10
+// Desktop to supervisor only. Recompose the last commit or enter DRAW on miss.
+const WINDOW-PRESENT = 11
 const WINDOW-STATUS = 80
 const WINDOW-VALUE = 88
 const WINDOW-LEASE = 96

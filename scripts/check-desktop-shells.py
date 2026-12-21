@@ -237,6 +237,43 @@ def check_shells(args, short_tiles):
         selected = (228, 228, 231)
         accent = (132, 197, 255)
         if args.window_probe:
+            # The probe Calculator stamps its private DRAW count at (w-8, 8).
+            # Compare actual content too: omitting the blit would erase it.
+            for shell, editor, calc in (
+                ("orbit", (920, 96), (1771, 501)),
+                ("alpenglowed", (966, 562), (1897, 861)),
+            ):
+                send_and_wait_frame(f"desktop {shell}\n".encode(), "desktop-sci: frame ready")
+                pointer = (960, 540)
+                if shell == "alpenglowed":
+                    send_and_wait_frame(b"text editor\r", "focus=Text Editor")
+                    send_and_wait_frame(b"\t" + b"\x08" * 11 + b"calc\r", "focus=Calculator")
+                x, y = editor
+                cx, cy = calc
+                click(x + 220, y + 16, "focus=Text Editor")
+                before = shot(f"{shell}-cached")
+                stamp = before.getpixel(calc)
+                assert stamp[0] == 0xAC and stamp[2] > 0, (shell, stamp)
+                keys = (cx - 330, cy + 96, 320, 100)
+                text = (x + 54, y + 34, 300, 60)
+                for key in (b"X", b"Y"):
+                    send_and_wait_frame(key, "modified=1")
+                    after = shot(f"{shell}-typed-{key.decode()}", lambda f: f.region(*text) != before.region(*text))
+                    assert after.getpixel(calc) == stamp, f"{shell}: Editor input redrew Calculator"
+                    assert after.region(*keys) == before.region(*keys) and max(after.region(*keys)) > 150
+                    before = after
+                click(cx - 45, cy + 88, "focus=Calculator")
+                focused = shot(f"{shell}-calc-input")
+                display = (cx - 150, cy + 4, 130, 72)
+                send_and_wait_frame(b"c42\r", "focus=Calculator")
+                result = shot(f"{shell}-redrawn", lambda f: f.region(*display) != focused.region(*display))
+                assert result.getpixel(calc)[:2] == stamp[:2] and result.getpixel(calc) > focused.getpixel(calc) > stamp
+                print(f"{shell}: Calculator DRAW {stamp[2]} -> {stamp[2]} after XY -> {result.getpixel(calc)[2]} after input")
+                if shell == "alpenglowed":
+                    click(1888, 836, "focus=Text Editor")
+                    send_and_wait_frame(b"\t" + b"\x08" * 4 + b"?", "window: CPL3 activation aborted")
+                send_and_wait_frame(b"\x11", "desktop-sci: exited")
+            pointer = (960, 540)
             send_and_wait_frame(b"desktop gnome-apps\n", "desktop-sci: frame ready")
             initial = shot("initial").region(1000, 120, 306, 96)
             click(1007, 260, "focus=Calculator")
@@ -499,8 +536,8 @@ def check_shells(args, short_tiles):
                        for line in trace.splitlines()) == 2, "expected Clocks sibling denial in both shells"
             assert any("v=0e e=0005 i=0 cpl=3 IP=001b:000000006d" in line and "CR2=0000000000100000" in line
                        for line in trace.splitlines()), "missing user protection fault at supervisor trampoline"
-            assert any("v=0e e=0004 i=0 cpl=3 IP=001b:000000006d" in line and "CR2=0000000070001000" in line
-                       for line in trace.splitlines()), "closed Calculator still mapped its pixel loan"
+            assert sum("v=0e e=0004 i=0 cpl=3 IP=001b:000000006d" in line and "CR2=0000000070001000" in line
+                       for line in trace.splitlines()) == 2, "expected stale Calculator pixel denial in both shells"
             assert any("v=0e e=0004 i=0 cpl=3 IP=001b:000000006e" in line and "CR2=000000006d000040" in line
                        for line in trace.splitlines()), "Base Converter could read Calculator text"
             print("PASS: focus, CPL3 sibling and supervisor denial, recovery, stale pixel denial, oversized damage refusal and timeout containment")
