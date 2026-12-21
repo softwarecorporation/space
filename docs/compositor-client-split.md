@@ -58,6 +58,15 @@ restored row pixels and checks that untouched rows stay identical. The
 [window probe](../scripts/check-window-isolation.sh) checks reuse between
 editor events and all cache words on reopen after a fault.
 
+To check the shared renderer boundary, run `python3 scripts/crepus_view.py --check`
+with Crepus 0.16.5, then `python3 scripts/check-inuit-views.py ../inuit/target/debug/inuit`
+with Pillow and a separately built Inuit CLI (tested at `3052984`). The
+[host check](../scripts/check-inuit-views.py) renders the embedded v7 bytes
+with SpaceGeist in two binding states. It checks text, search placeholders,
+Files actions, repeated rows and keycap colors. Space still paints in the
+guest with its Inauguration driver. This check does not run Inuit in an SCI
+domain or dispatch input to a client.
+
 Files receives up to 16 names, sizes and types, plus at most 512 bytes of
 preview in a private read-only page. Each draw clears the page and copies
 only the populated entries and preview bytes. The client handles layout,
