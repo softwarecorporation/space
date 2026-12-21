@@ -287,7 +287,7 @@ async function boot() {
         };
         flushInput = connectInput();
         if (shell) canvas.focus();
-      } else if (view === "desktop" && line.startsWith("desktop-sci: frame done ")) {
+      } else if (view === "desktop" && (line.startsWith("desktop-sci: frame done ") || line.startsWith("desktop-sci: motion anim="))) {
         present();
         flushInput();
       } else if ((view === "desktop" || view === "starting") && line === "desktop-sci: exited") {

@@ -48,6 +48,11 @@ test("present completed frames, preserve drag endpoints and deliver Set 1 keys a
     expect(display.hidden).toBe(false);
     expect(events.pop()).toBe("paint");
     events.length = 0;
+    output("desktop-sci: motion anim=1 appdraw=0\r\ndesktop-sci: motion anim=0 appdraw=0");
+    expect(events).toEqual(["paint"]);
+    output("\r\n");
+    expect(events).toEqual(["paint", "paint"]);
+    events.length = 0;
     const pointer = clientX => ({ pointerId: 1, isPrimary: true, button: 0, clientX, clientY: 270 + (clientX - 480) / 5 });
     canvas.onpointerdown(pointer(480));
     for (const x of [485, 490, 495]) canvas.onpointermove(pointer(x));
