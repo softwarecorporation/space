@@ -864,12 +864,7 @@ fn gnome-handle-click(mx: Int, my: Int) -> void {
     }
     if mx >= wx + ww - 96 { wm-minimize(hit); return }
     if windows[hit].role == APP-NOTES && notes-tabs(wx, wy, ww - 96, mx) != 0 { return }
-    // Start dragging floating window
-    if desk-layout-mode == LAYOUT-FLOATING && windows[hit].placement == 0 {
-      wm-drag-win = hit
-      wm-drag-ox = mx - wx
-      wm-drag-oy = my - wy
-    }
+    wm-drag-begin(hit, mx, my)
     return
   }
   app-click(windows[hit].role, wx + 1, wy + UI-HEADER-SM + 1, ww - 2, wh - UI-HEADER-SM - 2, mx, my)

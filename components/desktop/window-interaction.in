@@ -1,0 +1,140 @@
+package space.app
+
+// Shared by the window manager and isolated clients. Each owns its state.
+
+const UI-KEY-BS = 8
+const UI-KEY-ENTER = 10
+const UI-KEY-CR = 13
+const UI-KEY-ESC = 27
+const UI-KEY-SPACE = 32
+const UI-KEY-UP = 128
+const UI-KEY-LEFT = 129
+const UI-KEY-RIGHT = 130
+const UI-KEY-DOWN = 131
+const UI-KEY-HOME = 132
+const UI-KEY-END = 133
+
+const UI-AXIS-VERTICAL = 1
+const UI-AXIS-HORIZONTAL = 2
+const UI-AXIS-BOTH = 3
+
+const UI-WRAP-CLAMP = 0
+const UI-WRAP-LOOP = 1
+
+fn ui-clamp(val: Int, lo: Int, hi: Int) -> Int {
+  if hi < lo { return lo }
+  if val < lo { return lo }
+  if val > hi { return hi }
+  return val
+}
+
+fn ui-key-is-activate(ch: Int, space-activates: Int) -> Int {
+  if ch == UI-KEY-ENTER || ch == UI-KEY-CR { return 1 }
+  if space-activates != 0 && ch == UI-KEY-SPACE { return 1 }
+  return 0
+}
+
+// Maps directional keys along `axis` to -1 (backward), +1 (forward), or 0.
+fn ui-roving-delta(ch: Int, axis: Int) -> Int {
+  if (axis & UI-AXIS-VERTICAL) != 0 {
+    if ch == UI-KEY-UP { return -1 }
+    if ch == UI-KEY-DOWN { return 1 }
+  }
+  if (axis & UI-AXIS-HORIZONTAL) != 0 {
+    if ch == UI-KEY-LEFT { return -1 }
+    if ch == UI-KEY-RIGHT { return 1 }
+  }
+  return 0
+}
+
+// Resolves vertical list navigation (Up/Down/Home/End) against `count` items.
+// Returns the target index in [0, count - 1], or -1 if ignored or empty.
+// Home and End always clamp; Up and Down wrap only when `wrap != 0`.
+fn ui-list-step(ch: Int, current: Int, count: Int, wrap: Int) -> Int {
+  if count <= 0 { return -1 }
+  if ch == UI-KEY-HOME { return 0 }
+  if ch == UI-KEY-END { return count - 1 }
+  let delta = ui-roving-delta(ch, UI-AXIS-VERTICAL)
+  if delta == 0 { return -1 }
+  if current < 0 || current >= count {
+    if delta < 0 { return count - 1 }
+    return 0
+  }
+  let next = current + delta
+  if next < 0 {
+    if wrap != 0 { return count - 1 }
+    return 0
+  }
+  if next >= count {
+    if wrap != 0 { return 0 }
+    return count - 1
+  }
+  return next
+}
+
+// Keeps a scrolling list viewport anchored so `selected` remains visible.
+fn ui-viewport-follow(selected: Int, top: Int, visible: Int, count: Int) -> Int {
+  if visible <= 0 || count <= 0 { return 0 }
+  let max-top = count - visible
+  if max-top < 0 { max-top = 0 }
+  let next = ui-clamp(top, 0, max-top)
+  let sel = ui-clamp(selected, 0, count - 1)
+  if sel < next { next = sel }
+  if sel >= next + visible { next = sel - visible + 1 }
+  return ui-clamp(next, 0, max-top)
+}
+
+fn ui-rect-hit(x: Int, y: Int, w: Int, h: Int, mx: Int, my: Int) -> Int {
+  if w <= 0 || h <= 0 { return 0 }
+  if mx >= x && mx < x + w && my >= y && my < y + h { return 1 }
+  return 0
+}
+
+fn ui-circle-hit(cx: Int, cy: Int, radius: Int, mx: Int, my: Int) -> Int {
+  if radius <= 0 { return 0 }
+  let dx = mx - cx
+  let dy = my - cy
+  if dx * dx + dy * dy <= radius * radius { return 1 }
+  return 0
+}
+
+// Vertical list row hit test with inter-row gap rejection.
+// Returns the absolute row index in [first, count - 1], or -1 on miss/gap.
+fn ui-list-hit(mx: Int, my: Int, x: Int, y: Int, w: Int, stride: Int, item-h: Int, visible: Int, first: Int, count: Int) -> Int {
+  if w <= 0 || stride <= 0 || item-h <= 0 || visible <= 0 || count <= 0 { return -1 }
+  if mx < x || mx >= x + w || my < y { return -1 }
+  let dy = my - y
+  let slot = dy / stride
+  if slot >= visible || dy % stride >= item-h { return -1 }
+  let idx = first + slot
+  if idx < 0 || idx >= count { return -1 }
+  return idx
+}
+
+// Horizontal item strip hit test with inter-item gap rejection.
+// Returns the item index in [0, count - 1], or -1 on miss/gap.
+fn ui-hlist-hit(mx: Int, my: Int, x: Int, y: Int, stride: Int, item-w: Int, item-h: Int, count: Int) -> Int {
+  if stride <= 0 || item-w <= 0 || item-h <= 0 || count <= 0 { return -1 }
+  if my < y || my >= y + item-h || mx < x { return -1 }
+  let dx = mx - x
+  let idx = dx / stride
+  if idx >= count || dx % stride >= item-w { return -1 }
+  return idx
+}
+
+// 2-D grid hit test with inter-cell gap rejection.
+// Returns row * cols + col, or -1 on miss/gap.
+fn ui-grid-hit(mx: Int, my: Int, x: Int, y: Int, cols: Int, rows: Int, cell-w: Int, cell-h: Int, gap-x: Int, gap-y: Int) -> Int {
+  if cols <= 0 || rows <= 0 || cell-w <= 0 || cell-h <= 0 { return -1 }
+  if mx < x || my < y { return -1 }
+  let sx = cell-w + gap-x
+  let sy = cell-h + gap-y
+  if sx <= 0 || sy <= 0 { return -1 }
+  let dx = mx - x
+  let dy = my - y
+  let col = dx / sx
+  let row = dy / sy
+  if col >= cols || row >= rows { return -1 }
+  if dx % sx >= cell-w || dy % sy >= cell-h { return -1 }
+  return row * cols + col
+}

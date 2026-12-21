@@ -240,8 +240,10 @@ fn desk-handle-key(ch: Int) -> void {
   } else {
     consumed = alp-handle-key(ch)
   }
-  if ch == 27 && consumed == 0 && wm-focused >= 0 && windows[wm-focused].role == APP-NOTES {
-    window-event(APP-NOTES, WINDOW-KEY, ch, 0)
+  if ch == 27 && consumed == 0 {
+    if wm-drag-cancel() != 0 { return }
+    if wm-focused < 0 || windows[wm-focused].role != APP-NOTES { return }
+    app-key(APP-NOTES, ch)
     desk-dirty = 1
   }
   return
@@ -275,14 +277,8 @@ fn desk-poll-input() -> void {
         if ptr-y < 0 { ptr-y = 0 }
         if ptr-y >= desk-fb-h { ptr-y = desk-fb-h - 1 }
         if wm-drag-win >= 0 {
-          if ptr-left != 0 {
-            let ny = ptr-y - wm-drag-oy
-            if ny < desk-topbar-h() { ny = desk-topbar-h() }
-            windows[wm-drag-win].x = ptr-x - wm-drag-ox
-            windows[wm-drag-win].y = ny
-          } else {
-            wm-drag-win = -1
-          }
+          wm-drag-move(ptr-x, ptr-y)
+          if ptr-left == 0 { wm-drag-commit() }
         }
         if ptr-left != 0 && ptr-prev-left == 0 {
           if desk-shell-mode == SHELL-GNOME { gnome-handle-click(ptr-x, ptr-y) }

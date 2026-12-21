@@ -1,11 +1,13 @@
 package space.app
 
+import "window-interaction.in"
+
 // ============================================================================
 // Space SCI Desktop Window Manager & Layout Policy
 // ============================================================================
 // Pure layout/focus/workspace state (no pixel drawing). Supports floating
 // windows, maximize/minimize, 4 workspaces, and two-column tiling shared
-// across GNOME and Alpenglowed desktop shells.
+// across Orbit and Alpenglowed desktop shells.
 
 const WM-MAX-WINS = APP-COUNT
 
@@ -37,10 +39,12 @@ var wm-focused: Int = -1
 var wm-active-ws: Int = 0
 var wm-left-percent: Int = 50
 
-// Interactive drag state.
+// Pointer capture ends on release, cancellation or loss of the window.
 var wm-drag-win: Int = -1
 var wm-drag-ox: Int = 0
 var wm-drag-oy: Int = 0
+var wm-drag-start-x: Int = 0
+var wm-drag-start-y: Int = 0
 
 fn wm-init() -> void {
   for i in 0..WM-MAX-WINS { windows[i].active = 0 }
@@ -48,8 +52,62 @@ fn wm-init() -> void {
   wm-focused = -1
   wm-active-ws = 0
   wm-left-percent = 50
+  wm-drag-clear()
+  return
+}
+
+fn wm-drag-clear() -> void {
   wm-drag-win = -1
   return
+}
+
+fn wm-drag-begin(idx: Int, mx: Int, my: Int) -> Int {
+  if wm-is-visible(idx) == 0 { return 0 }
+  if desk-layout-mode != LAYOUT-FLOATING || windows[idx].placement != WM-FREE { return 0 }
+  let wx = windows[idx].x
+  let wy = windows[idx].y
+  wm-drag-win = idx
+  wm-drag-ox = mx - wx
+  wm-drag-oy = my - wy
+  wm-drag-start-x = wx
+  wm-drag-start-y = wy
+  return 1
+}
+
+fn wm-drag-move(mx: Int, my: Int) -> Int {
+  let idx = wm-drag-win
+  if idx < 0 || idx >= WM-MAX-WINS || windows[idx].active == 0 {
+    wm-drag-clear()
+    return 0
+  }
+  let top = desk-topbar-h()
+  let nx = mx - wm-drag-ox
+  let ny = my - wm-drag-oy
+  if ny < top { ny = top }
+  if desk-fb-h > top + 32 && ny > desk-fb-h - 32 { ny = desk-fb-h - 32 }
+  if windows[idx].x == nx && windows[idx].y == ny { return 0 }
+  windows[idx].x = nx
+  windows[idx].y = ny
+  desk-dirty = 1
+  return 1
+}
+
+fn wm-drag-commit() -> Int {
+  if wm-drag-win < 0 { return 0 }
+  wm-drag-clear()
+  return 1
+}
+
+fn wm-drag-cancel() -> Int {
+  let idx = wm-drag-win
+  if idx < 0 { return 0 }
+  if idx < WM-MAX-WINS && windows[idx].active != 0 && windows[idx].placement == WM-FREE {
+    windows[idx].x = wm-drag-start-x
+    windows[idx].y = wm-drag-start-y
+  }
+  wm-drag-clear()
+  desk-dirty = 1
+  return 1
 }
 
 fn wm-is-visible(idx: Int) -> Int {
@@ -99,6 +157,7 @@ fn wm-find-role(role: Int) -> Int {
 
 fn wm-focus(idx: Int) -> void {
   if idx < 0 || idx >= WM-MAX-WINS || windows[idx].active == 0 { return }
+  if wm-drag-win >= 0 && wm-drag-win != idx { wm-drag-cancel() }
   let restore = windows[idx].minimized
   wm-z-top += 1
   windows[idx].z = wm-z-top
@@ -180,7 +239,7 @@ fn wm-close(idx: Int) -> void {
   let role = windows[idx].role
   if window-kind(role) != 0 { window-event(role, WINDOW-CLOSE, 0, 0) }
   windows[idx].active = 0
-  if wm-drag-win == idx { wm-drag-win = -1 }
+  if wm-drag-win == idx { wm-drag-clear() }
   wm-refocus-top()
   if desk-layout-mode == LAYOUT-TILED {
     wm-retile()
@@ -192,6 +251,7 @@ fn wm-close(idx: Int) -> void {
 fn wm-minimize(idx: Int) -> void {
   if idx < 0 || idx >= WM-MAX-WINS { return }
   windows[idx].minimized = 1
+  if wm-drag-win == idx { wm-drag-clear() }
   wm-refocus-top()
   if desk-layout-mode == LAYOUT-TILED {
     wm-retile()
@@ -209,6 +269,7 @@ fn wm-place(idx: Int, mode: Int) -> void {
   if idx < 0 || idx >= WM-MAX-WINS || windows[idx].active == 0 { return }
   let top = desk-topbar-h()
   if mode == windows[idx].placement { return }
+  if wm-drag-win == idx && mode != WM-FREE { wm-drag-clear() }
   // Keep the original floating rectangle across left -> right -> full.
   if windows[idx].placement == WM-FREE {
     windows[idx].savedX = windows[idx].x
@@ -238,6 +299,7 @@ fn wm-place(idx: Int, mode: Int) -> void {
 
 // 2-column tiling layout (master left, stacked right; single window fills stage).
 fn wm-retile() -> void {
+  wm-drag-clear()
   let top = desk-topbar-h()
   let gap = 14
   let sx = gap
@@ -298,8 +360,9 @@ fn wm-retile() -> void {
 }
 
 fn wm-size-columns(percent: Int) -> void {
-  if percent < 40 || percent > 60 { return }
-  wm-left-percent = percent
+  let next = ui-clamp(percent, 40, 60)
+  if next == wm-left-percent { return }
+  wm-left-percent = next
   if desk-layout-mode == LAYOUT-TILED { wm-retile() }
   desk-dirty = 1
   return
@@ -337,11 +400,7 @@ fn wm-hit-test(mx: Int, my: Int) -> Int {
   let i = 0
   while i < WM-MAX-WINS {
     if wm-is-visible(i) != 0 {
-      let wx = windows[i].x
-      let wy = windows[i].y
-      let ww = windows[i].width
-      let wh = windows[i].height
-      if mx >= wx && mx < wx + ww && my >= wy && my < wy + wh {
+      if ui-rect-hit(windows[i].x, windows[i].y, windows[i].width, windows[i].height, mx, my) != 0 {
         let z = windows[i].z
         if z > best-z {
           best-z = z
@@ -356,6 +415,7 @@ fn wm-hit-test(mx: Int, my: Int) -> Int {
 
 fn wm-switch-ws(ws: Int) -> void {
   if ws < 0 || ws > 3 { return }
+  if ws != wm-active-ws && wm-drag-win >= 0 { wm-drag-cancel() }
   wm-active-ws = ws
   wm-refocus-top()
   desk-dirty = 1

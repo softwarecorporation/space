@@ -35,7 +35,8 @@ as the regression baseline. When `app-desktop.sci` is packed into `standard.bin`
     tiled retiling when restoring minimized windows.
 
 Both shells center the RTC date and time on the display in a 32 px top bar.
-Each window has a 32 px header with controls and room to drag. The editor
+Each window has a 32 px header with controls and room to drag. Press Esc
+while dragging a floating window to restore its original position. The editor
 puts document tabs there. Other apps show their icon. The border marks focus,
 and app names remain available in search and the overview.
 Frosted surfaces sample the backdrop four times per four pixels and add 1/16
