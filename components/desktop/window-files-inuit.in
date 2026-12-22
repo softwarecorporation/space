@@ -1,0 +1,52 @@
+package space.app
+
+// One private page holds the request, report, cache tag and 44×20 BGRA tile.
+// The request targets the tile, not the surface loan. Code shares Files' grants.
+fn files-render-enter(ir: Int, context: Int, selected: Int) -> Int {
+  let req = INUIT-TILE
+  let report = req + 88
+  let tag = req + 112
+  if load64(tag) == selected + 1 { return 0 }
+  store64(req, ir)
+  store64(req + 8, desk-cstr-len(ir, 4096))
+  store64(req + 16, context)
+  store32(req + 24, desk-cstr-len(context, 64))
+  store32(req + 28, 0x42300000) // 44.0f
+  store32(req + 32, 0x41A00000) // 20.0f
+  store32(req + 36, 0x3F800000) // 1.0f
+  store64(req + 40, INUIT-FONT)
+  store64(req + 48, load64(INUIT-INFO + 48))
+  store64(req + 56, INUIT-SCRATCH)
+  store64(req + 64, INUIT-BYTES)
+  store64(req + 72, req + 128)
+  store64(req + 80, 44 * 4)
+  let rc = invoke-native2(INUIT-CODE + load64(INUIT-INFO + 32), req, report)
+  if rc != 0 || load32(report) != 0 || load32(report + 12) == 0 || load32(report + 16) != 0 { return -1 }
+  store64(tag, selected + 1)
+  return 0
+}
+
+fn files-enter-key(x: Int, y: Int, selected: Int) -> Int {
+  let context = desk-cstr-ptr("{\"title\":\"Enter\",\"selected\":false}")
+  if selected != 0 { context = desk-cstr-ptr("{\"title\":\"Enter\",\"selected\":true}") }
+  if files-render-enter(VIEW-KEYCAP, context, selected) != 0 { return -1 }
+  let width = load64(WINDOW-MAIL + 16)
+  let height = load64(WINDOW-MAIL + 24)
+  let tile = INUIT-TILE + 128
+  let fill = load32(tile + 20) & 0xFFFFFF
+  for row in 0..20 {
+    if row + y >= height { return 0 }
+    let dst = WINDOW-PIXELS + ((row + y) * width + x) * 4
+    for col in 0..44 {
+      let color = load32(tile + (row * 44 + col) * 4) & 0xFFFFFF
+      // Inuit flattens the rounded corners against white. Recover coverage
+      // from the solid top edge and blend onto the actual breadcrumb bar.
+      if (row < 4 || row >= 16) && (col < 4 || col >= 40) && color != fill && (fill & 255) < 255 {
+        let alpha = (255 - (color & 255)) * 255 / (255 - (fill & 255))
+        color = desk-blend(load32(dst + col * 4), fill, alpha)
+      }
+      store32(dst + col * 4, color)
+    }
+  }
+  return 0
+}

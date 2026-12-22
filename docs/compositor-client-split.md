@@ -99,8 +99,36 @@ the first focusable control. Its ID must match the visible, focused record.
 The Files buttons must export `open` and `edit` respectively, while search
 must export an input without a button action.
 
-Space desktop clients still use the Inauguration driver.
-This probe does not exercise the SCI loader or dispatch client input.
+The standalone probe does not exercise the SCI loader or dispatch client input.
+To run Inuit inside the real Files client, use a separate build directory and
+the same trusted payload and CLI:
+
+```sh
+export BUILD_DIR="$PWD/build/inuit-files"
+INUIT_PAYLOAD=../inuit/tools/inuit-payload/inuit-render-x86_64.json bash scripts/build-images.sh
+python3 scripts/check-inuit-isolation.py
+python3 scripts/check-inuit-files.py --image "$BUILD_DIR/standard.bin" \
+  --inuit ../inuit/target/debug/inuit --out-dir "$BUILD_DIR/files-screens"
+```
+
+Only the opt-in standard image carries boot record 67. The supervisor maps
+the renderer RX and its descriptor and SpaceGeist font read-only and NX in
+Files. It clears the private 8 MiB scratch arena and tile page on revocation.
+The renderer runs at CPL3 with Files' existing memory and display grants and
+no imports. It has the same authority as Files, not a separate domain.
+
+The [Files client](../components/desktop/window-files-inuit.in) renders the
+44×20 Enter keycap from the embedded View IR and reuses the tile until hover
+changes. The Inauguration driver paints the remaining controls and handles
+the entire view when the record is absent. A malformed descriptor refuses
+Files activation. A renderer error fails the draw instead of switching drivers.
+
+In QEMU, [the live check](../scripts/check-inuit-files.py) compares the idle
+and hover pixels against Inuit `5180671` outside the four blended corners.
+In Orbit and Alpenglowed, clicking Edit opens `README.md` in Text Editor
+with 89 unmodified bytes. The [lease check](../scripts/check-inuit-isolation.py)
+verifies code and font write protection, the scratch guard, zeroed scratch on
+reopen and denial of Calculator access in both shells.
 
 Files receives up to 16 names, sizes and types, plus at most 512 bytes of
 preview in a private read-only page. Each draw clears the page and copies
