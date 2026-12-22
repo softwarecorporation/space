@@ -13,17 +13,19 @@ from crepus_view import OWNERS, ROOT
 from inuit_payload import load_payload
 
 
-def check(inuit, tmp, view, selected):
+def check(inuit, tmp, view, selected, title, w, h):
     name = view.name.split('.')[0]
     ir = tmp / 'view.json'
     ir.write_text(json.loads(view.read_bytes().split(b' = ', 1)[1]))
     context = tmp / f'context-{int(selected)}.json'
-    context.write_text(json.dumps(dict(
-        selected=selected, title='Esc', detail='42', label='Edit' if name == 'files-edit' else 'Open',
+    bindings = dict(
+        selected=selected, title=title, detail='42', label='Edit' if name == 'files-edit' else 'Open',
         query='Clock' if selected else '', rows=[dict(title='Decimal', detail='10', selected=selected)],
-    )))
+    )
+    if name == 'task-row':
+        bindings.update(title='Buy milk', detail='Done' if selected else 'Open')
+    context.write_text(json.dumps(bindings))
     tree, snap = tmp / 'tree.json', tmp / 'frame.png'
-    w, h = (64, 24) if name == 'keycap' else (360, 128)
     subprocess.run([inuit, 'render', ir, '--context', context, '--width', str(w), '--height', str(h),
                     '--scale', '1', '--font', ROOT / 'assets/fonts/SpaceGeist.ttf',
                     '--tree', tree, '--snap', snap], check=True)
@@ -36,16 +38,19 @@ def check(inuit, tmp, view, selected):
         assert action.capitalize() in text and any(n['event'] == action for n in nodes), nodes
     elif name == 'launcher-search':
         assert any(n['kind'] == 'input' and n['text'] == ('Clock' if selected else 'Search windows and commands…') for n in nodes), nodes
+    elif name == 'task-row':
+        assert text == ['Buy milk', 'Done' if selected else 'Open'], text
     else:
-        assert 'Esc' in text, (name, text)
+        assert title in text, (name, text)
     if name == 'base-converter':
         assert 'Decimal' in text and '10' in text, text
     with Image.open(snap) as frame:
         assert frame.size == (w, h)
         if name == 'keycap':
             assert frame.getpixel((5, 5))[:3] == ((228, 228, 231) if selected else (65, 65, 71))
+        if name == 'task-row':
+            assert frame.getpixel((8, 8))[:3] == ((20, 20, 23) if selected else (46, 46, 48))
         (tmp / f'frame-{int(selected)}.bgra').write_bytes(frame.convert('RGBA').tobytes('raw', 'BGRA'))
-    return w, h
 
 
 def check_guest(tmp, entries, view, width, height, denial=None):
@@ -88,14 +93,22 @@ if __name__ == '__main__':
             print('Relocated Inuit SHA-256:', hashlib.sha256(image).hexdigest())
             (tmp / 'payload.bin').write_bytes(image)
             (tmp / 'font.ttf').write_bytes((ROOT / 'assets/fonts/SpaceGeist.ttf').read_bytes())
-        for owner in OWNERS:
+        for owner, (_, names) in OWNERS.items():
             views = sorted((ROOT / 'components' / owner).glob('*.generated.in'))
-            assert views, owner
+            expected = {f'{Path(name).name}.generated.in' for name in names
+                        if (ROOT / 'ui' / f'{name}.crepus').is_file()}
+            mismatch = expected.symmetric_difference(view.name for view in views)
+            if mismatch or not views:
+                parser.error(f'{owner}: check generated views with scripts/crepus_view.py --check: {sorted(mismatch)}')
             for view in views:
-                for selected in (False, True):
-                    width, height = check(args.inuit, tmp, view, selected)
-                if args.payload:
-                    check_guest(tmp, entries, view, width, height)
+                cases = [('Esc', 360, 128)]
+                if view.name == 'keycap.generated.in':
+                    cases = [('Esc', 64, 24), ('Enter', 44, 20)]
+                for title, width, height in cases:
+                    for selected in (False, True):
+                        check(args.inuit, tmp, view, selected, title, width, height)
+                    if args.payload:
+                        check_guest(tmp, entries, view, width, height)
             backend = 'CLI + QEMU' if args.payload else 'CLI'
             print(f'PASS: {len(views)} {owner} views in both binding states ({backend})')
         if args.payload:

@@ -63,7 +63,9 @@ with Crepus 0.16.5, then `python3 scripts/check-inuit-views.py ../inuit/target/d
 with Pillow and a separately built Inuit CLI (tested at `3052984`). The
 [host check](../scripts/check-inuit-views.py) renders the embedded v7 bytes
 with SpaceGeist in two binding states. It checks text, search placeholders,
-Files actions, repeated rows and keycap colors.
+Files actions, repeated rows, open and completed task labels and colors,
+and both the 64×24 Esc and 44×20 Enter keycaps. It checks the embedded
+inventory against registered `.crepus` sources before rendering each owner.
 
 To test the freestanding renderer too, build a trusted Inuit checkout with
 `INUIT_INAUGURATION=required sh scripts/inuit-payload.sh` from its root.
@@ -84,7 +86,7 @@ reach the bounds and duplicate checks.
 The [loader](../scripts/inuit_payload.py) verifies both file hashes and
 relocates a private copy to 2 MiB. The hashes check consistency with the
 manifest, not authorship. The [standalone guest](../scripts/inuit-guest.asm)
-boots once per template. Each marker means every BGRA byte matched the CLI:
+boots once per template and size. Each marker means every BGRA byte matched the CLI:
 direct draw (`D`), exported scene replay (`P`), retained draw (`R`) and
 unchanged reuse with zero repaint (`U`). The second `DPRU` uses new bindings
 with the same cache and retained pixels. Inuit `5180671` passed all 16
