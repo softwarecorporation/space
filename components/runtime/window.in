@@ -42,6 +42,11 @@ fn window-load(kind: Int, base: Int, name: Int) -> Int {
   if entry != base + SCI-V2-HEADER || sci-image-acceptable(SCI-V2-HEADER, entry, size) == 0 { return 0 }
   if load64(image + SCI-V2-IMPORT-COUNT) != 0 || sci-v2-table-valid(size, 0, load64(image + SCI-V2-IMPORT-TABLE)) == 0 { return 0 }
   if sci-v2-exports-valid(image, size, load64(image + SCI-V2-EXPORT-COUNT), load64(image + SCI-V2-EXPORT-TABLE)) == 0 { return 0 }
+  let renderer = 0
+  if kind == BOOT-IMAGE-WINDOW-FILES {
+    renderer = window-inuit-image()
+    if renderer < 0 { return 0 }
+  }
   let component = component-register(name, entry, rights)
   let cap = cap-mint(component, rights)
   if cap < 0 { component-unregister(component); return 0 }
@@ -79,6 +84,7 @@ fn window-load(kind: Int, base: Int, name: Int) -> Int {
   domain-map-user-data(domain, WINDOW-RING, load64(slot + 48))
   domain-map-user-data(domain, WINDOW-MAIL, load64(slot + 16))
   domain-map-user-data(domain, WINDOW-STATE, load64(slot + 24))
+  if renderer != 0 { window-map-inuit(domain, renderer) }
   store64(slot + WINDOW-VIEW-PAGE, 0)
   if kind == BOOT-IMAGE-WINDOW-CALENDAR || kind == BOOT-IMAGE-WINDOW-EDITOR || kind == BOOT-IMAGE-WINDOW-FILES || kind == BOOT-IMAGE-WINDOW-RADIX || kind == BOOT-IMAGE-WINDOW-SETTINGS || kind == BOOT-IMAGE-WINDOW-TASKS {
     let cache = (alloc(WINDOW-VIEW-BYTES + 4095) + 4095) & -4096
@@ -382,6 +388,11 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
   if op == WINDOW-DRAW { window-loan(slot, w, h) }
   let sp = WINDOW-STACK + (WINDOW-PAGES - 1) * 4096 - 8
   store64(component + 56, 2)
+  if kind == BOOT-IMAGE-WINDOW-FILES && op == WINDOW-DRAW {
+    let ready = 0
+    if window-inuit-scratch != 0 { ready = 1 }
+    store64(load64(slot + 24) + (INUIT-READY - WINDOW-STATE), ready)
+  }
   let rc = domain-enter-syscall-user(domain, load64(slot + 8), WINDOW-MAIL, sp, window-return-trap, WINDOW-TICK-BUDGET)
   store64(component + 56, 3)
   store64(component + 48, rc)
