@@ -70,8 +70,9 @@ Files leaves four pixels between the label and shortcut. The check renders
 Open and Edit at 48×26 and Read at 38×26, verifies the text fits and checks
 that Read still exports `open`. The Classic search field uses its own dark
 surface and zero padding. At 643×16, replacing the placeholder with `Clock`
-and editing `Cloc` to `Clock` must each change pixels. The input tree alone
-cannot show whether any glyphs are visible.
+and editing `Cloc` to `Clock` must each change pixels. At widths 34 and 35,
+the check compares each frame to its wide crop. The final `k` starts at
+column 34 (zero-based), so only the wider crop shows the edit.
 
 To test the freestanding renderer too, build a trusted Inuit checkout with
 `INUIT_INAUGURATION=required sh scripts/inuit-payload.sh` from its root.

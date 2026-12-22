@@ -58,10 +58,9 @@ def check(inuit, tmp, view, selected, title, w, h):
             assert frame.getpixel((5, 5))[:3] == ((228, 228, 231) if selected else (65, 65, 71))
         if name == 'task-row':
             assert frame.getpixel((8, 8))[:3] == ((20, 20, 23) if selected else (46, 46, 48))
-        pixels = frame.convert('RGBA').tobytes('raw', 'BGRA')
-        if selected and name in ('launcher-search', 'files-open'):
-            assert pixels != (tmp / 'frame-0.bgra').read_bytes(), (name, 'binding changed without visible text change')
-        (tmp / f'frame-{int(selected)}.bgra').write_bytes(pixels)
+        pixels = frame.convert('RGBA')
+        (tmp / f'frame-{int(selected)}.bgra').write_bytes(pixels.tobytes('raw', 'BGRA'))
+        return pixels
 
 
 def check_guest(tmp, entries, view, width, height, denial=None):
@@ -120,10 +119,18 @@ if __name__ == '__main__':
                 elif view.name == 'files-edit.generated.in':
                     cases = [('Edit', 48, 26)]
                 elif view.name == 'launcher-search.generated.in':
-                    cases = [('', 643, 16), ('Cloc', 643, 16)]
+                    cases = [('', 643, 16), ('Cloc', 643, 16), ('Cloc', 34, 16), ('Cloc', 35, 16)]
+                references = {}
                 for title, width, height in cases:
-                    for selected in (False, True):
-                        check(args.inuit, tmp, view, selected, title, width, height)
+                    frames = [check(args.inuit, tmp, view, selected, title, width, height)
+                              for selected in (False, True)]
+                    if title in references:
+                        # A clipped suffix can leave both frames identical. Compare each to its wide crop.
+                        for frame, wide in zip(frames, references[title]):
+                            assert frame == wide.crop((0, 0, width, height)), (view.name, title, width)
+                    elif view.name in ('launcher-search.generated.in', 'files-open.generated.in'):
+                        assert frames[0] != frames[1], (view.name, 'binding changed without visible text change')
+                        references[title] = frames
                     if args.payload:
                         check_guest(tmp, entries, view, width, height)
             backend = 'CLI + QEMU' if args.payload else 'CLI'
