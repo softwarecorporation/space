@@ -71,9 +71,15 @@ Keep the manifest, binary and fixups together. From Space, with NASM and
 `qemu-system-x86_64` on PATH, run:
 
 ```sh
+python3 scripts/check-inuit-payload.py ../inuit/tools/inuit-payload/inuit-render-x86_64.json
 python3 scripts/check-inuit-views.py ../inuit/target/debug/inuit \
   --payload ../inuit/tools/inuit-payload/inuit-render-x86_64.json
 ```
+
+The [payload check](../scripts/check-inuit-payload.py) compares the relocated
+image with the expected bytes and rejects malformed copies in a temporary
+directory. It recomputes the digest for invalid relocation records so they
+reach the bounds and duplicate checks.
 
 The [loader](../scripts/inuit_payload.py) verifies both file hashes and
 relocates a private copy to 2 MiB. The hashes check consistency with the
@@ -86,7 +92,12 @@ templates in both states at CPL3. The supervisor keeps the reference frames
 private, enters user mode for each renderer call and compares pixels after
 `syscall`. Four separate boots check the exact page fault address and error
 for reading supervisor memory, writing code, executing scratch and crossing
-the stack guard. Space desktop clients still use the Inauguration driver.
+the stack guard. For Files and launcher search the probe also asks Inuit for
+the first focusable control. Its ID must match the visible, focused record.
+The Files buttons must export `open` and `edit` respectively, while search
+must export an input without a button action.
+
+Space desktop clients still use the Inauguration driver.
 This probe does not exercise the SCI loader or dispatch client input.
 
 Files receives up to 16 names, sizes and types, plus at most 512 bytes of

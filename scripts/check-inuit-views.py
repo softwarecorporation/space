@@ -50,6 +50,11 @@ def check(inuit, tmp, view, selected):
 
 def check_guest(tmp, entries, view, width, height, denial=None):
     defines = [f'-D{name}={offset}' for name, offset in entries.items()]
+    # Control v1 exports a button (1) with its action or an input (2) without one.
+    control = {'files-open': b'\x01open', 'files-edit': b'\x01edit',
+               'launcher-search': b'\x02'}.get(view.name.split('.')[0], b'')
+    if control:
+        defines.append('-DCONTROL')
     trace = []
     if denial:
         name, error, address = denial
@@ -67,7 +72,7 @@ def check_guest(tmp, entries, view, width, height, denial=None):
         if result.stdout or f'e={error:04x} i=0 cpl=3' not in fault or f'CR2={address:016x}' not in fault:
             raise RuntimeError(f'{name}: unexpected guest fault: {fault!r}')
         return
-    if result.returncode != 1 or result.stdout != b'DPRUDPRU!':
+    if result.returncode != 1 or result.stdout != (b'DPRU' + control) * 2 + b'!':
         raise RuntimeError(f'{view.name}: guest exit {result.returncode}, completed stages {result.stdout!r}')
 
 

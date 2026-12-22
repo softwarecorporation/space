@@ -27,7 +27,8 @@ def check(manifest, tmp):
     fixups = spec['fixups']
     image = (manifest.parent / spec['file']).read_bytes()
     table = (manifest.parent / fixups['file']).read_bytes()
-    names = ('inuit_render', 'inuit_export_scene', 'inuit_paint', 'inuit_render_cached')
+    names = ('inuit_render', 'inuit_export_scene', 'inuit_paint', 'inuit_render_cached',
+             'inuit_controls', 'inuit_focus_next')
     assert entries == {name: spec['entry'][name] for name in names}, entries
     expected = bytearray(image)
     for offset, addend in struct.iter_unpack('<Qq', table):

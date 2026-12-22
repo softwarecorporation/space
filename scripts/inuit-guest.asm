@@ -151,6 +151,52 @@ enter64:
     cmp dword [cache+32], 1
     jne failed
     compare_frame RETAINED, 'U'
+%ifdef CONTROL
+    ; Find the first focusable control, then ask for its focused record.
+    xor edx, edx
+    xor ecx, ecx
+    xor r8d, r8d
+    invoke inuit_focus_next, request, focus
+    cmp dword [focus+12], 1
+    jne failed
+    mov edx, [focus+16]
+    test edx, edx
+    jz failed
+    invoke inuit_controls, request, controls
+    cmp dword [controls+20], 1
+    jne failed
+    cmp dword [controls+28], 64
+    jne failed
+    mov esi, [controls+24]
+    cmp esi, 0x800000-64
+    ja failed
+    add esi, SCRATCH
+    mov eax, [focus+16]
+    cmp [rsi+4], eax
+    jne failed
+    cmp dword [rsi+36], 9         ; focused, visible and enabled
+    jne failed
+    mov eax, [rsi+24]
+    cmp eax, 2
+    ja failed
+    out 0xe9, al
+    mov ecx, [rsi+60]
+    cmp ecx, 64
+    ja failed
+    mov edi, [controls+32]
+    mov esi, [rsi+56]
+    lea rax, [rsi+rcx]
+    mov edx, [controls+36]
+    cmp rax, rdx
+    ja failed
+    add rdx, rdi
+    cmp rdx, 0x800000
+    ja failed
+    add esi, edi
+    add esi, SCRATCH
+    mov dx, 0xe9
+    rep outsb
+%endif
     cmp r15, frame1
     je done
     mov r15d, frame1
@@ -181,8 +227,8 @@ frame0: incbin 'frame-0.bgra'
 frame1: incbin 'frame-1.bgra'
 align 4096, db 0
 user_call:
-    mov cx, cs
-    cmp cx, 0x23
+    mov r11w, cs
+    cmp r11w, 0x23
     jne user_exit
 %ifdef DENY_SUPERVISOR
     mov al, [0x100000]
@@ -201,6 +247,8 @@ user_exit: ud2
 align 4096, db 0
 scene: times 17 dd 0
 painted: dd 0
+focus: times 5 dd 0
+controls: times 11 dd 0
 report: times 6 dd 0
 cache: dq CACHE, 0x100000, 1, 0, 0, 0
 paint: dq 0, 0, 0, 0, SCRATCH, 0, REPLAY

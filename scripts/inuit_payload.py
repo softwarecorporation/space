@@ -9,7 +9,8 @@ import struct
 _BASE = 0x200000
 _MAX_SIZE = 2 * 1024 * 1024
 _FIXUP = struct.Struct("<Qq")
-_ENTRIES = ("inuit_render", "inuit_export_scene", "inuit_paint", "inuit_render_cached")
+_ENTRIES = ("inuit_render", "inuit_export_scene", "inuit_paint", "inuit_render_cached",
+            "inuit_controls", "inuit_focus_next")
 
 
 def _object(pairs):
@@ -45,7 +46,7 @@ def _read_verified(directory, section, size):
 
 
 def load_payload(manifest: Path) -> tuple[bytes, dict[str, int]]:
-    """Return the relocated image and the four guest entry offsets, not addresses."""
+    """Return the relocated image and the guest entry offsets, not addresses."""
     spec = json.loads(manifest.read_bytes(), object_pairs_hook=_object)
     if not isinstance(spec, dict) or spec.get("format") != "inuit payload 1":
         raise ValueError("expected inuit payload 1")
