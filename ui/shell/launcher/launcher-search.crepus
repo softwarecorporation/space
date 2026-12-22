@@ -1,1 +1,1 @@
-input type="search" bind=query placeholder="Search windows and commands…" text-[16px] text-[#f4f4f5]
+input type="search" bind=query placeholder="Search windows and commands…" p-0 rounded-[0px] bg-[#141417] text-[16px] text-[#f4f4f5]
