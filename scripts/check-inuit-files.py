@@ -75,13 +75,20 @@ def exercise(serial, monitor, out, refs, ppm):
                     break
             actual = Image.frombytes('RGB', ref.size, frame.region(x, y, *ref.size))
             actual.save(out / f'{shell}-{state}-enter.png')
-            # The radius-4 corners blend with the Files toolbar, not the CLI canvas.
+            expected = ref.copy()
+            background = frame.getpixel((x - 2, y))
+            fill = ref.getpixel((5, 0))
+            for i in (*range(4), *range(40, 44)):
+                for j in (*range(4), *range(16, 20)):
+                    coverage = (255 - ref.getpixel((i, j))[0]) / (255 - fill[0])
+                    expected.putpixel((i, j), tuple(int(bg + coverage * (fg - bg) + .5)
+                                                     for bg, fg in zip(background, fill)))
             diff = [(i, j) for i in range(44) for j in range(20)
-                    if (4 <= i < 40 or 4 <= j < 16) and actual.getpixel((i, j)) != ref.getpixel((i, j))]
+                    if actual.getpixel((i, j)) != expected.getpixel((i, j))]
             if diff:
                 pt = diff[0]
                 errors.append(f'{shell} {state}: {len(diff)} mismatches; first at {pt}: '
-                              f'{actual.getpixel(pt)} vs Inuit {ref.getpixel(pt)}')
+                              f'{actual.getpixel(pt)} vs expected {expected.getpixel(pt)}')
         mouse('mouse_button 1', 'focus=Text Editor ws=0 placement=0 modified=0 bytes=89 ')
         mouse('mouse_button 0')
         capture('editor')

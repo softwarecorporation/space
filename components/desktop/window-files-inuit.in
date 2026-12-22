@@ -41,9 +41,16 @@ fn files-enter-key(x: Int, y: Int, selected: Int) -> Int {
       let color = load32(tile + (row * 44 + col) * 4) & 0xFFFFFF
       // Inuit flattens the rounded corners against white. Recover coverage
       // from the solid top edge and blend onto the actual breadcrumb bar.
-      if (row < 4 || row >= 16) && (col < 4 || col >= 40) && color != fill && (fill & 255) < 255 {
-        let alpha = (255 - (color & 255)) * 255 / (255 - (fill & 255))
-        color = desk-blend(load32(dst + col * 4), fill, alpha)
+      if (row < 4 || row >= 16) && (col < 4 || col >= 40) && color != fill && (fill >> 16) < 255 {
+        let scale = 255 - (fill >> 16)
+        let coverage = 255 - (color >> 16)
+        let bg = load32(dst + col * 4)
+        color = 0
+        for channel in 0..3 {
+          let shift = channel * 8
+          let mix = ((fill >> shift) & 255) * coverage + ((bg >> shift) & 255) * (scale - coverage)
+          color = color | (((mix + scale / 2) / scale) << shift)
+        }
       }
       store32(dst + col * 4, color)
     }

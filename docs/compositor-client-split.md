@@ -123,8 +123,11 @@ changes. The Inauguration driver paints the remaining controls and handles
 the entire view when the record is absent. A malformed descriptor refuses
 Files activation. A renderer error fails the draw instead of switching drivers.
 
-In QEMU, [the live check](../scripts/check-inuit-files.py) compares the idle
-and hover pixels against Inuit `5180671` outside the four blended corners.
+In QEMU, [the live check](../scripts/check-inuit-files.py) compares all 880
+pixels in each idle and hover tile against Inuit `5180671`. For the rounded
+corners it estimates coverage from the red channel of the white-backed CLI
+image and composites the fill over the sampled toolbar color. This checks
+the current opaque entry, not native alpha output.
 In Orbit and Alpenglowed, clicking Edit opens `README.md` in Text Editor
 with 89 unmodified bytes. The [lease check](../scripts/check-inuit-isolation.py)
 verifies code and font write protection, the scratch guard, zeroed scratch on
