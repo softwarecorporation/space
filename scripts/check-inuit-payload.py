@@ -5,6 +5,8 @@ import hashlib
 import json
 from pathlib import Path
 import struct
+import subprocess
+import sys
 import tempfile
 
 from inuit_payload import load_payload
@@ -21,6 +23,62 @@ def reject(path, spec, reason):
         raise AssertionError(f'expected rejection: {reason}')
 
 
+def check_boot(manifest, tmp, image, table, entry):
+    scripts = Path(__file__).resolve().parent
+    path = tmp / 'inuit.record'
+    subprocess.run([sys.executable, scripts / 'inuit_payload.py', manifest, path], check=True)
+    record = path.read_bytes()
+    code = bytearray(image)
+    for offset, addend in struct.iter_unpack('<Qq', table):
+        struct.pack_into('<Q', code, offset, 0x74000000 + addend)
+    font = (scripts.parent / 'assets/fonts/SpaceGeist.ttf').read_bytes()
+    assert len(font) == 55040
+    font_offset = (4096 + len(code) + 4095) & -4096
+    header = struct.pack('<8Q', 0x494e554954303031, 1, 4096, len(code), entry,
+                         font_offset, len(font), 0x74000000)
+    expected = (header.ljust(4096, b'\0') + code).ljust(font_offset, b'\0') + font
+    assert record == expected.ljust((len(expected) + 4095) & -4096, b'\0')
+
+    kernel = tmp / 'kernel'
+    kernel.write_bytes(bytes(4096))
+    output = tmp / 'packed'
+    pack = [sys.executable, scripts / 'pack-sci-image.py', kernel, output]
+    kind = f'67:{path}'
+    subprocess.run(pack + [kind], check=True)
+    packed = output.read_bytes()
+    assert packed[4096:4096 + len(record)] == record
+    assert struct.unpack_from('<6Q', packed, 4096 + len(record)) == (
+        0x5350414345424f4f, 1, 67, 0x101000, len(record), 0)
+    output.unlink()
+
+    def reject_record(data, reason, specs=(kind,)):
+        path.write_bytes(data)
+        result = subprocess.run([*pack, *specs], capture_output=True, text=True)
+        assert result.returncode and reason in result.stderr and not output.exists(), result
+
+    reject_record(record, 'duplicate Inuit', (kind, kind))
+    reject_record(record, 'invalid SCI', (f'66:{path}',))
+    reject_record(record[:-1], 'descriptor or length')
+    reject_record(record + bytes(4096), 'descriptor or length')
+    reject_record(record.ljust(2 * 1024 * 1024 + 1, b'\0'), 'record size')
+    for offset, reason in [(0, 'descriptor'), (8, 'descriptor'), (16, 'descriptor'),
+                           (40, 'descriptor'), (48, 'descriptor'), (56, 'descriptor'),
+                           (64, 'padding'), (font_offset, 'font'), (-1, 'padding')]:
+        bad = bytearray(record)
+        bad[offset] ^= 1
+        reject_record(bad, reason)
+    if len(code) % 4096:
+        bad = bytearray(record)
+        bad[4096 + len(code)] = 1
+        reject_record(bad, 'padding')
+    for offset, value, reason in [(24, 0, 'entry outside'), (24, 2**21, 'exceeds 2 MiB'),
+                                  (32, len(code), 'entry outside')]:
+        bad = bytearray(record)
+        struct.pack_into('<Q', bad, offset, value)
+        reject_record(bad, reason)
+    print(f'PASS: {len(record)}-byte Inuit boot record, relocation, font, packing and rejection paths')
+
+
 def check(manifest, tmp):
     relocated, entries = load_payload(manifest)
     spec = json.loads(manifest.read_bytes())
@@ -34,6 +92,7 @@ def check(manifest, tmp):
     for offset, addend in struct.iter_unpack('<Qq', table):
         expected[offset:offset + 8] = (0x200000 + addend).to_bytes(8, 'little')
     assert relocated == expected != image, 'expected real fixups at guest base 0x200000'
+    check_boot(manifest, tmp, image, table, entries['inuit_render'])
 
     path = tmp / manifest.name
     binary = tmp / spec['file']

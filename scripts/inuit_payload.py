@@ -1,5 +1,6 @@
 """Validate and relocate a freestanding Inuit renderer for the Space guest."""
 
+import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -7,6 +8,11 @@ import struct
 
 
 _BASE = 0x200000
+_BOOT_BASE = 0x74000000
+_PAGE = 4096
+_HEADER = struct.Struct("<8Q")
+_FONT = Path(__file__).resolve().parents[1] / "assets/fonts/SpaceGeist.ttf"
+_FONT_SIZE = 55040
 _MAX_SIZE = 2 * 1024 * 1024
 _FIXUP = struct.Struct("<Qq")
 _ENTRIES = ("inuit_render", "inuit_export_scene", "inuit_paint", "inuit_render_cached",
@@ -45,7 +51,7 @@ def _read_verified(directory, section, size):
     return data
 
 
-def load_payload(manifest: Path) -> tuple[bytes, dict[str, int]]:
+def load_payload(manifest: Path, *, base: int = _BASE) -> tuple[bytes, dict[str, int]]:
     """Return the relocated image and the guest entry offsets, not addresses."""
     spec = json.loads(manifest.read_bytes(), object_pairs_hook=_object)
     if not isinstance(spec, dict) or spec.get("format") != "inuit payload 1":
@@ -87,5 +93,58 @@ def load_payload(manifest: Path) -> tuple[bytes, dict[str, int]]:
         if not 0 <= addend < size:
             raise ValueError(f"Inuit fixup addend outside payload: {addend}")
         seen.add(offset)
-        struct.pack_into("<Q", image, offset, _BASE + addend)
+        struct.pack_into("<Q", image, offset, base + addend)
     return bytes(image), entries
+
+
+def _align(size):
+    return (size + _PAGE - 1) & -_PAGE
+
+
+def _boot_layout(size, entry):
+    if entry >= size:
+        raise ValueError("Inuit render entry outside code")
+    font_offset = _PAGE + _align(size)
+    total = font_offset + _align(_FONT_SIZE)
+    if total > _MAX_SIZE:
+        raise ValueError("Inuit boot record exceeds 2 MiB")
+    header = _HEADER.pack(0x494e554954303031, 1, _PAGE, size, entry, font_offset, _FONT_SIZE, _BOOT_BASE)
+    return header, font_offset, total
+
+
+def validate_boot_record(record):
+    if not _PAGE <= len(record) <= _MAX_SIZE:
+        raise ValueError("invalid Inuit boot record size")
+    _, _, _, size, entry, _, _, _ = _HEADER.unpack_from(record)
+    header, font_offset, total = _boot_layout(size, entry)
+    if len(record) != total or record[:_HEADER.size] != header:
+        raise ValueError("invalid Inuit boot descriptor or length")
+    if record[font_offset:font_offset + _FONT_SIZE] != _FONT.read_bytes():
+        raise ValueError("invalid Inuit SpaceGeist font")
+    if (any(record[_HEADER.size:_PAGE]) or any(record[_PAGE + size:font_offset]) or
+            any(record[font_offset + _FONT_SIZE:])):
+        raise ValueError("nonzero Inuit boot padding")
+
+
+def boot_record(manifest):
+    code, entries = load_payload(manifest, base=_BOOT_BASE)
+    header, font_offset, total = _boot_layout(len(code), entries["inuit_render"])
+    font = _FONT.read_bytes()
+    if len(font) != _FONT_SIZE:
+        raise ValueError("invalid SpaceGeist font length")
+    record = bytearray(total)
+    record[:_HEADER.size] = header
+    record[_PAGE:_PAGE + len(code)] = code
+    record[font_offset:font_offset + len(font)] = font
+    return record
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Build an Inuit boot record from a trusted manifest.")
+    parser.add_argument("manifest", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    try:
+        args.output.write_bytes(boot_record(args.manifest))
+    except (ValueError, OSError) as error:
+        parser.error(str(error))
