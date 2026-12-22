@@ -82,9 +82,12 @@ boots once per template. Each marker means every BGRA byte matched the CLI:
 direct draw (`D`), exported scene replay (`P`), retained draw (`R`) and
 unchanged reuse with zero repaint (`U`). The second `DPRU` uses new bindings
 with the same cache and retained pixels. Inuit `5180671` passed all 16
-templates in both states. This tests the x86_64 ABI at CPL0. Space desktop
-clients still use the Inauguration driver. Loading Inuit into a restricted
-SCI domain and dispatching client input remain separate checks.
+templates in both states at CPL3. The supervisor keeps the reference frames
+private, enters user mode for each renderer call and compares pixels after
+`syscall`. Four separate boots check the exact page fault address and error
+for reading supervisor memory, writing code, executing scratch and crossing
+the stack guard. Space desktop clients still use the Inauguration driver.
+This probe does not exercise the SCI loader or dispatch client input.
 
 Files receives up to 16 names, sizes and types, plus at most 512 bytes of
 preview in a private read-only page. Each draw clears the page and copies

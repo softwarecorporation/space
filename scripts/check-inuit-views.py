@@ -48,14 +48,25 @@ def check(inuit, tmp, view, selected):
     return w, h
 
 
-def check_guest(tmp, entries, view, width, height):
+def check_guest(tmp, entries, view, width, height, denial=None):
     defines = [f'-D{name}={offset}' for name, offset in entries.items()]
+    trace = []
+    if denial:
+        name, error, address = denial
+        defines.append(f'-DDENY_{name}')
+        trace = ['-d', 'int', '-D', name]
     subprocess.run(['nasm', '-f', 'bin', *defines, f'-DW={width}', f'-DH={height}',
                     ROOT / 'scripts/inuit-guest.asm', '-o', 'guest.bin'], cwd=tmp, check=True)
     result = subprocess.run([
         'qemu-system-x86_64', '-m', '32M', '-kernel', 'guest.bin', '-display', 'none',
         '-no-reboot', '-nic', 'none', '-debugcon', 'stdio', '-device', 'isa-debug-exit,iobase=0xf4,iosize=4',
+        *trace,
     ], cwd=tmp, stdout=subprocess.PIPE, timeout=120)
+    if denial:
+        fault = next((line for line in (tmp / name).read_text().splitlines() if 'v=0e' in line), '')
+        if result.stdout or f'e={error:04x} i=0 cpl=3' not in fault or f'CR2={address:016x}' not in fault:
+            raise RuntimeError(f'{name}: unexpected guest fault: {fault!r}')
+        return
     if result.returncode != 1 or result.stdout != b'DPRUDPRU!':
         raise RuntimeError(f'{view.name}: guest exit {result.returncode}, completed stages {result.stdout!r}')
 
@@ -82,3 +93,9 @@ if __name__ == '__main__':
                     check_guest(tmp, entries, view, width, height)
             backend = 'CLI + QEMU' if args.payload else 'CLI'
             print(f'PASS: {len(views)} {owner} views in both binding states ({backend})')
+        if args.payload:
+            # The mappings are common to all templates. Reuse the last image's inputs.
+            for denial in [('SUPERVISOR', 5, 0x100000), ('CODE_WRITE', 7, 0x200000),
+                           ('SCRATCH_EXEC', 21, 0x500000), ('GUARD', 4, 0xffffff)]:
+                check_guest(tmp, entries, view, width, height, denial)
+            print('PASS: CPL3 supervisor read, code write, scratch execution and stack guard denied')

@@ -7,6 +7,18 @@ start:
     cli
     cld
     lgdt [gdtr]
+    mov dword [low_pages + ((user_call-$$+0x100000)/4096)*8], user_call+5
+    mov dword [low_pages + ((scene-$$+0x100000)/4096)*8], scene+7
+    mov dword [low_pages + ((scene-$$+0x100000)/4096)*8+4], 0x80000000
+    mov edi, low_pages + ((view-$$+0x100000)/4096)*8
+    mov eax, view+5
+.inputs:
+    mov [edi], eax
+    mov dword [edi+4], 0x80000000
+    add edi, 8
+    add eax, 4096
+    cmp eax, pml4
+    jb .inputs
     mov eax, cr4
     or eax, 0x620                 ; PAE, SSE
     mov cr4, eax
@@ -14,7 +26,7 @@ start:
     mov cr3, eax
     mov ecx, 0xc0000080
     rdmsr
-    or eax, 256
+    or eax, 0x901                 ; long mode, NX and SYSCALL
     wrmsr
     mov eax, cr0
     and eax, ~12
@@ -23,7 +35,8 @@ start:
     jmp 8:enter64
 align 8
 gdt: dq 0, 0x00af9a000000ffff, 0x00cf92000000ffff
-gdtr: dw 23
+     dq 0x00cff2000000ffff, 0x00affa000000ffff
+gdtr: dw 39
       dd gdt
 
 bits 64
@@ -38,7 +51,15 @@ default abs
     mov edi, %2
     mov esi, %3
     mov eax, 0x200000 + %1
-    call rax
+    push r15
+    push %%resume
+    push 0x1b
+    push 0x1010000
+    push 2
+    push 0x23
+    push user_call
+    iretq
+%%resume:
     test eax, eax
     jnz failed
 %endmacro
@@ -58,7 +79,15 @@ enter64:
     mov ds, ax
     mov es, ax
     mov ss, ax
-    mov rsp, 0x1010000            ; 64 KiB above an unmapped guard
+    mov rsp, 0x90000
+    mov ecx, 0xc0000081           ; STAR: kernel CS/SS = 8/16
+    mov edx, 8
+    xor eax, eax
+    wrmsr
+    inc ecx                       ; LSTAR
+    mov eax, returned
+    xor edx, edx
+    wrmsr
     mov edi, CACHE
     mov ecx, 0x100000 / 4
     xor eax, eax
@@ -139,7 +168,37 @@ failed:
     out 0xf4, eax
     hlt
 
-align 8
+returned:
+    mov rsp, 0x90000-16
+    cmp rcx, user_exit
+    jne failed
+    cld
+    pop r14
+    pop r15
+    jmp r14
+
+frame0: incbin 'frame-0.bgra'
+frame1: incbin 'frame-1.bgra'
+align 4096, db 0
+user_call:
+    mov cx, cs
+    cmp cx, 0x23
+    jne user_exit
+%ifdef DENY_SUPERVISOR
+    mov al, [0x100000]
+%elifdef DENY_CODE_WRITE
+    mov byte [0x200000], 0
+%elifdef DENY_SCRATCH_EXEC
+    mov eax, SCRATCH
+    jmp rax
+%elifdef DENY_GUARD
+    mov al, [0xffffff]
+%endif
+    call rax
+    syscall
+user_exit: ud2
+
+align 4096, db 0
 scene: times 17 dd 0
 painted: dd 0
 report: times 6 dd 0
@@ -148,23 +207,34 @@ paint: dq 0, 0, 0, 0, SCRATCH, 0, REPLAY
        dd W*4, W, H, 0
 request: dq view, context0-view, context0
          dd context1-context0, __float32__(W %+ .0), __float32__(H %+ .0), 1.0
-         dq font, frame0-font, SCRATCH, 0x800000, DIRECT, W*4
+         dq font, font_end-font, SCRATCH, 0x800000, DIRECT, W*4
+align 4096, db 0
 view: incbin 'view.json'
 context0: incbin 'context-0.json'
 context1: incbin 'context-1.json'
 context_end:
 font: incbin 'font.ttf'
-frame0: incbin 'frame-0.bgra'
-frame1: incbin 'frame-1.bgra'
+font_end:
 align 4096, db 0
-pml4: dq pdpt+3
+pml4: dq pdpt+7
 times 511 dq 0
-pdpt: dq pd+3
+pdpt: dq pd+7
 times 511 dq 0
-pd: dq 0x83, 0x200081
+pd: dq low_pages+7, 0x200085     ; user RX payload
 %assign i 2
 %rep 14
-    dq (i != 7) * (i*0x200000+0x83)
+    %if i == 7 || i > 10
+        dq 0
+    %else
+        dq 0x8000000000000087 + i*0x200000  ; user RW/NX buffers and stack
+    %endif
+    %assign i i+1
+%endrep
+align 4096, db 0
+low_pages:
+%assign i 0
+%rep 512
+    dq i*4096 + 3                 ; supervisor only unless granted at entry
     %assign i i+1
 %endrep
 times 0x100000-($-$$) db 0
