@@ -66,6 +66,12 @@ with SpaceGeist in two binding states. It checks text, search placeholders,
 Files actions, repeated rows, open and completed task labels and colors,
 and both the 64×24 Esc and 44×20 Enter keycaps. It checks the embedded
 inventory against registered `.crepus` sources before rendering each owner.
+Files leaves four pixels between the label and shortcut. The check renders
+Open and Edit at 48×26 and Read at 38×26, verifies the text fits and checks
+that Read still exports `open`. The Classic search field uses its own dark
+surface and zero padding. At 643×16, replacing the placeholder with `Clock`
+and editing `Cloc` to `Clock` must each change pixels. The input tree alone
+cannot show whether any glyphs are visible.
 
 To test the freestanding renderer too, build a trusted Inuit checkout with
 `INUIT_INAUGURATION=required sh scripts/inuit-payload.sh` from its root.

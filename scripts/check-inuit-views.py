@@ -18,11 +18,15 @@ def check(inuit, tmp, view, selected, title, w, h):
     ir = tmp / 'view.json'
     ir.write_text(json.loads(view.read_bytes().split(b' = ', 1)[1]))
     context = tmp / f'context-{int(selected)}.json'
-    bindings = dict(
-        selected=selected, title=title, detail='42', label='Edit' if name == 'files-edit' else 'Open',
-        query='Clock' if selected else '', rows=[dict(title='Decimal', detail='10', selected=selected)],
-    )
-    if name == 'task-row':
+    bindings = dict(selected=selected, title=title, detail='42',
+                    rows=[dict(title='Decimal', detail='10', selected=selected)])
+    if name == 'files-open':
+        bindings = {'label': 'Read' if selected else 'Open'}
+    elif name == 'files-edit':
+        bindings = {'label': 'Edit'}
+    elif name == 'launcher-search':
+        bindings = {'query': 'Clock' if selected else title}
+    elif name == 'task-row':
         bindings.update(title='Buy milk', detail='Done' if selected else 'Open')
     context.write_text(json.dumps(bindings))
     tree, snap = tmp / 'tree.json', tmp / 'frame.png'
@@ -35,9 +39,13 @@ def check(inuit, tmp, view, selected, title, w, h):
     text = [n['text'] for n in nodes if n['text']]
     if name in ('files-open', 'files-edit'):
         action = name.removeprefix('files-')
-        assert action.capitalize() in text and any(n['event'] == action for n in nodes), nodes
+        assert text == [bindings['label']] and any(n['event'] == action for n in nodes), nodes
+        label, = (n for n in nodes if n['kind'] == 'text')
+        x, y, width, height = label['rect']
+        assert 0 <= x < x + width <= w and 0 <= y < y + height <= h, label
     elif name == 'launcher-search':
-        assert any(n['kind'] == 'input' and n['text'] == ('Clock' if selected else 'Search windows and commands…') for n in nodes), nodes
+        expected = bindings['query'] or 'Search windows and commands…'
+        assert any(n['kind'] == 'input' and n['text'] == expected for n in nodes), nodes
     elif name == 'task-row':
         assert text == ['Buy milk', 'Done' if selected else 'Open'], text
     else:
@@ -50,7 +58,10 @@ def check(inuit, tmp, view, selected, title, w, h):
             assert frame.getpixel((5, 5))[:3] == ((228, 228, 231) if selected else (65, 65, 71))
         if name == 'task-row':
             assert frame.getpixel((8, 8))[:3] == ((20, 20, 23) if selected else (46, 46, 48))
-        (tmp / f'frame-{int(selected)}.bgra').write_bytes(frame.convert('RGBA').tobytes('raw', 'BGRA'))
+        pixels = frame.convert('RGBA').tobytes('raw', 'BGRA')
+        if selected and name in ('launcher-search', 'files-open'):
+            assert pixels != (tmp / 'frame-0.bgra').read_bytes(), (name, 'binding changed without visible text change')
+        (tmp / f'frame-{int(selected)}.bgra').write_bytes(pixels)
 
 
 def check_guest(tmp, entries, view, width, height, denial=None):
@@ -104,6 +115,12 @@ if __name__ == '__main__':
                 cases = [('Esc', 360, 128)]
                 if view.name == 'keycap.generated.in':
                     cases = [('Esc', 64, 24), ('Enter', 44, 20)]
+                elif view.name == 'files-open.generated.in':
+                    cases = [('Open', 48, 26), ('Read', 38, 26)]
+                elif view.name == 'files-edit.generated.in':
+                    cases = [('Edit', 48, 26)]
+                elif view.name == 'launcher-search.generated.in':
+                    cases = [('', 643, 16), ('Cloc', 643, 16)]
                 for title, width, height in cases:
                     for selected in (False, True):
                         check(args.inuit, tmp, view, selected, title, width, height)
