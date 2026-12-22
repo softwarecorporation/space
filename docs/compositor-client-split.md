@@ -63,9 +63,28 @@ with Crepus 0.16.5, then `python3 scripts/check-inuit-views.py ../inuit/target/d
 with Pillow and a separately built Inuit CLI (tested at `3052984`). The
 [host check](../scripts/check-inuit-views.py) renders the embedded v7 bytes
 with SpaceGeist in two binding states. It checks text, search placeholders,
-Files actions, repeated rows and keycap colors. Space still paints in the
-guest with its Inauguration driver. This check does not run Inuit in an SCI
-domain or dispatch input to a client.
+Files actions, repeated rows and keycap colors.
+
+To test the freestanding renderer too, build a trusted Inuit checkout with
+`INUIT_INAUGURATION=required sh scripts/inuit-payload.sh` from its root.
+Keep the manifest, binary and fixups together. From Space, with NASM and
+`qemu-system-x86_64` on PATH, run:
+
+```sh
+python3 scripts/check-inuit-views.py ../inuit/target/debug/inuit \
+  --payload ../inuit/tools/inuit-payload/inuit-render-x86_64.json
+```
+
+The [loader](../scripts/inuit_payload.py) verifies both file hashes and
+relocates a private copy to 2 MiB. The hashes check consistency with the
+manifest, not authorship. The [standalone guest](../scripts/inuit-guest.asm)
+boots once per template. Each marker means every BGRA byte matched the CLI:
+direct draw (`D`), exported scene replay (`P`), retained draw (`R`) and
+unchanged reuse with zero repaint (`U`). The second `DPRU` uses new bindings
+with the same cache and retained pixels. Inuit `5180671` passed all 16
+templates in both states. This tests the x86_64 ABI at CPL0. Space desktop
+clients still use the Inauguration driver. Loading Inuit into a restricted
+SCI domain and dispatching client input remain separate checks.
 
 Files receives up to 16 names, sizes and types, plus at most 512 bytes of
 preview in a private read-only page. Each draw clears the page and copies
