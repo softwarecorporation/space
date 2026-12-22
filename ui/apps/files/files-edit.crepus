@@ -1,2 +1,2 @@
-button @click="edit" text-center text-[13px] text-[#e4e4e7]
+button @click="edit" p-0 rounded-[4px] bg-[#2e2e30] text-center text-[13px] text-[#e4e4e7]
   "{label}"

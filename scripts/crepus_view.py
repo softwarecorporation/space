@@ -104,7 +104,8 @@ def validate(node, scope='', sized=False):
         keys(node, 'kind label labelParts onClick style')
         require(node['label'] == '' and node['labelParts'] == [{'kind': 'expr', 'value': 'label'}],
                 'expected a bound label')
-        s = style(node, 'fontSize foregroundColor backgroundColor cornerRadius textAlign')
+        s = style(node, 'fontSize foregroundColor backgroundColor cornerRadius textAlign padding')
+        require(s.get('padding') == 0, 'Files buttons require p-0 to fit the 26px toolbar')
         require(s['textAlign'] == 'center', 'expected centered button text')
     else:
         raise ValueError(f'unsupported node {kind!r}')
