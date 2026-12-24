@@ -1,0 +1,81 @@
+
+// The MMIO registers and DMA descriptors are backed by RAM for this boot only.
+fn stream-probe(port: Int) -> void {
+  nic-mmio = alloc(16384)
+  nic-rx-ring = alloc(RX-NDESC * 16)
+  nic-tx-ring = alloc(TX-NDESC * 16)
+  nic-tx-buf = frame-alloc()
+  gw-mac = alloc(8)
+  sock-link-ready = 1
+  let fd = sock-socket(2, 1, 6)
+  let base = sock-table + fd * SOCK-SIZE
+  store64(base + SOCK-OFF-STATE, SOCK-STATE-ESTABLISHED)
+  store32(base + SOCK-OFF-RIP, 0x0A000202)
+  store32(base + SOCK-OFF-RPORT, 8080)
+  let pkt = frame-alloc()
+  let buf = frame-alloc()
+  net-store-be16(pkt + 12, 0x0800)
+  store8(pkt + 14, 0x45)
+  store8(pkt + 23, 6)
+  net-store-be32(pkt + 26, 0x0A000202)
+  net-store-be16(pkt + 34, 8080)
+  store8(pkt + 46, 0x50)
+  store8(pkt + 47, 0x10)
+  for i in 0..700 { store8(pkt + 54 + i, (i * 17 + i / 256) & 255) }
+  for mode in 0..2 {
+    let seq = 1000 + mode * 700
+    tcp-remote-ack = seq
+    net-store-be32(pkt + 38, seq)
+    net-store-be16(pkt + 16, 740)
+    if mode == 0 {
+      store64(nic-rx-ring, pkt)
+      store16(nic-rx-ring + 8, 754)
+      mmio-w32-impl(0x2810, 1)
+    } else {
+      // Receive a payload during the send-side ACK wait, then a pure ACK.
+      net-store-be32(pkt + 42, tcp-local-seq + 1)
+      store64(nic-rx-ring + 16, pkt)
+      store16(nic-rx-ring + 24, 754)
+      mmio-w32-impl(0x2810, 2)
+      if sock-send(fd, buf, 1) != 1 { outb(0xf4, 1) }
+      net-store-be16(pkt + 16, 40)
+      net-store-be32(pkt + 38, seq + 700)
+      tcp-parse-data(pkt, 54, 0x0A000202, 8080)
+    }
+    if sock-recv(fd, buf, 0) != 0 { outb(0xf4, 2) }
+    if sock-recv(fd, buf, 512) != 512 { outb(0xf4, 3) }
+    let tail = sock-recv(fd, buf + 512, 512)
+    serial-write-cstr(port, "tcp residual=")
+    serial-write-dec-wide(port, tail)
+    serial-nl(port)
+    if tail != 188 || tcp-remote-ack != seq + 700 { outb(0xf4, 4) }
+    for i in 0..700 {
+      if load8(buf + i) != ((i * 17 + i / 256) & 255) { outb(0xf4, 5) }
+    }
+    if sock-recv(fd, buf, 1) != 0 { outb(0xf4, 6) }
+  }
+  // Append across sequence wrap while a partial read still owns the first tail.
+  tcp-remote-ack = 0xFFFFFF00
+  net-store-be16(pkt + 16, 740)
+  net-store-be32(pkt + 38, tcp-remote-ack)
+  if tcp-parse-data(pkt, 753, 0x0A000202, 8080) != 0 { outb(0xf4, 7) }
+  if tcp-parse-data(pkt, 754, 0x0A000202, 8080) != 700 { outb(0xf4, 8) }
+  if tcp-remote-ack != 444 || sock-recv(fd, buf, 17) != 17 { outb(0xf4, 9) }
+  if tcp-parse-data(pkt, 754, 0x0A000202, 8080) != 0 { outb(0xf4, 10) }
+  for i in 0..5 {
+    net-store-be32(pkt + 38, 444 + i * 700)
+    let accepted = tcp-parse-data(pkt, 754, 0x0A000202, 8080)
+    if i < 4 && accepted != 700 { outb(0xf4, 11) }
+    if i == 4 && accepted != 0 { outb(0xf4, 12) }
+  }
+  if tcp-remote-ack != 3244 || sock-recv(fd, buf + 17, 4000) != 3483 { outb(0xf4, 13) }
+  for i in 0..3500 {
+    let index = i % 700
+    if load8(buf + i) != ((index * 17 + index / 256) & 255) { outb(0xf4, 14) }
+  }
+  if tcp-parse-data(pkt, 754, 0x0A000202, 8080) != 700 { outb(0xf4, 15) }
+  if sock-recv(fd, buf, 700) != 700 || tcp-remote-ack != 3944 { outb(0xf4, 16) }
+  serial-line(port, "tcp stream: PASS")
+  outb(0xf4, 0)
+  return
+}

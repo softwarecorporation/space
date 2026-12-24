@@ -43,6 +43,7 @@ var tcp-last-ack: Int = 0
 var tcp-local-seq: Int = 0
 var tcp-remote-ack: Int = 0
 var tcp-rx-buf: Int = 0
+var tcp-rx-start: Int = 0
 var tcp-rx-len: Int = 0
 var tcp-peer-mss: Int = 1460
 var tcp-peer-wnd: Int = 65535
@@ -455,37 +456,26 @@ fn tcp-parse-data(pkt: Int, len: Int, expect-rip: Int, expect-rport: Int) -> Int
   }
   let iptot = (load8(ip + 2) << 8) | load8(ip + 3)
   let plen = iptot - ihl - doff
-  if plen < 0 {
-    plen = 0
-  }
-  if 14 + ihl + doff + plen > len {
-    plen = len - 14 - ihl - doff
-  }
-  if plen < 0 {
-    plen = 0
-  }
-  if plen > 1500 {
-    plen = 1500
-  }
+  if plen < 0 || 14 + iptot > len || plen > 1500 { return 0 }
   // Pure ACK (plen==0) still updates last-seq/ack for send-side wait.
   if (flags & 0x10) == 0 {
     if plen <= 0 {
       return 0
     }
   }
-  if tcp-rx-buf == 0 {
-    tcp-rx-buf = frame-alloc()
-  }
-  // Pure ACK must not clobber a prior payload still waiting for sock-recv.
-  if plen > 0 {
-    for i in 0..plen {
-      store8(tcp-rx-buf + i, load8(tcp + doff + i))
-    }
-    tcp-rx-len = plen
-  }
   tcp-last-seq = (load8(tcp + 4) << 24) | (load8(tcp + 5) << 16) | (load8(tcp + 6) << 8) | load8(tcp + 7)
   tcp-last-ack = (load8(tcp + 8) << 24) | (load8(tcp + 9) << 16) | (load8(tcp + 10) << 8) | load8(tcp + 11)
   tcp-peer-wnd = (load8(tcp + 14) << 8) | load8(tcp + 15)
+  // Only acknowledge contiguous bytes retained in the connection's receive frame.
+  if plen == 0 || tcp-last-seq != tcp-remote-ack || plen > 4096 - tcp-rx-len { return 0 }
+  if tcp-rx-buf == 0 { tcp-rx-buf = frame-alloc() }
+  if tcp-rx-start != 0 {
+    memmove(tcp-rx-buf, tcp-rx-buf + tcp-rx-start, tcp-rx-len)
+    tcp-rx-start = 0
+  }
+  memcpy(tcp-rx-buf + tcp-rx-len, tcp + doff, plen)
+  tcp-rx-len += plen
+  tcp-remote-ack = (tcp-remote-ack + plen) & 0xFFFFFFFF
   return plen
 }
 

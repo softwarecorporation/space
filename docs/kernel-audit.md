@@ -86,7 +86,9 @@ The GDT only contains DPL0 segments (boot/multiboot.asm:416-419). Nothing in the
 - **Check**: check-tcp.sh (maintained — asserts handshake + one connect; no RST/close/retransmit coverage).
 
 #### [HIGH] netstack — TCP/UDP connection state is global, so multiple sockets corrupt each other
-`tcp-last-seq`, `tcp-last-ack`, `tcp-local-seq`, `tcp-remote-ack`, `tcp-rx-buf`, `tcp-rx-len`, `tcp-peer-wnd`, `tcp-peer-mss`, `tcp-send-wnd` are all globals (network.in:41-50). `sock-table` allows up to 16 sockets (netstack.in:6-7) but only one connection's seq/ack/buffer state exists. A second connection's ACK data overwrites the first's `tcp-rx-buf` (network.in:476-488), and `tcp-peer-wnd` is overwritten by whichever packet arrived last. Effectively only one TCP connection can be live.
+`sock-table` allows 16 sockets, but TCP sequence numbers, windows and the receive frame still belong to one global connection. Establishing a second connection resets the first connection's unread data.
+
+Within that single connection, short reads retain the unread suffix. `bash scripts/check-tcp-stream.sh` boots a QEMU kernel with RAM-backed NIC descriptors. It checks ordered 512 + 188 byte reads on both receive paths, sequence wrap, truncated and duplicate segments, and retry after draining a full receive frame. `bash scripts/check-tcp.sh` separately exercises the e1000 handshake.
 
 - **Evidence**: network.in:41-50; netstack.in:154-240, 242-300.
 - **Repro**: Open two TCP sockets to two peers; ACK traffic from socket B advances/clobbers socket A's sequence bookkeeping.
