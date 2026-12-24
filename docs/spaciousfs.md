@@ -142,6 +142,21 @@ Each journal entry is 64 bytes:
 The formatter reserves journal space. The current mount path does not
 replay records, so a clean remount does not establish crash recovery.
 
+### Volume recovery
+
+For the 256-block SCI backing, Volume rebuilds the bitmap in memory from
+reserved metadata and every inode, even those without a directory entry.
+It counts direct blocks, indirect tables and their data blocks. It refuses
+ambiguous ownership, missing allocation bits and nonzero journal sequences
+before publishing any repair. The normal startup flush persists the rebuilt
+map without changing the v1 layout.
+
+The [QEMU interruption check](../scripts/check-volume-interrupt.py) stops
+five promotions on one disposable image after the bitmap write but before
+the inode write. Each restart must restore the exact pre-write bitmap and
+acknowledged bytes. A subsequent write must reuse the stranded block.
+This check does not simulate torn sectors or device cache loss.
+
 ## Runtime state
 
 The [layout module](../components/storage/fs2-layout.in) defines the

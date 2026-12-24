@@ -24,6 +24,12 @@ class Cut(Exception):
     pass
 
 
+def bitmap(disk):
+    with disk.open('rb') as image:
+        image.seek(bitmap_offset)
+        return int.from_bytes(image.read(32), 'little')
+
+
 def request(client, image, cut):
     # Local oldstyle NBD, no optional commands. Stall the selected write before
     # replying so QEMU cannot issue another request before the process dies.
@@ -52,7 +58,7 @@ def request(client, image, cut):
 
 
 @contextmanager
-def boot(disk, label, interrupt=False):
+def boot(disk, label, interrupt=False, reject=False):
     with socket.socket(socket.AF_UNIX) as listener, disk.open('r+b', buffering=0) as image:
         drive = str(disk)
         if interrupt:
@@ -95,10 +101,16 @@ def boot(disk, label, interrupt=False):
             try:
                 if interrupt:
                     client, _ = listener.accept()
+                    disk.with_suffix('.sock').unlink()
                     sources.append(client)
                     client.settimeout(10)
                     client.sendall(struct.pack('>8sQQI124x', b'NBDMAGIC', 0x420281861253, 64 << 20, 1))
                 startup = prompt()
+                if reject:
+                    if b'volume: NVMe backing loaded' not in startup or b'volume: client bound' in startup:
+                        raise AssertionError(f'{label}: expected refusal after loading backing')
+                    yield None
+                    return
                 for marker in (b'volume: persistent mount passed', b'volume: client bound',
                                b'volume: filesystem op via Volume RPC'):
                     if marker not in startup:
@@ -112,10 +124,44 @@ def boot(disk, label, interrupt=False):
                 (build / f'{label}.log').write_bytes(log)
 
 
+def check_ownership(disk):
+    # Keep a detached inode with twelve direct blocks and one indirect leaf.
+    # Only the extra reservation at 255 is unowned. Never follow a bad pointer.
+    base = 65536 * 512
+    with disk.open('rb') as image:
+        image.seek(base)
+        volume = bytearray(image.read(1 << 20))
+    inode = 4 * 4096 + 255 * 256
+    struct.pack_into('<I', volume, inode, 1)
+    struct.pack_into('<Q', volume, inode + 16, 13 * 4096)
+    struct.pack_into('<13Q', volume, inode + 64, *range(100, 113))
+    owned = bitmap(disk) | (((1 << 14) - 1) << 100)
+    volume[4096:4128] = (owned | (1 << 255)).to_bytes(32, 'little')
+    for label, leaf in [('duplicate', 100), ('outside', 256), ('unallocated', 114), ('valid', 113)]:
+        struct.pack_into('<Q', volume, 112 * 4096, leaf)
+        with disk.open('r+b') as image:
+            image.seek(base)
+            image.write(volume)
+        with boot(disk, label, reject=label != 'valid') as run:
+            if run:
+                run(b'cat guard', guard)
+                run(b'cat target', old)
+                run(b'cat probe', probe)
+        if label == 'valid':
+            if bitmap(disk) != owned:
+                raise AssertionError('incorrect recovery of indirect or detached allocations')
+        else:
+            with disk.open('rb') as image:
+                image.seek(base)
+                if image.read(len(volume)) != volume:
+                    raise AssertionError(f'{label}: modified ambiguous backing')
+    print('PASS: retained detached direct and indirect owners; refused ambiguous backing unchanged')
+
+
 subprocess.run(['bash', scripts / 'build-runtime-components.sh'], check=True,
                env=dict(os.environ, BUILD_DIR=str(build)), stdout=subprocess.DEVNULL)
 with tempfile.TemporaryDirectory(dir=build) as temp:
-    for point in ('before-data', 'after-data', 'after-bitmap', 'after-inode', 'acknowledged'):
+    for point in ('after-bitmap', 'before-data', 'after-data', 'after-inode', 'acknowledged'):
         disk = Path(temp) / f'{point}.img'
         with disk.open('xb') as image:
             image.truncate(64 << 20)
@@ -123,27 +169,44 @@ with tempfile.TemporaryDirectory(dir=build) as temp:
                        check=True, stdout=subprocess.DEVNULL)
         # The oracle lives outside the VM and advances only on an exact shell acknowledgement.
         oracle = {}
-        try:
-            with boot(disk, point, interrupt=True) as run:
-                for path, value in ((b'guard', guard), (b'target', old)):
-                    run(b'write ' + path + b' ' + value, b'  written')
-                    oracle[path] = value
-                run(b'write target ' + new, b'  written', point)
-                oracle[b'target'] = new
-                if point != 'acknowledged':
-                    raise AssertionError(f'{point}: missed interruption')
-        except Cut as stopped:
-            print(f'{point}: killed QEMU at byte {stopped}', flush=True)
+        recovered = []
+        for attempt in range(5 if point == 'after-bitmap' else 1):
+            try:
+                with boot(disk, f'{point}-{attempt}', interrupt=True) as run:
+                    if attempt == 0:
+                        for path, value in ((b'guard', guard), (b'target', old)):
+                            run(b'write ' + path + b' ' + value, b'  written')
+                            oracle[path] = value
+                        baseline = bitmap(disk)
+                    else:
+                        for path, value in oracle.items():
+                            run(b'cat ' + path, value)
+                        recovered.append(bitmap(disk))
+                    run(b'write target ' + new, b'  written', point)
+                    oracle[b'target'] = new
+                    if point != 'acknowledged':
+                        raise AssertionError(f'{point}: missed interruption')
+            except Cut as stopped:
+                interrupted = bitmap(disk)
+                print(f'{point}: killed QEMU at byte {stopped}, allocated={interrupted.bit_count()}', flush=True)
         with boot(disk, point + '-restart') as run:
             run(b'cat guard', oracle[b'guard'])
             # Once the inode was published the pending write may already be visible.
             expected = new if point == 'after-inode' else oracle[b'target']
             run(b'cat target', expected)
+            if expected == old:
+                recovered.append(bitmap(disk))
             run(b'write probe ' + probe, b'  written')
             run(b'cat probe', probe)
             run(b'cat target', expected)
             run(b'cat guard', oracle[b'guard'])
-        with disk.open('rb') as image:
-            image.seek(bitmap_offset)
-            allocated = int.from_bytes(image.read(32), 'little').bit_count()
+        allocated = bitmap(disk).bit_count()
+        if any(bits != baseline for bits in recovered):
+            raise AssertionError(f'{point}: expected {baseline:#x}, recovered {[hex(b) for b in recovered]}')
+        if allocated != baseline.bit_count() + 1 + (expected == new):
+            raise AssertionError(f'{point}: wrong allocation count after probe: {allocated}')
+        if point == 'after-bitmap' and bitmap(disk) != interrupted:
+            raise AssertionError('probe did not reuse the stranded block')
         print(f'PASS: {point}, target={len(expected)} bytes, {allocated} blocks allocated', flush=True)
+        if point == 'after-bitmap':
+            check_ownership(disk)
