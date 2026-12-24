@@ -388,8 +388,8 @@ and grant/adoption refusals under all compiler profiles.
 
 ### Bounded synchronous instance reuse
 
-The proof loads one SCI v2 instance on `dsp sci left`. Subsequent `right` and
-`destroy` commands reenter that same retained entry/domain with fresh trusted
+The proof loads one SCI v2 instance on `dsp sci left`. Subsequent `left`, `right`
+and `destroy` commands reenter that same retained entry/domain with fresh trusted
 argument strings; they do not reload code, mint another capability, or allocate
 another heap/ring/pixel page. Before reentry the kernel validates the active
 domain/PML4, original capability target and exact rights, retained image entry
@@ -400,12 +400,17 @@ current-instance record; this is not a multi-client registry.
 All 96 writable cap-info bytes are reconstructed from private loader state before
 entry, including fresh args and the original heap/ring/pixel mappings. The fixture
 forges descriptors and its args pointer between entries; its persistent heap word
-proves subsequent calls reuse state rather than creating another surface. Existing
+lets `right` move the existing surface without creating another one. Existing
 ring head/tail positions are preserved. The kernel checks successful domain entry
 and restores the previous domain after return. Resume itself performs no allocation.
-The QEMU check asserts one loader/domain creation and stable domain/capability/
-heap/free-list counters plus the same ring and pixel physical pages through three
-reentries. `check-sci-resume.py` covers descriptor reconstruction and invalid
+
+`destroy` retires the surface, not the producer. A repeated destroy is harmless;
+`right` requires a live surface with its original pixel loan. `left` creates a
+fresh surface even after teardown. The QEMU check reserves all but the final
+domain and grant, then checks eight reopen cycles with one load, unchanged
+ring and pixel pages, checkpoint, grant count and heap. Allocation counters
+bracket each reentry so a shell checkpoint between commands is independent.
+`check-sci-resume.py` covers descriptor reconstruction and invalid
 domain/cap/entry/header/pending-frame/switch controls under all profiles.
 
 This remains explicit kernel-driven synchronous reentry, not scheduled execution,

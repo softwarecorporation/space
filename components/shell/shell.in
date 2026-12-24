@@ -880,10 +880,6 @@ fn dsp-adopt-sync-pixels(domain: Int, pool: Int) -> Int {
 var dsp-proof-domain: Int = 0
 var dsp-proof-pixel: Int = 0
 var dsp-proof-page: Int = 0
-var dsp-proof-domain-count: Int = 0
-var dsp-proof-cap-count: Int = 0
-var dsp-proof-heap-next: Int = 0
-var dsp-proof-free-list: Int = 0
 
 fn dsp-sci-demo(port: Int, phase: Int) -> Int {
   if fb-ready == 0 { return 0 }
@@ -891,24 +887,25 @@ fn dsp-sci-demo(port: Int, phase: Int) -> Int {
   if load64(image) != SCI-MAGIC-V2 { return 0 }
   if phase != 0 {
     if dsp-surfaces == 0 || dsp-surface-count == 0 || dsp-proof-domain == 0 { return 0 }
-  } else { dsp-init() }
+    if phase == 1 && (dsp-surface-valid(0) == 0 || load64(dsp-pools) != dsp-proof-pixel) { return 0 }
+  }
   let args = "left"
   if phase == 1 { args = "right" }
   if phase == 2 { args = "destroy" }
-  if phase == 0 {
+  if phase == 0 && (dsp-proof-domain == 0 || dsp-proof-domain != sci-sync-domain) {
     if sci-load-runtime-component(port, image, "spdp-proof", cap-memory() | cap-display(), 1, args) != 42 { return 0 }
     dsp-proof-domain = sci-sync-domain
     dsp-proof-pixel = sci-sync-pixel-phys
     dsp-proof-page = sci-sync-page
-    dsp-proof-domain-count = domain-count
-    dsp-proof-cap-count = cap-count
-    dsp-proof-heap-next = heap-next
-    dsp-proof-free-list = free-list
   } else {
     if sci-sync-domain != dsp-proof-domain || sci-sync-pixel-phys != dsp-proof-pixel || sci-sync-page != dsp-proof-page { return 0 }
+    let domains = domain-count
+    let caps = cap-count
+    let heap = heap-next
+    let free = free-list
     if sci-resume-sync(dsp-proof-domain, args) != 42 { return 0 }
     if sci-sync-domain != dsp-proof-domain || sci-sync-pixel-phys != dsp-proof-pixel || sci-sync-page != dsp-proof-page { return 0 }
-    if domain-count != dsp-proof-domain-count || cap-count != dsp-proof-cap-count || heap-next != dsp-proof-heap-next || free-list != dsp-proof-free-list { return 0 }
+    if domain-count != domains || cap-count != caps || heap-next != heap || free-list != free { return 0 }
     serial-line(port, "  dsp: same SCI instance, allocation counters unchanged")
   }
   if phase == 2 {
@@ -918,6 +915,8 @@ fn dsp-sci-demo(port: Int, phase: Int) -> Int {
     serial-line(port, "  dsp: SCI teardown PASS")
     return 1
   }
+  // Reset geometry only after the producer accepted the new surface request.
+  if phase == 0 { dsp-init() }
   if dsp-adopt-sync-pixels(sci-sync-domain, 0) == 0 { return 0 }
   let frames = 3
   if phase == 0 { frames = 4 }
