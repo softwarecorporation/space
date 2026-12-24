@@ -1218,6 +1218,20 @@ table and enter at CPL3 via `domain-enter-user`, with no identity clone.
 Syscall `cap-check` gates serial and channel syscalls; for kernel-linked code
 it is a contract, not a hardware boundary.
 
+`sci-load` owns a one-shot activation. After returning to kernel CR3 it
+releases the entry stack, exit stub, startup data and exclusive page tables.
+It restores the previous realm edge and releases the component record,
+domain and private grant. Binding or export refusal releases the same
+resources acquired so far. Only this synchronous, serial-only path can
+return its unpublished tail grant slot. Object IDs keep increasing. Image
+bytes and provider records outlive the activation so later imports still work.
+
+`scripts/check-user-sci.sh` leaves one domain and one grant available in QEMU.
+It alternates missing imports, denied CPL3 channel requests and linked
+guest returns for 80 rounds, comparing checkpoints, counts and heap space
+after warmup. It then fills both tables and checks refusal. This does not
+reap `sci-load-file` process records or release caller-owned image storage.
+
 Shell `runapp` apps load through `sci-load-runtime-component`, which uses
 `domain-create()`: they run at CPL0 on the cloned identity map, not on the
 CPL3 guest path. Their grant mask is a constant chosen by the shell for the

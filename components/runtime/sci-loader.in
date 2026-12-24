@@ -1402,13 +1402,25 @@ fn sci-load(port: Int, load-addr: Int) -> Int {
     return -1
   }
   let domain = domain-create-user()
+  let status = -1
   if domain <= 0 {
     serial-line(port, "  SCI: domain_create failed")
-    cap-revoke(cap-idx)
-    component-unregister(component)
-    return -1
+  } else {
+    domain-set-cap(domain, cap-idx)
+    status = sci-run-guest(port, load-addr, component, domain, header)
+    domain-release-user(domain)
   }
-  domain-set-cap(domain, cap-idx)
+  // Synchronous, serial-only entry cannot mint grants or publish a handle.
+  // Retire only this private tail slot, never a general revoked capability.
+  cap-revoke(cap-idx)
+  if cap-idx == cap-count - 1 { cap-count = cap-idx }
+  component-unregister(component)
+  return status
+}
+
+fn sci-run-guest(port: Int, load-addr: Int, component: Int, domain: Int, header: Int) -> Int {
+  let entry = load64(load-addr + 16)
+  let image-size = load64(load-addr + 24)
   let virt-load = entry - header
   let image-pages = (image-size + 4095) / 4096
   let i = 0
@@ -1416,7 +1428,6 @@ fn sci-load(port: Int, load-addr: Int) -> Int {
     domain-map-user-code(domain, virt-load + i * 4096, load-addr + i * 4096)
     i = i + 1
   }
-  // Keep the rest of the 2 MiB guest window executable after any 4 KiB split.
   serial-write-cstr(port, "  SCI: domain 0x")
   serial-write-hex(port, domain)
   serial-write-cstr(port, ", mapped 0x")
@@ -1424,27 +1435,24 @@ fn sci-load(port: Int, load-addr: Int) -> Int {
   serial-line(port, " pages, cap check passed")
   // Bind imports before the component ever runs (SCI v2 dynamic linking).
   if sci-bind-imports(port, load-addr, domain, entry) != 0 {
-    cap-revoke(cap-idx)
-    component-unregister(component)
     return -1
   }
-  if magic == SCI-MAGIC-V2 && dyn-register-image-exports(port, load-addr, entry, image-size) != 0 {
-    cap-revoke(cap-idx)
-    component-unregister(component)
+  if header == SCI-V2-HEADER && dyn-register-image-exports(port, load-addr, entry, image-size) != 0 {
     return -1
   }
-  component-publish(component, domain)
+  // The guest name is a literal, not the shell's reusable name buffer.
+  store64(component + 40, domain)
+  let previous = load64(root-realm + 24)
   obj-link(root-realm, component)
   serial-write-cstr(port, "  SCI: registered component object id 0x")
   serial-write-hex(port, obj-id(component))
   serial-nl(port)
-  let cap-info = alloc(16)
-  store64(cap-info + 0, required)
-  store64(cap-info + 8, 0)
+  let cap-info = frame-alloc()
+  store64(cap-info, load64(load-addr + 8))
   store64(component + 56, 2)
   let status = domain-enter-user(entry, cap-info, domain)
-  store64(component + 56, 3)
-  store64(component + 48, status)
+  frame-free(cap-info)
+  obj-link(root-realm, previous)
   serial-write-cstr(port, "  SCI: component returned status 0x")
   serial-write-hex(port, status)
   serial-nl(port)

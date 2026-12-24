@@ -90,12 +90,13 @@ fn domain-enter-user(entry: Int, arg: Int, domain: Int) -> Int {
   if arg != 0 {
     if arg < 0x40000000 || arg >= 0x40010000 {
       let info = frame-alloc()
-      memcpy(info, arg, 64)
+      // The startup record contains two words. Leave the remaining bytes zero.
+      memcpy(info, arg, 16)
       domain-map-user-data(domain, 0x40005000, info)
       user-arg = 0x40005000
     }
   }
-  let args = alloc(32)
+  let args = frame-alloc()
   store64(args + 0, entry)
   store64(args + 8, user-arg)
   store64(args + 16, 0x4F003FF8)
@@ -105,7 +106,49 @@ fn domain-enter-user(entry: Int, arg: Int, domain: Int) -> Int {
   let status = invoke1(enter, args)
   domain-current = 0
   current-cap = load64(domain-table + 16)
+  frame-free(args)
+  // Back on kernel CR3. Only these mappings belong to this invocation.
+  domain-release-entry-page(pml4, 0x40006000)
+  for i in 0..5 {
+    domain-release-entry-page(pml4, 0x4F000000 + i * 4096)
+  }
+  if user-arg != arg { domain-release-entry-page(pml4, user-arg) }
   return status
+}
+
+fn domain-release-entry-page(pml4: Int, virt: Int) -> void {
+  let pte = pt-ensure-pte(pml4, virt)
+  let page = load64(pte) & PAGE-ADDRESS-MASK
+  store64(pte, 0)
+  frame-free(page)
+  return
+}
+
+// Exclusive user trees own all intermediate tables, never the borrowed
+// image, library or supervisor leaves. Shared identity clones cannot use this.
+fn domain-free-user-tables(table: Int, level: Int) -> void {
+  if level > 1 {
+    for i in 0..512 {
+      let entry = load64(table + i * 8)
+      if (entry & 0x81) == 1 {
+        domain-free-user-tables(entry & PAGE-ADDRESS-MASK, level - 1)
+      }
+    }
+  }
+  frame-free(table)
+  return
+}
+
+fn domain-release-user(domain: Int) -> void {
+  if domain <= 0 || domain != domain-count - 1 || domain == domain-current { return }
+  let record = domain-table + domain * 24
+  let pml4 = load64(record)
+  store64(record, 0)
+  store64(record + 8, DOMAIN-FREE)
+  store64(record + 16, -1)
+  domain-count = domain
+  domain-free-user-tables(pml4, 4)
+  return
 }
 
 fn create-shared-domain-pml4() -> Int {

@@ -38,6 +38,7 @@ names = [
     "sci-register-library",
     "sci-bind-imports",
     "sci-load-runtime-component",
+    "sci-run-guest",
     "sci-load",
 ]
 
@@ -149,6 +150,8 @@ fn store32(p: Int, v: Int) -> Void {
 }
 fn alloc(n: Int) -> Int { let p = heap; heap += n; return p; }
 fn frame-alloc() -> Int { return alloc(64); }
+fn frame-free(p: Int) -> Void { return; }
+fn domain-release-user(d: Int) -> Void { domain-count = d; return; }
 fn cap-memory() -> Int { return 4; }
 fn cap-display() -> Int { return 16; }
 fn component-register(name: Int, entry: Int, req: Int) -> Int { active-comps += 1; return alloc(64); }

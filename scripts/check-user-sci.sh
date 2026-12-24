@@ -86,3 +86,4 @@ if [ "$ok_bound" != "1" ]; then
   exit 1
 fi
 echo "PASS: user SCI hello + uecho dynamically linked against libspace and ran"
+python3 "$SCRIPT_DIR/check-user-sci-reclaim.py" "$BUILD_DIR"
