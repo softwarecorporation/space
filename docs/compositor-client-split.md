@@ -806,8 +806,14 @@ ordinary `runapp` history, asynchronous services or the separate `dsp sci`
 instance that accepts repeated destroy requests.
 
 `check-spdp-input.py` leaves two grants and two domains available in QEMU.
-It exercises five complete sessions, early Escape and two failed second
-launches with just one domain left. It then runs `input sci` in that last
-domain and checks that a preexisting root mapping still reads back correctly.
+It interleaves five complete sessions with four aborts. A duplicate `a`
+terminates the producer with damage queued. An initial `b` leaves the seat
+key unread. Early Escape cancels the session with an empty client ring.
+The shell discards pending frames without dispatch, detaches the loan and
+repaints before returning its backing. The gate checks every pixel of the
+cleared rectangle and the fresh gray surface on each relaunch.
+
+With one domain left, the client launch fails twice. The gate then runs
+`input sci` in that slot and verifies a preexisting root mapping.
 It compares the shell checkpoint, object and grant counts, and unallocated
 heap bytes after warmup.

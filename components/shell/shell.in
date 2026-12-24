@@ -1007,12 +1007,18 @@ fn input-app-proof(port: Int, message: Int) -> Int {
   if domain-get-current() != 0 || sci-sync-domain == 0 { return 0 }
   let app-domain = sci-sync-domain
   let info = sci-sync-info
+  let app-page = sci-sync-page
   let ok = 0
   if rc == 42 { ok = input-app-poll(port, app-domain, message) }
   if domain-get-current() != 0 { return 0 }
   sci-proof-app.unit = 0
   dsp-surface-destroy(0)
   dsp-shm-destroy-pool(0)
+  if ok == 0 && dsp-surface-count != 0 {
+    // Never drain a failed exchange. Remove its last visible commit too.
+    if load64(app-page) != load64(app-page + 8) { serial-line(port, "  seat: discarding pending client exchange") }
+    dsp-composite()
+  }
   if sci-session-release(app-domain, info, previous) == 0 { return 0 }
   return ok
 }

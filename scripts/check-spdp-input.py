@@ -204,8 +204,9 @@ with (out / "qemu.log").open("w") as log:
         serial.sendall(b"input app\n")
         wait("seat: two SCI endpoints ready")
 
-        def pixels(phase):
-            path = out / f"{phase}.ppm"
+        def pixels(phase, name=None):
+            path = out / f"{name or phase}.ppm"
+            path.unlink(missing_ok=True)
             monitor.sendall(f"screendump {path}\n".encode())
             deadline = time.monotonic() + 5
             while (
@@ -261,19 +262,27 @@ with (out / "qemu.log").open("w") as log:
         assert command(b"snapshot") == graph, data[-600:]
         memory = command(b"mem")
         assert b"kernel heap unallocated:" in memory
-        # Abort while both endpoints are suspended, before the expected keys.
-        start = len(data)
-        serial.sendall(b"input app\n")
-        wait("seat: two SCI endpoints ready", start)
-        monitor.sendall(b"sendkey esc 20\n")
-        wait("seat: SCI proof failed", start)
-        wait("space> ", start)
-        assert command(b"status") == counts and command(b"snapshot") == graph
-        assert command(b"mem") == memory
-        for cycle in range(4):
+        # Exit with queued damage, an unconsumed seat key or no pending frame.
+        for cycle, abort in enumerate(("a", "b", "esc", "a")):
             start = len(data)
             serial.sendall(b"input app\n")
             wait("seat: two SCI endpoints ready", start)
+            if abort == "a":
+                monitor.sendall(b"sendkey a 20\n")
+                wait("seat: client pixels updated for key 97\n", start)
+                pixels("a", f"live-{cycle}")
+            monitor.sendall(f"sendkey {abort} 20\n".encode())
+            wait("seat: SCI proof failed", start)
+            wait("space> ", start)
+            pixels("closed", f"aborted-{cycle}")
+            assert data[start:].count(b"seat: discarding pending client exchange") == int(abort != "esc")
+            assert data[start:].count(b"seat: client pixels updated") == int(abort == "a")
+            assert command(b"status") == counts and command(b"snapshot") == graph
+            assert command(b"mem") == memory
+            start = len(data)
+            serial.sendall(b"input app\n")
+            wait("seat: two SCI endpoints ready", start)
+            pixels("initial", f"reopened-{cycle}")
             for key, code in [("a", 97), ("b", 98)]:
                 mark = len(data)
                 monitor.sendall(f"sendkey {key} 20\n".encode())
@@ -304,7 +313,7 @@ with (out / "qemu.log").open("w") as log:
         assert command(b"mem") == memory
         saved = command(b"peek 40000000")
         assert b"[0x0000000040000000] = 0x00000000cafebabe" in saved, saved
-        print("PASS: five sessions, early Escape, two partial launches and single-service recovery restored graph, grants and heap")
+        print("PASS: five sessions, four aborts, two partial launches and single-service recovery restored pixels, graph, grants and heap")
     finally:
         (out / "serial.log").write_bytes(data)
         if serial:
