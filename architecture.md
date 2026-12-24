@@ -691,13 +691,17 @@ designed in `docs/compositor-client-split.md`.
 ### Component Transition
 - Storage, network, and POSIX source has moved into `components/`, with
   kernel-side transition wrappers.
-- Storage starts and creates SQ1/CQ1 under QEMU, but its first real I/O command
-  times out; the successful Linux demo uses the memory-backed SpaciousFS fallback.
+- Volume SCI mounts a 256-block SpaciousFS image at NVMe LBA 65536 under QEMU.
+  The loader writes newly allocated blocks before publishing their inode pointers.
+  The [interruption check](scripts/check-volume-interrupt.py) kills QEMU during
+  inline-to-block promotion. Restart returns the old bytes before the inode write
+  and the complete new bytes afterward. A stop between bitmap and inode writes
+  can still strand a block. This ordering does not guarantee atomic multi-block
+  overwrites or durability through device cache loss.
 - Network has a passing component RPC/pcap check. POSIX dispatch runs through a
   component service thread.
 - Display/compositor/fb are kernel-linked via `components/display/display.in`.
   Optional SCI display/input still load on full runtime images.
-  Volume SCI completes init/write/read RPCs under QEMU.
 - SCI allow and deny paths are proven with per-image grants.
 - The full SpaciousFS Volume source remains separate from the memory-backed SCI
   component and is not yet routed through POSIX.

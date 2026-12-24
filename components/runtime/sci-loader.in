@@ -960,18 +960,33 @@ fn sci-volume-nvme-load(heap-frames: Int) -> Int {
     mem-copy64(load64(heap-frames + (i + 2) * 8), storage-data-page, 512)
     i = i + 1
   }
+  // Keep the mounted allocation map outside the component's mutable heap.
+  mem-copy64(heap-frames + COMP-HEAP-SIZE / 4096 * 8, load64(heap-frames + 24), 4)
   return 0
 }
 
 fn sci-volume-nvme-flush(heap-frames: Int) -> Int {
-  let i = 0
-  while i < 256 {
-    mem-copy64(storage-data-page, load64(heap-frames + (i + 2) * 8), 512)
-    if nvme-write(VOLUME-NVME-LBA + i * 8, 8, storage-data-page) != 0 {
-      return -1
+  // Write newly allocated blocks before publishing pointers to them. Otherwise
+  // an interrupted inline promotion replaces acknowledged bytes with stale data.
+  let previous = heap-frames + COMP-HEAP-SIZE / 4096 * 8
+  let bitmap = load64(heap-frames + 24)
+  let first = 1
+  while first >= 0 {
+    let i = 0
+    while i < 256 {
+      let byte = i >> 3
+      let added = load8(bitmap + byte) & (255 ^ load8(previous + byte))
+      if ((added >> (i & 7)) & 1) == first {
+        mem-copy64(storage-data-page, load64(heap-frames + (i + 2) * 8), 512)
+        if nvme-write(VOLUME-NVME-LBA + i * 8, 8, storage-data-page) != 0 {
+          return -1
+        }
+      }
+      i = i + 1
     }
-    i = i + 1
+    first = first - 1
   }
+  mem-copy64(previous, bitmap, 4)
   return 0
 }
 
@@ -1002,7 +1017,8 @@ fn sci-volume-rpc(port: Int, load-addr: Int) -> Int {
     return -1
   }
   let heap = COMP-HEAP-VIRT
-  let heap-frames = alloc(COMP-HEAP-SIZE / 4096 * 8)
+  // The frame table is followed by one bit per block of the 256-block backing.
+  let heap-frames = alloc(COMP-HEAP-SIZE / 4096 * 8 + 32)
   let j = 0
   while j < COMP-HEAP-SIZE / 4096 {
     let frame = frame-alloc()
