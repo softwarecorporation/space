@@ -692,6 +692,58 @@ fn vol-sf-lookup-parent(path: Int, name-out: Int) -> Int {
 
 // SpaciousFS high-level file operations: init, format, create, read, write, delete, list.
 
+// Reconstruct the allocation map in RAM. Never assume a missing bitmap bit
+// or a second owner is an interrupted promotion. Refuse the mount instead.
+fn vol-sf-claim-block(bno: Int) -> Int {
+  if bno < 0 || bno >= SF-MEM-DISK-BLOCKS {
+    return -1
+  }
+  if vol-sf-block-used(bno) != 0 { return -1 }
+  let original = vol-sf-mem-disk + SF-BLOCK-SIZE
+  if (load8(original + (bno >> 3)) & (1 << (bno & 7))) == 0 {
+    return -1
+  }
+  vol-sf-mark-used(bno)
+  return 0
+}
+
+fn vol-sf-claim-slots(slots: Int, count: Int, required: Int) -> Int {
+  let i = 0
+  while i < count {
+    let bno = load64(slots + i * 8)
+    if i < required {
+      if vol-sf-claim-block(bno) != 0 { return -1 }
+    } else if bno != 0 {
+      return -1
+    }
+    i = i + 1
+  }
+  return 0
+}
+
+// Scan every inode, including files not reachable from the current directory tree.
+fn vol-sf-claim-inode(addr: Int) -> Int {
+  let kind = load32(addr + SF-IN-TYPE)
+  let size = load64(addr + SF-IN-SIZE)
+  let indirect = load64(addr + SF-IN-INDIRECT)
+  let inline-data = load32(addr + SF-IN-INLINE)
+  if kind != SF-TYPE-FILE && kind != SF-TYPE-DIR && kind != SF-TYPE-FREE { return -1 }
+  if size < 0 || size > SF-MEM-DISK-SIZE || load64(addr + SF-IN-DINDIRECT) != 0 { return -1 }
+  if kind == SF-TYPE-FREE && size != 0 { return -1 }
+  if inline-data != 0 {
+    if inline-data != 1 || kind != SF-TYPE-FILE || size > SF-INLINE-MAX || indirect != 0 { return -1 }
+    return 0
+  }
+  let blocks = (size + SF-BLOCK-SIZE - 1) / SF-BLOCK-SIZE
+  if vol-sf-claim-slots(addr + SF-IN-DIRECT, SF-INODE-DIRECT, blocks) != 0 { return -1 }
+  if blocks <= SF-INODE-DIRECT {
+    if indirect != 0 { return -1 }
+    return 0
+  }
+  if vol-sf-claim-block(indirect) != 0 { return -1 }
+  return vol-sf-claim-slots(vol-sf-mem-disk + indirect * SF-BLOCK-SIZE, SF-INODE-INDIRECT-COUNT, blocks - SF-INODE-DIRECT)
+}
+
 fn vol-spaciousfs-init() -> void {
   if vol-sf-initialized != 0 {
     return
@@ -723,16 +775,19 @@ fn vol-spaciousfs-init() -> void {
     if load64(vol-sf-super + SF-SB-DATA-START) != table + ino-count * SF-INODE-SIZE / SF-BLOCK-SIZE || load32(vol-sf-super + SF-SB-ROOT-INODE) != 0 {
       return
     }
+    if load32(vol-sf-super + SF-SB-JOURNAL-SEQ) != 0 { return }
     vol-sf-bitmap = alloc(bitmap-bytes)
+    mem-fill64(vol-sf-bitmap, 0, bitmap-bytes / 8)
     let i = 0
-    while i < bitmap-bytes {
-      store8(vol-sf-bitmap + i, load8(vol-sf-mem-disk + bitmap-start * SF-BLOCK-SIZE + i))
+    while i < load64(vol-sf-super + SF-SB-DATA-START) {
+      if vol-sf-claim-block(i) != 0 { return }
       i = i + 1
     }
     vol-sf-inodes = alloc(ino-count * SF-INODE-SIZE)
     let ino = 0
     while ino < ino-count {
       vol-sf-read-inode(ino)
+      if vol-sf-claim-inode(vol-sf-inode-addr(ino)) != 0 { return }
       ino = ino + 1
     }
     if vol-sf-is-dir(0) == 0 {

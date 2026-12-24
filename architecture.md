@@ -695,8 +695,8 @@ designed in `docs/compositor-client-split.md`.
   The loader writes newly allocated blocks before publishing their inode pointers.
   The [interruption check](scripts/check-volume-interrupt.py) kills QEMU during
   inline-to-block promotion. Restart returns the old bytes before the inode write
-  and the complete new bytes afterward. A stop between bitmap and inode writes
-  can still strand a block. This ordering does not guarantee atomic multi-block
+  and the complete new bytes afterward. Mount [checks block ownership](docs/spaciousfs.md#volume-recovery)
+  and reclaims stranded allocations. This does not guarantee atomic multi-block
   overwrites or durability through device cache loss.
 - Network has a passing component RPC/pcap check. POSIX dispatch runs through a
   component service thread.
