@@ -274,7 +274,7 @@ def main() -> int:
     check("shell demo exercises object-scoped cap-check", shell.count("cap-check(") >= 1)
     chan_new = fn_body(channel, "chan-new") or ""
     check(
-        "channel wait queues are single-slot (wait_send + wait_recv)",
+        "channel sender and receiver queues start empty",
         "store64(c + 32, -1)" in chan_new and "store64(c + 40, -1)" in chan_new,
     )
     valid = fn_body(channel, "chan-valid") or ""

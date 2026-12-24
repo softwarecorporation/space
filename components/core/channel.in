@@ -84,11 +84,46 @@ fn chan-count(c: Int) -> Int {
   return load64(c + 8)
 }
 
-// IPC wait queues for channel operations. Each channel has a wait queue slot
-// for a blocked sender and a blocked receiver. When the channel is full/empty,
-// the calling thread stores its ID in the wait slot and blocks; the
-// counterparty wakes it upon consuming/producing data. This is safe because
-// .in has no preemption between the state check and the wait registration.
+// Each header slot holds a circular FIFO's tail task ID, or -1. A cooperative
+// task can block on only one queue, so its link needs no per-send allocation.
+fn chan-wait-tail(queue: Int) -> Int {
+  let tail = load64(queue)
+  if tail <= 0 || tail >= thread-count { return -1 }
+  if load64(thread-wait + tail * 16) != queue { return -1 }
+  return tail
+}
+
+fn chan-wait(queue: Int) -> void {
+  let tail = chan-wait-tail(queue)
+  let node = thread-wait + current-task * 16
+  store64(node, queue)
+  if tail == -1 {
+    store64(node + 8, current-task)
+  } else {
+    let link = thread-wait + tail * 16 + 8
+    store64(node + 8, load64(link))
+    store64(link, current-task)
+  }
+  store64(queue, current-task)
+  thr-block()
+  return
+}
+
+fn chan-wake(queue: Int) -> void {
+  let tail = chan-wait-tail(queue)
+  if tail == -1 { return }
+  let link = thread-wait + tail * 16 + 8
+  let head = load64(link)
+  let node = thread-wait + head * 16
+  if head == tail {
+    store64(queue, -1)
+  } else {
+    store64(link, load64(node + 8))
+  }
+  store64(node, 0)
+  thr-wake(head)
+  return
+}
 
 // Send to channel: block until room, then write. Wake a waiting receiver.
 fn chan-send(c: Int, msg: Int) -> void {
@@ -97,21 +132,14 @@ fn chan-send(c: Int, msg: Int) -> void {
   }
   let cap = load64(c + 0)
   while load64(c + 8) >= cap {
-    store64(c + 32, current-task)  // register as blocked sender
-    thr-block()
+    chan-wait(c + 32)
   }
-  store64(c + 32, -1)  // clear waiter flag
   let wpos = load64(c + 24)
   let buf = c + 48
   buf[wpos] = msg
   store64(c + 24, (wpos + 1) % cap)
   store64(c + 8, load64(c + 8) + 1)
-  // Wake a blocked receiver, if any
-  let rcv = load64(c + 40)
-  if rcv != -1 {
-    store64(c + 40, -1)
-    thr-wake(rcv)
-  }
+  chan-wake(c + 40)
   return
 }
 
@@ -121,21 +149,14 @@ fn chan-recv(c: Int) -> Int {
     return -1
   }
   while load64(c + 8) == 0 {
-    store64(c + 40, current-task)  // register as blocked receiver
-    thr-block()
+    chan-wait(c + 40)
   }
-  store64(c + 40, -1)  // clear waiter flag
   let cap = load64(c + 0)
   let rpos = load64(c + 16)
   let buf = c + 48
   let msg = buf[rpos]
   store64(c + 16, (rpos + 1) % cap)
   store64(c + 8, load64(c + 8) - 1)
-  // Wake a blocked sender, if any
-  let snd = load64(c + 32)
-  if snd != -1 {
-    store64(c + 32, -1)
-    thr-wake(snd)
-  }
+  chan-wake(c + 32)
   return msg
 }

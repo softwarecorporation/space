@@ -122,12 +122,17 @@ The GDT only contains DPL0 segments (boot/multiboot.asm:416-419). Nothing in the
 - **Repro**: Guest loops `cap-mint` until the table overflows the following allocation.
 - **Check**: NONE — needs check.
 
-#### [MEDIUM] channel — single-waiter wait queues lose wakeups when a second thread blocks
-`chan-send`/`chan-recv` register one waiter in a single slot and overwrite it on the next blocker (components/core/channel.in:62-79, 84-103). With two senders on a full channel, the second overwrites the first's id; when the receiver consumes and wakes the last-registered waiter, the earlier sender stays blocked forever with `wait_send == -1`. The comment "safe because .in has no preemption" (channel.in:55-59) is only true for the cooperative scheduler; with the preemptive scheduler active the register-then-block window is interruptible and the wake can be consumed before the thread actually blocks (lost wakeup).
+#### [Fixed for cooperative tasks] channel waiters overwrote each other
+The original one-slot registration stranded earlier senders and receivers.
+`chan-wait` and `chan-wake` now link blocked tasks in separate FIFO queues
+using 16 bytes per scheduler slot. This does not establish atomic registration
+under preemption or cancellation when a channel closes.
 
-- **Evidence**: channel.in:64-67, 85-88, 97-101.
-- **Repro**: Two cooperative threads `chan-send` to a full channel (capacity 1) while one receiver drains; the first sender deadlocks.
-- **Check**: NONE — needs check.
+Run `IN="$IN" bash scripts/check-channel-recovery.sh` with a source-built compiler.
+The disposable QEMU kernel runs three producers and three consumers with each
+start order at capacities 1 and 7. A seventh task checks a separate channel and
+detects stalled reads. Each case checks 12,288 messages, then refills and drains
+the original ring in order.
 
 #### [MEDIUM] sched — thr-switch leaves current-task stale, corrupting channel wait slots and thread state
 `thr-switch` sets `current-task = t` but never restores it when returning to the kernel (components/core/sched.in:92-96). `net-component-step` / `net-chan-recv` call `thr-switch(net-component-tid)` (net.in:49-56), so after the first network RPC `current-task` is the network thread for the rest of the session. Any later `chan-send`/`chan-recv` (which store `current-task` as the waiter, channel.in:65, 86), `thr-yield`/`thr-block`/`thr-exit` (sched.in:98-108) then update the wrong thread's state/stack slot.
@@ -247,7 +252,7 @@ The entire xHCI stack (~300 lines each) exists twice: kernel-linked `components/
 | Memory domains / isolation | — | **MISSING** |
 | Capability enforcement | — | **MISSING** |
 | Syscall layer | — | **MISSING** |
-| Cooperative scheduler / threads | (indirect via check-qemu-boot) | weak |
+| Cooperative scheduler / channels | scripts/check-channel-recovery.sh | QEMU contention, independent progress, drain and reuse |
 | Preemptive scheduler | scripts/check-runtime-components.sh | maintained, but passes despite the post-grace freeze |
 | Cross-domain channel IPC | — | **MISSING** |
 | Timer / PIT / interrupts | scripts/check-time-component.sh | build-only (compiles, doesn't boot) |
@@ -266,7 +271,7 @@ The entire xHCI stack (~300 lines each) exists twice: kernel-linked `components/
 | Shell / redir / stress | scripts/check-shell-stress.sh | maintained |
 | PCI BAR validation | — | **MISSING** |
 
-Subsystems with **no maintained check at all**: memory domains, capability enforcement, syscalls, channel IPC, USB/xHCI keyboard, PCI BAR validation. The preemptive-scheduler check exists but is ineffective (see HIGH finding).
+Subsystems with **no maintained check at all**: memory domains, capability enforcement, syscalls, cross-domain channel IPC, USB/xHCI keyboard, PCI BAR validation. The preemptive-scheduler check exists but is ineffective (see HIGH finding).
 
 ---
 

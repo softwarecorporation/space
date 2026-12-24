@@ -11,6 +11,7 @@ var ctxsw: Int = 0
 var kernel-slot: Int = 0
 var thread-sp: Int = 0
 var thread-state: Int = 0
+var thread-wait: Int = 0  // [channel queue address, next task] per cooperative task
 var thread-count: Int = 0
 var thread-max: Int = 0
 var current-task: Int = 0
@@ -58,6 +59,7 @@ fn chan-heap-free(ptr: Int) -> void {
 fn thr-init(max: Int) -> void {
   thread-sp = alloc(max * 8)
   thread-state = alloc(max * 8)
+  thread-wait = alloc(max * 16)
   thread-count = 1
   thread-max = max
   for i in 0..max {
@@ -84,6 +86,7 @@ fn thr-create(entry: Int) -> Int {
   store64(sp + 48, entry)
   store64(sp + 56, thr-exit)
   store64(thread-sp + t * 8, sp)
+  store64(thread-wait + t * 16, 0)
   store64(thread-state + t * 8, THR-RUNNABLE)
   thread-count = thread-count + 1
   return t

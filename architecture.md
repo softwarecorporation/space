@@ -448,9 +448,11 @@ Run `bash scripts/check-qemu-shell.sh` to exercise restore and refusal paths.
 
 ## Channels
 
-In-address-space channels are ring buffers with poll-with-yield
-blocking. Cross-domain channels use shared physical pages mapped into
-both domains' page tables.
+In-address-space channels are bounded FIFO rings. Cooperative senders block
+on a full ring and receivers block on an empty one. Each transfer wakes the
+oldest waiter on the opposite queue. The resumed task rechecks the ring;
+a wakeup does not reserve a slot. Cross-domain channels use shared physical
+pages mapped into both domains' page tables.
 
 ---
 
