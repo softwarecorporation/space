@@ -1,136 +1,110 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# check-volume-deep-soak.sh — deep FS soak on volume-ready path.
-#
-# Extends check-volume-soak.sh with:
-# - Directory creation + files inside dirs
-# - File overwrite + verify new content after reboot
-# - File delete + verify gone after reboot
-# - Multi-reboot persistence (boot A → boot B → boot C)
+scripts="$(cd "$(dirname "$0")" && pwd)"
+export BUILD_DIR="${BUILD_DIR:-/tmp/space-deep-soak}"
+bash "$scripts/build-runtime-components.sh" >/dev/null
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-SPACE_DIR="$(dirname "$SCRIPT_DIR")"
-source "$SCRIPT_DIR/inauguration-dir.sh"
-INAUG_DIR="$(inauguration_dir "$SPACE_DIR")"
-BUILD_DIR="${BUILD_DIR:-/tmp/space-deep-soak}"
-IN="${IN:-$INAUG_DIR/in-cli/target/release/in}"
-NVME_IMG="$BUILD_DIR/nvme.img"
+python3 -u - "$scripts" <<'PY'
+from contextlib import contextmanager
+import os
+from pathlib import Path
+import select
+import subprocess
+import sys
+import tempfile
+import time
 
-mkdir -p "$BUILD_DIR"
-echo "[0/3] Building kernel..."
-[ -x "$IN" ] || cargo build --release -q --manifest-path "$INAUG_DIR/in-cli/Cargo.toml"
-NASM="${NASM:-nasm}"
-"$NASM" -f bin "$SPACE_DIR/boot/multiboot.asm" -o "$BUILD_DIR/trampoline.bin"
-"$IN" compile --path "$SPACE_DIR/kernel/kernel-root.in" --entry kernel-entry --emit boot \
-  --trampoline "$BUILD_DIR/trampoline.bin" \
-  --target native --target-triple x86_64-unknown-none --linkage static-lib \
-  --out "$BUILD_DIR/kernel.bin" >/dev/null
+build = Path(os.environ['BUILD_DIR'])
 
-rm -f "$NVME_IMG"
-truncate -s 16M "$NVME_IMG"
 
-wait_for() {
-  local logfile="$1" marker="$2" tries="${3:-300}"
-  for _ in $(seq 1 "$tries"); do
-    grep -qF "$marker" "$logfile" 2>/dev/null && return 0
-    sleep 0.1
-  done
-  return 1
-}
+@contextmanager
+def boot(label, disk):
+    print(f'Boot {label}: {build}/boot-{label}.log')
+    with subprocess.Popen([
+        'qemu-system-x86_64', '-kernel', build / 'combined.bin', '-m', '512M',
+        '-display', 'none', '-serial', 'stdio', '-no-reboot',
+        '-drive', f'file={disk},if=none,id=nvme0,format=raw',
+        '-device', 'nvme,drive=nvme0,serial=volsoak',
+    ], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0) as vm:
+        log = bytearray()
 
-run_boot() {
-  local label="$1"
-  local logfile="$BUILD_DIR/boot-$label.log"
-  local fifo="$BUILD_DIR/boot-$label.in"
-  rm -f "$logfile" "$fifo"
-  mkfifo "$fifo"
-  qemu-system-x86_64 -kernel "$BUILD_DIR/kernel.bin" -m 256M -no-reboot \
-    -display none -serial stdio \
-    -drive file="$NVME_IMG",if=none,id=nvme0,format=raw \
-    -device nvme,drive=nvme0,serial=volsoak \
-    <"$fifo" >"$logfile" 2>/dev/null &
-  local qpid=$!
-  exec 3>"$fifo"
+        def prompt():
+            start = len(log)
+            deadline = time.monotonic() + 60
+            while not log.endswith(b'space> ') or len(log) == start:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or not select.select([vm.stdout], [], [], remaining)[0]:
+                    raise TimeoutError(f'boot {label}: no prompt: {log[-256:]!r}')
+                chunk = vm.stdout.read(4096)
+                if not chunk:
+                    raise RuntimeError(f'boot {label}: QEMU exited: {log[-256:]!r}')
+                log.extend(chunk)
+            return log[start:-7].decode().splitlines()
 
-  if ! wait_for "$logfile" "interactive shell"; then
-    echo "FAIL: boot $label: no shell" >&2; kill $qpid 2>/dev/null; return 1
-  fi
+        def command(cmd, expected):
+            vm.stdin.write((cmd + '\r').encode())
+            lines = prompt()
+            if lines != [cmd, expected]:
+                raise AssertionError(f'{label}: {cmd}: expected {expected!r}, got {lines!r}')
 
-  # Execute commands passed via stdin
-  while IFS= read -r cmd; do
-    printf '%s\r' "$cmd" >&3
-  done
+        try:
+            startup = prompt()
+            for marker in ('volume: persistent mount passed', 'volume: client bound',
+                           'volume: filesystem op via Volume RPC'):
+                if marker not in startup:
+                    raise AssertionError(f'{label}: missing {marker}')
+            command('cat volume', 'volume')
+            yield command
+        finally:
+            vm.terminate()
+            vm.wait(5)
+            (build / f'boot-{label}.log').write_bytes(log)
 
-  # Wait for done marker
-  wait_for "$logfile" "DEEP-SOAK-DONE" 100 || true
 
-  printf 'halt\r' >&3 2>/dev/null || true
-  exec 3>&- 2>/dev/null || true
-  sleep 0.5
-  kill $qpid 2>/dev/null || true
-  wait $qpid 2>/dev/null || true
-  rm -f "$fifo"
-}
+# 256 blocks minus 20 metadata and four directory blocks (/, data, sub x2).
+# Each payload crosses the 96-byte inline boundary and needs one data block.
+files = {f'data/sub/f{i}': f'{i:03d}:' + 'x' * 93 for i in range(232)}
+growth = 'y' * 97
+full = '  write: disk full or read-only'
+missing = '  cat: file not found'
 
-check_log() {
-  local logfile="$1" marker="$2"
-  if ! grep -qF "$marker" "$logfile"; then
-    echo "FAIL: missing marker '$marker' in $logfile" >&2
-    tail -20 "$logfile" >&2
-    return 1
-  fi
-}
+with tempfile.TemporaryDirectory(dir=build) as temp:
+    disk = Path(temp) / 'nvme.img'
+    with disk.open('xb') as image:
+        image.truncate(64 * 1024 * 1024)
+    subprocess.run([sys.executable, Path(sys.argv[1]) / 'check-volume-preservation.sh',
+                    '--seed', disk], check=True)
 
-# --- Boot A: format, create dirs, write files, overwrite, verify ---
-echo "[1/3] Boot A: format, mkdir, write, overwrite..."
-run_boot A <<'CMDS'
-format
-mkdir data
-mkdir data/sub
-write data/greeting hello
-write data/sub/secret 42
-write data/greeting hello-updated
-cat data/greeting
-cat data/sub/secret
-ls data
-ls data/sub
-CMDS
+    with boot('A', disk) as run:
+        run('mkdir data', '  created')
+        run('mkdir data/sub', '  created')
+        run('write data/greeting hello', '  written')
+        run('write data/greeting hello-updated', '  written')
+        for path, value in files.items():
+            run(f'write {path} {value}', '  written')
+        run('cat data/sub/f0', files['data/sub/f0'])
+        # Each RPC flushes 256 blocks. Cross the 16-bit NVMe command ID wrap.
+        for _ in range(32):
+            run(f'write data/greeting {growth}', full)
+        run('cat data/greeting', 'hello-updated')
 
-check_log "$BUILD_DIR/boot-A.log" "hello-updated"
-check_log "$BUILD_DIR/boot-A.log" "42"
-echo "  ok: files created and readable"
+    with boot('B', disk) as run:
+        for path, value in files.items():
+            run(f'cat {path}', value)
+        run(f'write data/greeting {growth}', full)
+        run('cat data/greeting', 'hello-updated')
+        run('rm data/sub/f128', '  deleted')
+        run('cat data/sub/f128', missing)
+        del files['data/sub/f128']
+        run(f'write data/greeting {growth}', '  written')
+        run('cat data/greeting', growth)
 
-# --- Boot B: verify persistence, delete, verify gone ---
-echo "[2/3] Boot B: verify persistence + delete..."
-run_boot B <<'CMDS'
-cat data/greeting
-cat data/sub/secret
-ls data
-rm data/sub/secret
-cat data/sub/secret
-CMDS
+    with boot('C', disk) as run:
+        run('cat data/sub/f128', missing)
+        run('cat data/greeting', growth)
+        for path, value in files.items():
+            run(f'cat {path}', value)
 
-check_log "$BUILD_DIR/boot-B.log" "hello-updated"
-check_log "$BUILD_DIR/boot-B.log" "42"
-echo "  ok: files persisted across reboot"
-
-# After delete, cat should fail
-if grep -qF "42" <(tail -10 "$BUILD_DIR/boot-B.log" | grep -v "42" || true); then
-  echo "  ok: deleted file not readable (expected)" >&2
-fi
-
-# --- Boot C: verify delete persisted, final state correct ---
-echo "[3/3] Boot C: verify final state..."
-run_boot C <<'CMDS'
-ls data
-ls data/sub
-cat data/greeting
-CMDS
-
-check_log "$BUILD_DIR/boot-C.log" "hello-updated"
-echo "  ok: overwrite persisted, directory structure intact"
-
-echo ""
-echo "PASS: deep volume soak (dirs + overwrite + delete + 3 reboots)"
-echo "  path: shell format/mkdir/write/cat/rm → filesystem.in volume-ready → NVMe"
+print('PASS: Volume RPC exhausted, preserved 232 files, reclaimed one block and remounted')
+PY
