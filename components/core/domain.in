@@ -287,6 +287,8 @@ fn domain-run-user(domain: Int, entry: Int, arg: Int, sp: Int, handler: Int, ent
   domain-syscall-args = args
   mem-fill64(args, 0, DOMAIN-MAIN-TEXT / 8 + 1)
   store64(args + DOMAIN-TICK-BUDGET, budget)
+  // A metered activation needs IRQ0 after each syscall, even without a worker.
+  if budget != 0 { store64(args + DOMAIN-TIMER-IRQ, 1) }
   store64(args + 40, args + DOMAIN-FX + 512)
   store64(0x4160, domain-select-user)
   store64(args, entry)

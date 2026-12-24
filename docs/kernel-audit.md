@@ -143,6 +143,14 @@ and empty rings after waking one of three waiters and reuses the same address
 before any can resume. Workers call the syscall functions directly at CPL0;
 this does not demonstrate blocking through a guest trap.
 
+#### [Fixed] metered guest lost its timer after a syscall
+The return gate restored IRQ0 only for workers or explicit timer requests.
+Metered activations now request IRQ0 from entry through every syscall return.
+The channel recovery script also runs a separate CPL3 syscall loop. It checks
+main and worker progress across a three-tick park, then repeats without a
+worker. Each of six 32-tick expirations must return `-2` and allow immediate
+reentry in the same domain. Zero-budget callers keep their existing policy.
+
 #### [Fixed] sched — thr-switch left current-task stale
 `thr-switch` restores the caller's task ID after returning to the kernel.
 The channel recovery check verifies that the root cannot park as the last
