@@ -81,6 +81,7 @@ fn setup(count:Int,table:Int)->Void{
  dyn-add(6000,KFN,0,0,0);
  store64(IMG,SCI-MAGIC-V2);store64(IMG+16,ENTRY);store64(IMG+24,SIZE);
  store64(IMG+SCI-V2-IMPORT-COUNT,count);store64(IMG+SCI-V2-IMPORT-TABLE,table);
+ store8(IMG+SCI-V2-HEADER+100,0xE8);
  put-str(IMG+200,0);put-str(IMG+208,1);
  return;
 }
@@ -96,10 +97,19 @@ fn main()->Int{
  setup(1,512);rec(0,200,100);
  if sci-bind-imports(1,IMG,7,ENTRY)!=0 || stray!=0 || mapped!=0{return 2;}
  if patched(100)!=((KFN - ENTRY - 100 - 5)&0xFFFFFFFF){return 3;}
+ // A relaunch uses the same opcode with an already bound displacement.
+ if sci-bind-imports(1,IMG,7,ENTRY)!=0 || patched(100)!=((KFN - ENTRY - 105)&0xFFFFFFFF){return 6;}
+ // A later non-call must prevent both provider mapping and the first patch.
+ setup(2,512);rec(0,200,100);rec(1,200,120);
+ store64(dyn-prov-phys,4096);store64(dyn-prov-size,4096);
+ store8(IMG+SCI-V2-HEADER+120,0x90);
+ if deny(7)!=0 || mapped!=0 || patched(100)!=0 || patched(120)!=0{return 7;}
  // The last whole call immediately before the first name is accepted.
  setup(1,512);rec(0,200,200 - SCI-V2-HEADER - 5);
+ store8(IMG+195,0xE8);
  if sci-bind-imports(1,IMG,7,ENTRY)!=0 || stray!=0{return 4;}
- setup(1,512);rec(0,200,200 - SCI-V2-HEADER - 4);let boundary=deny(5);if boundary!=0{return boundary;}
+ setup(1,512);rec(0,200,200 - SCI-V2-HEADER - 4);store8(IMG+196,0xE8);
+ let boundary=deny(5);if boundary!=0{return boundary;}
  // Call sites outside the image code: arbitrary kernel writes before the fix.
  setup(1,512);rec(0,200,4096);let r=deny(10);if r!=0{return r;}
  setup(1,512);rec(0,200,-200);r=deny(11);if r!=0{return r;}
@@ -121,14 +131,15 @@ fn main()->Int{
  // A later bad record leaves earlier sites untouched.
  setup(2,512);rec(0,200,100);rec(1,200,4096);r=deny(40);if r!=0{return r;}
  if patched(100)!=0{return 41;}
- setup(2,512);rec(0,200,100);rec(1,208,140);r=deny(42);if r!=0{return r;}
+ setup(2,512);rec(0,200,100);rec(1,208,120);store8(IMG+184,0xE8);r=deny(48);if r!=0{return r;}
  if patched(100)!=0{return 43;}
  // A patch must not overwrite a later record after preflight has validated it.
  setup(2,512);rec(0,200,471);rec(1,200,140);r=deny(44);if r!=0{return r;}
  if load64(IMG+536)!=140{return 45;}
  // Names and export records are binding inputs too, not patchable code.
- setup(2,512);rec(0,200,135);rec(1,200,100);r=deny(46);if r!=0{return r;}
- setup(1,512);store64(IMG+SCI-V2-EXPORT-COUNT,1);store64(IMG+SCI-V2-EXPORT-TABLE,180);store64(IMG+180,208);store64(IMG+188,0);rec(0,200,115);r=deny(47);if r!=0{return r;}
+ setup(2,512);rec(0,200,135);rec(1,200,100);store8(IMG+199,0xE8);r=deny(46);if r!=0{return r;}
+ setup(1,512);store64(IMG+SCI-V2-EXPORT-COUNT,1);store64(IMG+SCI-V2-EXPORT-TABLE,180);
+ store64(IMG+180,208);store64(IMG+188,0);rec(0,200,115);store8(IMG+179,0xE8);r=deny(47);if r!=0{return r;}
  // Export tables: registry entries may only point into the image.
  setup(0,512);store64(IMG+SCI-V2-EXPORT-COUNT,1);store64(IMG+SCI-V2-EXPORT-TABLE,512);rec(0,208,0);
  if dyn-register-image-exports(1,IMG,ENTRY,SIZE)!=0 || dyn-count!=2{return 50;}

@@ -16,6 +16,7 @@ DENY="$BUILD_DIR/deny.log"
 DENY_CAP="$BUILD_DIR/deny-cap.log"
 DENY_ENTRY="$BUILD_DIR/deny-entry.log"
 DENY_MAGIC="$BUILD_DIR/deny-magic.log"
+DENY_CALL="$BUILD_DIR/deny-call.log"
 
 BUILD_DIR="$BUILD_DIR" "$SCRIPT_DIR/build-dynamic-modules.sh" >/dev/null
 
@@ -53,6 +54,15 @@ assert pack_bad.returncode != 0, "packer should reject corrupted SCI magic"
 base_img = (build / "combined.bin").read_bytes()
 pos = base_img.find(orig[:64])
 assert pos > 0, "could not locate packed kind-8 SCI header in combined.bin"
+
+# Change only the final import's opcode in the compiler-produced module.
+count, table = struct.unpack_from("<QQ", orig, 48)
+assert count > 1
+site = struct.unpack_from("<Q", orig, table + (count - 1) * 16 + 8)[0]
+assert orig[64 + site:69 + site] == b"\xe8\0\0\0\0"
+bad_call = bytearray(base_img)
+bad_call[pos + 64 + site] = 0x90
+(build / "deny-call.bin").write_bytes(bad_call)
 
 bad_entry = bytearray(base_img)
 orig_entry = struct.unpack_from("<Q", orig, 16)[0]
@@ -100,6 +110,13 @@ boot_image "$BUILD_DIR/deny.bin" "$DENY" deny
 boot_image "$BUILD_DIR/deny-cap.bin" "$DENY_CAP" denycap
 boot_image "$BUILD_DIR/deny-entry.bin" "$DENY_ENTRY" denyentry
 boot_image "$BUILD_DIR/deny-magic.bin" "$DENY_MAGIC" denymagic
+boot_image "$BUILD_DIR/deny-call.bin" "$DENY_CALL" denycall
+
+grep -qF 'SCI: DENIED invalid import opcode' "$DENY_CALL" || { echo 'MISSING: non-call denial' >&2; exit 1; }
+if grep -qF 'SCI: starting dynmod' "$DENY_CALL"; then
+  echo 'FAIL: malformed module entered' >&2; exit 1
+fi
+grep -qF 'halting on request' "$DENY_CALL" || { echo 'MISSING: shell after non-call denial' >&2; exit 1; }
 
 for marker in \
   "SCI: library registered at 0x000000003f000040" \

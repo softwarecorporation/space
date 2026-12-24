@@ -76,11 +76,14 @@ table, name strings. Each table entry is 16 bytes:
 
 - **Export**: `[name image offset][code offset]` — the exported symbol's
   absolute address is `entry + code offset`.
-- **Import**: `[name image offset][call site offset]` — the call site is a
-  `call rel32` instruction; its displacement lives at `site + 1`.
+- **Import**: `[name image offset][call site offset]` — the site identifies
+  the `E8` opcode of `call rel32` at image offset `64 + site`. The compiler
+  emits four zero displacement bytes after it. The loader checks the opcode
+  but accepts an already bound displacement when relaunching a packed image.
 
-Names are NUL-terminated in a trailing string block; all offsets are relative
-to the image start.
+Table and name offsets are relative to the image start. Export code and import
+site offsets are relative to the code start. Names end in NUL in the trailing
+string block.
 
 ### Binding contract
 
@@ -105,10 +108,10 @@ The Space loader (`components/runtime/sci-loader.in`) is the binder:
    and is NUL-terminated before `image_size`; each export code offset is below
    `image_size - 64`. An import's entire five-byte call must precede the
    earliest nonempty symbol table or referenced name in the image, as required
-   by the section order above. All import records are validated and resolved
-   before the first patch; no patch can change a binding input, so a denied
-   image is left unmodified
-   (`scripts/check-sci-import-bounds.py`).
+   by the section order above. The binder validates and resolves all import
+   records before mapping providers or patching any displacement. A binding
+   refusal leaves the image unmodified (`scripts/check-sci-import-bounds.py`).
+   Export registration can still fail after successful binding.
 
 v1 images (magic `0x5343490000000001`, 32-byte manifest, no symbol tables)
 keep loading unchanged; they are statically self-contained.

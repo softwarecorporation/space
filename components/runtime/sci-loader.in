@@ -735,6 +735,11 @@ fn sci-bind-imports(port: Int, load-addr: Int, domain: Int, entry: Int) -> Int {
       serial-line(port, "  SCI: DENIED malformed import record")
       return -1
     }
+    // A packed image may already have a bound displacement on relaunch.
+    if load8(load-addr + SCI-V2-HEADER + site) != 0xE8 {
+      serial-line(port, "  SCI: DENIED invalid import opcode")
+      return -1
+    }
     let name = load-addr + load64(rec)
     if dyn-resolve-idx(name) < 0 {
       serial-write-cstr(port, "  SCI: DENIED unresolved import ")
@@ -750,11 +755,7 @@ fn sci-bind-imports(port: Int, load-addr: Int, domain: Int, entry: Int) -> Int {
     let site = load64(rec + 8)
     let idx = dyn-resolve-idx(name)
     dyn-map-provider(domain, idx)
-    // rel32 displacement relative to the next instruction (site + 5).
-    // Site offsets are manifest-relative (the 64-byte SCI v2 header precedes
-    // the code), and `entry` is the linked code start (base + 64), so
-    // entry + site is the call's virtual address — the same byte the store
-    // below patches through the kernel's identity map of `load-addr`.
+    // The site is code-relative. rel32 counts from the end of the call.
     let site-virt = entry + site
     store32(load-addr + SCI-V2-HEADER + site + 1, load64(dyn-fn-tab + idx * 8) - site-virt - 5)
     i = i + 1
