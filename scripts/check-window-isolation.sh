@@ -5,6 +5,12 @@ set -euo pipefail
 build=${BUILD_DIR:?build-images.sh output required}
 probe=$build/probe
 mkdir -p "$probe/components/desktop" "$probe/components/text" "$probe/protocol"
+renderer=()
+if [[ -n ${INUIT_PAYLOAD:-} ]]; then
+  python3 -B scripts/inuit_payload.py "$INUIT_PAYLOAD" "$probe/inuit.bin"
+  cmp "$build/inuit.bin" "$probe/inuit.bin"
+  renderer=("67:$probe/inuit.bin")
+fi
 cp components/text/text-{utf8,count,edit}.in "$probe/components/text/"
 cp protocol/*.in "$probe/protocol/"
 cp components/{ui-tokens,crepus-view,crepus-storage.generated}.in "$probe/components/"
@@ -167,5 +173,6 @@ python3 scripts/pack-spdp-sci.py --profile editor "$probe/editor.sci" "$probe/ed
 python3 scripts/pack-sci-image.py "$build/kernel-standard.bin" "$probe/image.bin" \
   "7:$build/libspace.sci" "14:$build/appapi.sci" "49:$build/app-desktop.sci" "54:$probe/calc.sci" "55:$probe/radix.sci" \
   "56:$probe/clocks.sci" "57:$probe/calendar.sci" "58:$probe/reader.sci" "59:$probe/graph.sci" "60:$probe/hex.sci" "61:$probe/monitor.sci" \
-  "62:$probe/tasks.sci" "63:$probe/settings.sci" "64:$probe/terminal.sci" "65:$probe/files.sci" "66:$probe/editor.sci"
+  "62:$probe/tasks.sci" "63:$probe/settings.sci" "64:$probe/terminal.sci" "65:$probe/files.sci" "66:$probe/editor.sci" \
+  ${renderer[@]+"${renderer[@]}"}
 python3 scripts/check-desktop-shells.py --image "$probe/image.bin" --out-dir "$probe/screens" --window-probe

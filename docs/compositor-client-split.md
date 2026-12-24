@@ -112,13 +112,18 @@ the same trusted payload and CLI:
 
 ```sh
 export BUILD_DIR="$PWD/build/inuit-files"
-INUIT_PAYLOAD=../inuit/tools/inuit-payload/inuit-render-x86_64.json bash scripts/build-images.sh
+export INUIT_PAYLOAD=../inuit/tools/inuit-payload/inuit-render-x86_64.json
+bash scripts/build-images.sh
+bash scripts/check-window-isolation.sh
 python3 scripts/check-inuit-isolation.py
 python3 scripts/check-inuit-files.py --image "$BUILD_DIR/standard.bin" \
   --inuit ../inuit/target/debug/inuit --out-dir "$BUILD_DIR/files-screens"
 ```
 
-Only the opt-in standard image carries boot record 67. The supervisor maps
+With `INUIT_PAYLOAD` set, the window isolation probe checks the renderer
+against the build's `inuit.bin` before packing boot record 67. Without it,
+the probe ignores leftover renderer files. The minimal image omits Inuit.
+The supervisor maps
 the renderer RX and its descriptor and SpaceGeist font read-only and NX in
 Files. It clears the private 8 MiB scratch arena and tile page on revocation.
 The renderer runs at CPL3 with Files' existing memory and display grants and
