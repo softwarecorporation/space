@@ -124,14 +124,32 @@ fn domain-release-entry-page(pml4: Int, virt: Int) -> void {
   return
 }
 
-// Exclusive user trees own all intermediate tables, never the borrowed
-// image, library or supervisor leaves. Shared identity clones cannot use this.
-fn domain-free-user-tables(table: Int, level: Int) -> void {
+// A normal identity clone copies directories but borrows already split PTs.
+// Detach these before installing any session mappings or freeing the tree.
+fn domain-own-split-tables(domain: Int) -> void {
+  let root = load64(domain-table + domain * 24)
+  let pdpt = load64(root) & PAGE-ADDRESS-MASK
+  for j in 0..4 {
+    let pd = load64(pdpt + j * 8) & PAGE-ADDRESS-MASK
+    for i in 0..512 {
+      let entry = load64(pd + i * 8)
+      if (entry & 0x81) == 1 {
+        let copy = frame-alloc()
+        mem-copy64(copy, entry & PAGE-ADDRESS-MASK, 512)
+        store64(pd + i * 8, copy | (entry & (-1 ^ PAGE-ADDRESS-MASK)))
+      }
+    }
+  }
+  return
+}
+
+// Only private trees own every intermediate table. Leaves may be borrowed.
+fn domain-free-private-tables(table: Int, level: Int) -> void {
   if level > 1 {
     for i in 0..512 {
       let entry = load64(table + i * 8)
       if (entry & 0x81) == 1 {
-        domain-free-user-tables(entry & PAGE-ADDRESS-MASK, level - 1)
+        domain-free-private-tables(entry & PAGE-ADDRESS-MASK, level - 1)
       }
     }
   }
@@ -139,7 +157,7 @@ fn domain-free-user-tables(table: Int, level: Int) -> void {
   return
 }
 
-fn domain-release-user(domain: Int) -> void {
+fn domain-release-private(domain: Int) -> void {
   if domain <= 0 || domain != domain-count - 1 || domain == domain-current { return }
   let record = domain-table + domain * 24
   let pml4 = load64(record)
@@ -147,7 +165,7 @@ fn domain-release-user(domain: Int) -> void {
   store64(record + 8, DOMAIN-FREE)
   store64(record + 16, -1)
   domain-count = domain
-  domain-free-user-tables(pml4, 4)
+  domain-free-private-tables(pml4, 4)
   return
 }
 

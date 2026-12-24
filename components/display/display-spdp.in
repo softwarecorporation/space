@@ -25,10 +25,12 @@ var dsp-msg: Int = 0
 fn dsp-surface-size() -> Int { return 48 }
 
 fn dsp-init() -> void {
-  dsp-surfaces = alloc(DSP-MAX-SURFACES * dsp-surface-size())
-  dsp-pools = alloc(DSP-MAX-POOLS * 8)
-  dsp-pool-sizes = alloc(DSP-MAX-POOLS * 8)
-  dsp-msg = alloc(SPDP-MSG-SIZE)
+  if dsp-surfaces == 0 {
+    dsp-surfaces = alloc(DSP-MAX-SURFACES * dsp-surface-size())
+    dsp-pools = alloc(DSP-MAX-POOLS * 8)
+    dsp-pool-sizes = alloc(DSP-MAX-POOLS * 8)
+    dsp-msg = alloc(SPDP-MSG-SIZE)
+  }
   let i = 0
   while i < DSP-MAX-POOLS {
     store64(dsp-pools + i * 8, 0)

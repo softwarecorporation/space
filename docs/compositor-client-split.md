@@ -735,8 +735,8 @@ one input domain/word ring and one client domain/frame ring/pixel grant. Named
 kernel operations capture those known roles; every helper checks domain zero
 before snapshot selection/access. The ordinary current-record API remains and
 ordinary SPDP resume still rejects pending frames. Replacement and failures
-that return to the kernel domain retire the relevant snapshot; this does not
-reclaim domains or frames.
+that return to the kernel domain retire the relevant snapshot. Its pages
+remain live until the shell leaves the poll loop.
 
 The existing keyboard SEAT opcode now specifies four words:
 `[SPDP-OBJ-SEAT, SPDP-SEAT-KEYBOARD-KEY, kernel ticks, key | (state << 32)]`.
@@ -767,12 +767,34 @@ polls/key releases do not trigger another delivery. Actual Escape is delivered
 as one seat key: the client sends the existing surface/pool destroy messages.
 After validating both replies, the kernel verifies dead surface/detached pool,
 composites blue, retires its app snapshot in domain zero and checks a later
-delivery refuses without changing the drained ring or counters. Only then does
-it return to the shell. This is logical teardown, not domain/frame reclamation.
-Two distinct domain/ring identities, the trusted pixel grant and allocation
-counters remain unchanged after setup. The three-profile `check-sci-seat.py`
+delivery refuses without changing the drained ring or counters. Two distinct
+domain/ring identities, the trusted pixel grant and allocation counters stay
+fixed from setup through this check. The three-profile `check-sci-seat.py`
 gate exercises the actual snapshot/delivery code with guest-domain, stale-cap,
 dead-domain, pending/malformed-ring, no-consume, overconsume and no-replay controls.
 The old pixel proof and one-service input proof remain separate regressions.
 This is one fixed client recipient, not a focus manager, app isolation boundary,
 scheduler, authenticated multi-client seat or complete desktop environment.
+
+### The poll loop owns the retained endpoints
+
+For `input app` and `input sci`, returning from an entry suspends the endpoint.
+When the loop ends in domain zero, the shell detaches the borrowed pixel pool
+and releases the client before the input service. A refused second launch also
+unwinds the first. The loader clears resume authority, restores the realm link,
+revokes the private tail grant and returns the descriptor, heap, ring, optional
+pixel frame and page tables. The compositor reuses its fixed tables. The
+loader keeps the [SCI images](../sci-schema.md) and provider registry intact.
+
+These CPL0 clones copy already split page tables before mapping their own
+frames. The kernel uses physical ring and pixel addresses, so neither endpoint
+changes the root's shared-page mapping. This ownership rule does not apply to
+ordinary `runapp` history, asynchronous services or the separate `dsp sci`
+instance that accepts repeated destroy requests.
+
+`check-spdp-input.py` leaves two grants and two domains available in QEMU.
+It exercises five complete sessions, early Escape and two failed second
+launches with just one domain left. It then runs `input sci` in that last
+domain and checks that a preexisting root mapping still reads back correctly.
+It compares the shell checkpoint, object and grant counts, and unallocated
+heap bytes after warmup.

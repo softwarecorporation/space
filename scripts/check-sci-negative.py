@@ -37,6 +37,8 @@ names = [
     "dyn-register-image-exports",
     "sci-register-library",
     "sci-bind-imports",
+    "sci-sync-clear",
+    "sci-runtime-page",
     "sci-load-runtime-component",
     "sci-run-guest",
     "sci-load",
@@ -73,6 +75,7 @@ const SCI-V2-IMPORT-TABLE = 56;
 const SCI-V2-NAME-MAX = 255;
 const SCI-LIB-GRANTS = 0;
 const SCI-GUEST-GRANTS = 1;
+const SCI-SESSION = 2;
 const DYN-MAX-EXPORTS = 8;
 const COMP-HEAP-VIRT = 0x50000000;
 const COMP-HEAP-SIZE = 4096;
@@ -151,7 +154,8 @@ fn store32(p: Int, v: Int) -> Void {
 fn alloc(n: Int) -> Int { let p = heap; heap += n; return p; }
 fn frame-alloc() -> Int { return alloc(64); }
 fn frame-free(p: Int) -> Void { return; }
-fn domain-release-user(d: Int) -> Void { domain-count = d; return; }
+fn domain-own-split-tables(d: Int) -> Void { return; }
+fn domain-release-private(d: Int) -> Void { domain-count = d; return; }
 fn cap-memory() -> Int { return 4; }
 fn cap-display() -> Int { return 16; }
 fn component-register(name: Int, entry: Int, req: Int) -> Int { active-comps += 1; return alloc(64); }

@@ -766,7 +766,11 @@ fn sci-bind-imports(port: Int, load-addr: Int, domain: Int, entry: Int) -> Int {
   return 0
 }
 
-fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int, sync: Int, args: Int) -> Int {
+// The input session owns its endpoints until the outer poll loop returns.
+// Unlike runapp history, these records never escape to another shell command.
+const SCI-SESSION = 2
+
+fn sci-sync-clear() -> void {
   sci-sync-ring-unit = 4
   sci-sync-page = 0
   sci-sync-domain = 0
@@ -780,6 +784,47 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
   sci-sync-info = 0
   sci-sync-cap = -1
   sci-sync-object = 0
+  return
+}
+
+fn sci-runtime-page(domain: Int, virt: Int, sync: Int) -> Int {
+  if sync != SCI-SESSION { return domain-create-shared-page(0, domain, virt, virt) }
+  // The poll loop uses the physical address. Do not replace a root alias
+  // that would survive this session or overwrite the other endpoint's ring.
+  let page = frame-alloc()
+  domain-map-user-data(domain, virt, page)
+  return page
+}
+
+fn sci-session-release(domain: Int, info: Int, previous: Int) -> Int {
+  if domain-get-current() != 0 || domain <= 0 || domain != domain-count - 1 { return 0 }
+  let record = domain-table + domain * 24
+  let cap = load64(record + 16)
+  if cap < 0 || cap != cap-count - 1 { return 0 }
+  let component = load64(cap-table-base + cap * 16)
+  if component == 0 || component + 64 != obj-arena-next || load64(component + 40) != domain { return 0 }
+  if load64(component + 56) != 3 || load64(root-realm + 24) != component { return 0 }
+  // Never use client-writable descriptor fields to decide which pages to free.
+  sci-sync-clear()
+  obj-link(root-realm, previous)
+  cap-revoke(cap)
+  cap-count = cap
+  let root = load64(record)
+  for i in 0..(COMP-HEAP-SIZE / 4096) {
+    domain-release-entry-page(root, COMP-HEAP-VIRT + i * 4096)
+  }
+  domain-release-entry-page(root, COMP-SHARED-VIRT)
+  if (load64(component + 24) & (cap-memory() | cap-display())) == (cap-memory() | cap-display()) {
+    domain-release-entry-page(root, COMP-PIXEL-VIRT)
+  }
+  frame-free(info)
+  domain-release-private(domain)
+  component-unregister(component)
+  return 1
+}
+
+fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int, sync: Int, args: Int) -> Int {
+  sci-sync-clear()
   serial-write-cstr(port, "  SCI: loading ")
   serial-line(port, name)
   if load-addr == 0 {
@@ -826,9 +871,11 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
   if domain <= 0 {
     serial-line(port, "  SCI: domain_create failed")
     cap-revoke(cap-idx)
+    if sync == SCI-SESSION { cap-count = cap-idx }
     component-unregister(component)
     return -1
   }
+  if sync == SCI-SESSION { domain-own-split-tables(domain) }
   domain-set-cap(domain, cap-idx)
   serial-line(port, "  SCI: domain created")
   let virt-load = entry - header
@@ -841,14 +888,17 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
   serial-line(port, "  SCI: image mapped")
 
   // Bind imports before the component ever runs (SCI v2 dynamic linking).
-  if sci-bind-imports(port, load-addr, domain, entry) != 0 {
-    cap-revoke(cap-idx)
-    component-unregister(component)
-    return -1
-  }
+  let bound = sci-bind-imports(port, load-addr, domain, entry)
   // Chained dynamic modules: this component's exports become importable.
-  if magic == SCI-MAGIC-V2 && dyn-register-image-exports(port, load-addr, entry, image-size) != 0 {
+  if bound == 0 && magic == SCI-MAGIC-V2 {
+    bound = dyn-register-image-exports(port, load-addr, entry, image-size)
+  }
+  if bound != 0 {
     cap-revoke(cap-idx)
+    if sync == SCI-SESSION {
+      domain-release-private(domain)
+      cap-count = cap-idx
+    }
     component-unregister(component)
     return -1
   }
@@ -864,7 +914,7 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
   serial-line(port, "  SCI: heap mapped")
 
   // Create a cross-domain shared page and initialize it as a ring channel.
-  let shared = domain-create-shared-page(0, domain, COMP-SHARED-VIRT, COMP-SHARED-VIRT)
+  let shared = sci-runtime-page(domain, COMP-SHARED-VIRT, sync)
   store64(shared + 0, 0)   // head
   store64(shared + 8, 0)   // tail
   store64(shared + 16, 508)  // capacity
@@ -874,7 +924,7 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
 
   let pixel = 0
   if (required & (cap-memory() | cap-display())) == (cap-memory() | cap-display()) {
-    pixel = domain-create-shared-page(0, domain, COMP-PIXEL-VIRT, COMP-PIXEL-VIRT)
+    pixel = sci-runtime-page(domain, COMP-PIXEL-VIRT, sync)
     if pixel == 0 { return -1 }
   }
 
@@ -882,7 +932,8 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
   // shared page@32, domain@40, console size@48/56, args string@64. The
   // args pointer targets memory owned by the caller (empty string when
   // the launcher passes none).
-  let cap-info = alloc(96)
+  let cap-info = 0
+  if sync == SCI-SESSION { cap-info = frame-alloc() } else { cap-info = alloc(96) }
   store64(cap-info + 0, required)
   store64(cap-info + 8, 0)
   store64(cap-info + 16, COMP-HEAP-VIRT)
@@ -894,7 +945,10 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
   store64(cap-info + 64, args)
   sci-display-cap-info(cap-info, pixel)
 
-  component-publish(component, domain)
+  if sync == SCI-SESSION {
+    // Session names are static literals, never the shell's mutable buffer.
+    store64(component + 40, domain)
+  } else { component-publish(component, domain) }
   obj-link(root-realm, component)
   serial-write-cstr(port, "  SCI: starting ")
   serial-line(port, name)
@@ -1408,7 +1462,7 @@ fn sci-load(port: Int, load-addr: Int) -> Int {
   } else {
     domain-set-cap(domain, cap-idx)
     status = sci-run-guest(port, load-addr, component, domain, header)
-    domain-release-user(domain)
+    domain-release-private(domain)
   }
   // Synchronous, serial-only entry cannot mint grants or publish a handle.
   // Retire only this private tail slot, never a general revoked capability.

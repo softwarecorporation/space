@@ -7,6 +7,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import struct
 import subprocess
@@ -178,7 +179,28 @@ with (out / "qemu.log").open("w") as log:
             (out / "serial.log").write_bytes(data)
             assert marker.encode() in data[start:], data[-3000:]
 
-        wait("space interactive shell")
+        def command(text):
+            start = len(data)
+            serial.sendall(text + b"\n")
+            wait("space> ", start)
+            return bytes(data[start:])
+
+        wait("space> ")
+        # Keep only the two slots needed by the suspended input/client pair.
+        caps = int(re.search(rb"caps (0x[0-9a-f]+)", command(b"status"))[1], 16)
+        for _ in range(62 - caps):
+            assert b"cap OK" in command(b"cap")
+        for _ in range(62):
+            if b"total 0x000000000000003e" in command(b"domain"):
+                break
+        else:
+            raise AssertionError("expected two free domains")
+        # Exercise a pre-split root mapping. A shallow clone must not free
+        # the root's borrowed PT when its own tables are recycled.
+        mapped = command(b"map")
+        assert b"readback 0x00000000cafebabe" in mapped, mapped
+        graph = command(b"snapshot")
+        counts = command(b"status")
         serial.sendall(b"input app\n")
         wait("seat: two SCI endpoints ready")
 
@@ -234,6 +256,55 @@ with (out / "qemu.log").open("w") as log:
             and data.count(b"SCI: loading seat-client") == 1
         )
         assert data.count(b"SCI: domain created") == 2
+        wait("space> ", start)
+        assert command(b"status") == counts, data[-600:]
+        assert command(b"snapshot") == graph, data[-600:]
+        memory = command(b"mem")
+        assert b"kernel heap unallocated:" in memory
+        # Abort while both endpoints are suspended, before the expected keys.
+        start = len(data)
+        serial.sendall(b"input app\n")
+        wait("seat: two SCI endpoints ready", start)
+        monitor.sendall(b"sendkey esc 20\n")
+        wait("seat: SCI proof failed", start)
+        wait("space> ", start)
+        assert command(b"status") == counts and command(b"snapshot") == graph
+        assert command(b"mem") == memory
+        for cycle in range(4):
+            start = len(data)
+            serial.sendall(b"input app\n")
+            wait("seat: two SCI endpoints ready", start)
+            for key, code in [("a", 97), ("b", 98)]:
+                mark = len(data)
+                monitor.sendall(f"sendkey {key} 20\n".encode())
+                wait(f"seat: client pixels updated for key {code}\n", mark)
+            monitor.sendall(b"sendkey esc 20\n")
+            wait("seat: Escape close blue, app retired, no replay PASS", start)
+            wait("space> ", start)
+            assert data[start:].count(b"SCI: domain created") == 2
+            assert command(b"status") == counts and command(b"snapshot") == graph
+            assert command(b"mem") == memory, (cycle, data[-600:])
+        # A refused second endpoint must unwind the already suspended first.
+        assert b"total 0x000000000000003f" in command(b"domain")
+        memory = command(b"mem")
+        for _ in range(2):
+            refused = command(b"input app")
+            assert b"domain_create failed" in refused and b"seat: SCI proof failed" in refused, refused
+            assert refused.count(b"SCI: domain created") == 1
+            assert command(b"status") == counts and command(b"snapshot") == graph
+            assert command(b"mem") == memory
+        # Reuse that last domain for a real single-service session.
+        start = len(data)
+        serial.sendall(b"input sci\n")
+        wait("input: retained SCI ready", start)
+        monitor.sendall(b"sendkey esc 20\n")
+        wait("input: exactly-once, same domain/page, allocation counters unchanged PASS", start)
+        wait("space> ", start)
+        assert command(b"status") == counts and command(b"snapshot") == graph
+        assert command(b"mem") == memory
+        saved = command(b"peek 40000000")
+        assert b"[0x0000000040000000] = 0x00000000cafebabe" in saved, saved
+        print("PASS: five sessions, early Escape, two partial launches and single-service recovery restored graph, grants and heap")
     finally:
         (out / "serial.log").write_bytes(data)
         if serial:
