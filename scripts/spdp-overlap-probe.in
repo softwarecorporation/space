@@ -1,0 +1,46 @@
+package space.kernel
+
+import "../kernel/kernel-root.in"
+
+// Test-only boot entry. Each producer has its own pool and source stride.
+fn overlap-layer(x: Int, y: Int, w: Int, h: Int, color: Int) -> void {
+  let id = dsp-create-surface()
+  dsp-shm-create-pool(id, w * h * 4)
+  let pixels = load64(dsp-pools + id * 8)
+  for row in 0..h {
+    for col in 0..w { store32(pixels + (row * w + col) * 4, color + (row << 8) + col) }
+  }
+  dsp-surface-attach(id, id << 32)
+  dsp-surface-geometry(id, (x << 48) | (y << 32) | (w << 16) | h)
+  dsp-surface-commit(id)
+  return
+}
+
+fn overlap-frame(name: Int) -> void {
+  dsp-composite()
+  serial-line(com1(), name)
+  serial-read(com1())
+  return
+}
+
+fn overlap-entry(mb: Int) -> Int {
+  serial-init(com1())
+  discover-memory(mb)
+  if fb-init-vga(mb) != 0 { return -1 }
+  dsp-init()
+  overlap-layer(1840, 1042, 96, 48, 0x00A020)
+  overlap-layer(1860, 1030, 80, 64, 0xE01010)
+  overlap-layer(1888, 1060, 44, 28, 0x2030C0)
+  // Straddle the edge between the middle producer and the foreground.
+  dsp-mouse-x = 1888
+  dsp-mouse-y = 1069
+  overlap-frame("stacked")
+  dsp-handle-msg(SPDP-OBJ-SURFACE, SPDP-SURFACE-DESTROY, 1, 0, com1())
+  dsp-handle-msg(SPDP-OBJ-SHM, SPDP-SHM-POOL-DESTROY, 1, 0, com1())
+  dsp-mouse-x = 40
+  dsp-mouse-y = 40
+  overlap-frame("middle gone")
+  dsp-handle-msg(SPDP-OBJ-SHM, SPDP-SHM-POOL-DESTROY, 2, 0, com1())
+  overlap-frame("foreground gone")
+  return 0
+}

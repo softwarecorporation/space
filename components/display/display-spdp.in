@@ -16,8 +16,6 @@ var dsp-pool-sizes: Int = 0
 var dsp-mouse-x: Int = 0
 var dsp-mouse-y: Int = 0
 var dsp-running: Int = 0
-var dsp-prev-cx: Int = 0
-var dsp-prev-cy: Int = 0
 var dsp-msg: Int = 0
 
 // Surface record (48 bytes):
@@ -123,17 +121,9 @@ fn dsp-composite() -> void {
     i = i + 1
   }
 
+  // The full repaint already restored the layers under the previous cursor.
   dsp-draw-cursor()
   fb-publish(0, 0, fb-width, fb-height)
-  return
-}
-
-fn dsp-clear-cursor() -> void {
-  let x = dsp-prev-cx
-  let y = dsp-prev-cy
-  let cs = 8
-  fb-fill-rect(x - cs, y - 1, cs * 2 + 1, 3, 0x00000080)
-  fb-fill-rect(x - 1, y - cs, 3, cs * 2 + 1, 0x00000080)
   return
 }
 
@@ -142,9 +132,6 @@ fn dsp-draw-cursor() -> void {
   let cy = 8
   let x = dsp-mouse-x
   let y = dsp-mouse-y
-  dsp-clear-cursor()
-  dsp-prev-cx = x
-  dsp-prev-cy = y
   let i = 0
   while i < cx * 2 + 1 {
     let px = x - cx + i

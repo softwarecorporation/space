@@ -442,6 +442,13 @@ including a repeated destroy request. `check-spdp-lifetime.py` executes actual
 handler/state functions under all profiles with dead-slot, invalid-ID,
 other-surface and reattachment controls.
 
+The full SPDP repaint draws surviving surfaces in creation order, then draws
+the cursor once. Erasing the previous cursor after this pass would overwrite
+live pixels. `check-spdp-composite.sh` also boots a test entry with three
+independent pools clipped at the right and bottom edges. It compares the full
+QEMU scanout before and after removing the middle surface and then detaching
+the foreground pool. This checks stacking, not isolation between clients.
+
 ### Checked presentation of one client-owned backing
 
 The legacy compositor and the single-owner model share the 32-bit-pixel extent
