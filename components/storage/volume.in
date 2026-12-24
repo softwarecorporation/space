@@ -1001,9 +1001,15 @@ fn vol-spaciousfs-pwrite(path: Int, buf: Int, count: Int, offset: Int) -> Int {
     return -1
   }
   let old-size = load64(addr + SF-IN-SIZE)
+  if old-size < 0 || (load32(addr + SF-IN-INLINE) != 0 && old-size > SF-INLINE-MAX) {
+    return -1
+  }
   let end = offset + count
-  if end > old-size {
+  if offset > old-size {
     let hole-buf = alloc(SF-BLOCK-SIZE)
+    if hole-buf == 0 {
+      return -1
+    }
     vol-sf-zero-block(hole-buf)
     let pos = old-size
     while pos < offset {
@@ -1049,14 +1055,27 @@ fn vol-spaciousfs-pwrite(path: Int, buf: Int, count: Int, offset: Int) -> Int {
     let pos = offset + n
     let fbn = pos / SF-BLOCK-SIZE
     let bno = vol-sf-inode-block(ino, fbn)
-    if bno < 0 {
+    // A zero slot is unallocated. Block zero holds the superblock.
+    if bno <= 0 {
       bno = vol-sf-alloc-block()
       if bno < 0 {
         return -1
       }
-      vol-sf-set-inode-block(ino, fbn, bno)
-      vol-sf-zero-block(vol-sf-block-buf)
-      vol-sf-write-block(bno, vol-sf-block-buf)
+      if load32(addr + SF-IN-INLINE) != 0 {
+        // Promote only after allocation succeeds; inline bytes share the pointer slots.
+        let i = 0
+        while i < old-size {
+          store8(vol-sf-block-buf + i, load8(addr + SF-IN-DIRECT + i))
+          i = i + 1
+        }
+        vol-sf-write-block(bno, vol-sf-block-buf)
+        mem-fill64(addr + SF-IN-DIRECT, 0, SF-INODE-DIRECT)
+        store32(addr + SF-IN-INLINE, 0)
+      }
+      if vol-sf-set-inode-block(ino, fbn, bno) != 0 {
+        vol-sf-free-block(bno)
+        return -1
+      }
     }
     vol-sf-read-block(bno, vol-sf-block-buf)
     let off = pos & (SF-BLOCK-SIZE - 1)
@@ -1134,12 +1153,15 @@ fn vol-spaciousfs-write(path: Int, buf: Int, size: Int) -> Int {
   while n < size {
     let fbn = n / SF-BLOCK-SIZE
     let bno = vol-sf-inode-block(ino, fbn)
-    if bno < 0 {
+    if bno <= 0 {
       bno = vol-sf-alloc-block()
       if bno < 0 {
         return -1
       }
-      vol-sf-set-inode-block(ino, fbn, bno)
+      if vol-sf-set-inode-block(ino, fbn, bno) != 0 {
+        vol-sf-free-block(bno)
+        return -1
+      }
     }
     vol-sf-read-block(bno, vol-sf-block-buf)
     let off = n & (SF-BLOCK-SIZE - 1)
