@@ -313,7 +313,7 @@ bash scripts/check-spdp-protocol.sh    # SPDP wire-format / parser contract
 bash scripts/check-audit-fixes.sh     # kernel-audit hardening assertions
 bash scripts/check-linux-elf.sh       # Linux ELF personality
 bash scripts/check-volume-deep-soak.sh # Volume RPC: fill NVMe backing, retry, reclaim and verify across two remounts
-python3 scripts/check-volume-interrupt.py # Kill QEMU during inline promotion and verify acknowledged bytes on restart
+python3 scripts/check-volume-interrupt.py # Interrupt promotion and deletion; verify restart and block reuse
 bash scripts/check-fs-dirs.sh         # mkdir/rmdir/mv/rm full coverage
 bash scripts/check-personalities.sh   # Linux/Windows/Darwin personalities
 bash scripts/check-darwin-macho.sh    # trusted in-place Mach-O fixture

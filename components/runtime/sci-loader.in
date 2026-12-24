@@ -970,6 +970,7 @@ fn sci-volume-nvme-flush(heap-frames: Int) -> Int {
   // an interrupted inline promotion replaces acknowledged bytes with stale data.
   let previous = heap-frames + COMP-HEAP-SIZE / 4096 * 8
   let bitmap = load64(heap-frames + 24)
+  let releasing = 0
   let first = 1
   while first >= 0 {
     let i = 0
@@ -978,6 +979,20 @@ fn sci-volume-nvme-flush(heap-frames: Int) -> Int {
       let added = load8(bitmap + byte) & (255 ^ load8(previous + byte))
       if ((added >> (i & 7)) & 1) == first {
         mem-copy64(storage-data-page, load64(heap-frames + (i + 2) * 8), 512)
+        // Reserve new blocks now, but keep old ones allocated until the inode
+        // and directory no longer reference them. A crash can only leak a bit.
+        if i == 1 {
+          let j = 0
+          while j < 32 {
+            let bits = load8(bitmap + j)
+            let reserved = bits | load8(previous + j)
+            if reserved != bits {
+              store8(storage-data-page + j, reserved)
+              releasing = 1
+            }
+            j = j + 1
+          }
+        }
         if nvme-write(VOLUME-NVME-LBA + i * 8, 8, storage-data-page) != 0 {
           return -1
         }
@@ -985,6 +1000,10 @@ fn sci-volume-nvme-flush(heap-frames: Int) -> Int {
       i = i + 1
     }
     first = first - 1
+  }
+  if releasing != 0 {
+    mem-copy64(storage-data-page, bitmap, 512)
+    if nvme-write(VOLUME-NVME-LBA + 8, 8, storage-data-page) != 0 { return -1 }
   }
   mem-copy64(previous, bitmap, 4)
   return 0

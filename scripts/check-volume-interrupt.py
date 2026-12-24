@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stop QEMU at actual NVMe write boundaries during inline-to-block promotion."""
+"""Stop QEMU at actual NVMe write boundaries during promotion and deletion."""
 from contextlib import contextmanager
 import os
 from pathlib import Path
@@ -44,6 +44,9 @@ def request(client, image, cut):
             raise EOFError('short NBD write')
         if cut == 'before-data' and block.startswith(new):
             raise Cut(offset)
+        inode_write = bitmap_offset + 3 * 4096 <= offset < bitmap_offset + 19 * 4096 and data != block
+        if cut == 'before-unlink' and inode_write:
+            raise Cut(offset)
         image.seek(offset)
         if image.write(block) != size:
             raise IOError('short backing write')
@@ -52,6 +55,10 @@ def request(client, image, cut):
         if cut == 'after-bitmap' and offset == bitmap_offset and data != block:
             raise Cut(offset)
         if cut == 'after-inode' and old in data and old not in block:
+            raise Cut(offset)
+        if cut == 'cleared-inode' and inode_write:
+            raise Cut(offset)
+        if cut == 'removed-name' and b'victim' in data and b'victim' not in block:
             raise Cut(offset)
         data = b''
     client.sendall(struct.pack('>IIQ', 0x67446698, 0, tag) + data)
@@ -158,15 +165,52 @@ def check_ownership(disk):
     print('PASS: retained detached direct and indirect owners; refused ambiguous backing unchanged')
 
 
+def seed(disk):
+    with disk.open('xb') as image:
+        image.truncate(64 << 20)
+    subprocess.run([sys.executable, scripts / 'check-volume-preservation.sh', '--seed', disk],
+                   check=True, stdout=subprocess.DEVNULL)
+
+
+def check_delete(disk, point):
+    seed(disk)
+    missing = b'  cat: file not found'
+    try:
+        with boot(disk, 'delete-' + point, interrupt=True) as run:
+            run(b'write guard ' + guard, b'  written')
+            baseline = bitmap(disk)
+            run(b'write victim ' + new, b'  written')
+            occupied = bitmap(disk)
+            run(b'rm victim', b'  deleted', point)
+            if point != 'acknowledged':
+                raise AssertionError(f'{point}: missed delete interruption')
+    except Cut as stopped:
+        print(f'delete-{point}: killed QEMU at byte {stopped}', flush=True)
+    with boot(disk, f'delete-{point}-restart') as run:
+        run(b'cat guard', guard)
+        if point == 'before-unlink':
+            run(b'cat victim', new)
+            run(b'rm victim', b'  deleted')
+        run(b'cat victim', missing)
+        if bitmap(disk) != baseline:
+            raise AssertionError('deleted block not recovered')
+        run(b'write replacement ' + probe, b'  written')
+        run(b'cat victim', missing)
+        run(b'cat replacement', probe)
+        run(b'cat guard', guard)
+        if bitmap(disk) != occupied:
+            raise AssertionError('replacement did not reuse the deleted block')
+    print(f'PASS: delete-{point}', flush=True)
+
+
 subprocess.run(['bash', scripts / 'build-runtime-components.sh'], check=True,
                env=dict(os.environ, BUILD_DIR=str(build)), stdout=subprocess.DEVNULL)
 with tempfile.TemporaryDirectory(dir=build) as temp:
+    for point in ('after-bitmap', 'cleared-inode', 'removed-name', 'before-unlink', 'acknowledged'):
+        check_delete(Path(temp) / f'del-{point}.img', point)
     for point in ('after-bitmap', 'before-data', 'after-data', 'after-inode', 'acknowledged'):
         disk = Path(temp) / f'{point}.img'
-        with disk.open('xb') as image:
-            image.truncate(64 << 20)
-        subprocess.run([sys.executable, scripts / 'check-volume-preservation.sh', '--seed', disk],
-                       check=True, stdout=subprocess.DEVNULL)
+        seed(disk)
         # The oracle lives outside the VM and advances only on an exact shell acknowledgement.
         oracle = {}
         recovered = []

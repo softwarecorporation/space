@@ -151,10 +151,18 @@ ambiguous ownership, missing allocation bits and nonzero journal sequences
 before publishing any repair. The normal startup flush persists the rebuilt
 map without changing the v1 layout.
 
+Deletion clears the inode and directory entry before releasing the allocation
+bit. If QEMU stops before the inode write, the file survives. After that write,
+mount clears any remaining name for the free inode before another file can
+reuse its number. Volume validates directory entries after checking block
+ownership and refuses invalid references before flushing changes.
+
 The [QEMU interruption check](../scripts/check-volume-interrupt.py) stops
 five promotions on one disposable image after the bitmap write but before
 the inode write. Each restart must restore the exact pre-write bitmap and
-acknowledged bytes. A subsequent write must reuse the stranded block.
+acknowledged bytes. A subsequent write must reuse the stranded block. The
+check also interrupts deletion at the inode, directory and bitmap writes
+and checks that the removed name cannot read a replacement file.
 This check does not simulate torn sectors or device cache loss.
 
 ## Runtime state
