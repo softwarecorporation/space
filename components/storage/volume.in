@@ -40,7 +40,7 @@ const VOL-OFF-OPCODE = 16
 const VOL-OFF-STATUS = 24
 const VOL-OFF-ARG0 = 32   // flags / offset / handle
 const VOL-OFF-ARG1 = 40   // count / whence / result
-const VOL-OFF-ARG2 = 48   // fd / size
+const VOL-OFF-ARG2 = 48   // fd / size / rename source block on success
 const VOL-OFF-RESULT = 56
 const VOL-OFF-PATH0 = 256
 const VOL-OFF-PATH1 = 512
@@ -614,7 +614,7 @@ fn vol-sf-dir-add(dir-ino: Int, name: Int, entry-ino: Int, entry-type: Int) -> I
   return -1
 }
 
-// Remove an entry from directory `dir_ino`. Returns 0 on success.
+// Return the changed block so rename can persist the removal last.
 fn vol-sf-dir-remove(dir-ino: Int, name: Int) -> Int {
   let tmp = vol-tmp4
   let off = vol-sf-dir-find(dir-ino, name, tmp)
@@ -633,7 +633,7 @@ fn vol-sf-dir-remove(dir-ino: Int, name: Int) -> Int {
   }
   vol-sf-write-block(bno, vol-sf-block-buf)
   vol-sf-write-inode(dir-ino)
-  return 0
+  return bno
 }
 
 // SpaciousFS path resolution helpers.
@@ -642,7 +642,7 @@ fn vol-sf-dir-remove(dir-ino: Int, name: Int) -> Int {
 
 // Use the caller's buffer throughout: rename keeps its destination in B
 // while resolving the source in A. Never scan into the next RPC field.
-fn vol-sf-walk(path: Int, name: Int, want-parent: Int) -> Int {
+fn vol-sf-walk(path: Int, name: Int, want-parent: Int, excluded: Int) -> Int {
   let ino = load32(vol-sf-super + SF-SB-ROOT-INODE)
   if vol-sf-is-dir(ino) == 0 {
     return -1
@@ -664,6 +664,7 @@ fn vol-sf-walk(path: Int, name: Int, want-parent: Int) -> Int {
           return -1
         }
         ino = load32(vol-tmp4)
+        if ino == excluded { return -1 }
         len = 0
       }
       if c == 0 {
@@ -682,12 +683,12 @@ fn vol-sf-walk(path: Int, name: Int, want-parent: Int) -> Int {
 }
 
 fn vol-sf-lookup-path(path: Int) -> Int {
-  return vol-sf-walk(path, vol-name-a, 0)
+  return vol-sf-walk(path, vol-name-a, 0, -1)
 }
 
 // Resolve parent directory and final name. Returns parent inode, or -1.
 fn vol-sf-lookup-parent(path: Int, name-out: Int) -> Int {
-  return vol-sf-walk(path, name-out, 1)
+  return vol-sf-walk(path, name-out, 1, -1)
 }
 
 // SpaciousFS high-level file operations: init, format, create, read, write, delete, list.
@@ -744,9 +745,26 @@ fn vol-sf-claim-inode(addr: Int) -> Int {
   return vol-sf-claim-slots(vol-sf-mem-disk + indirect * SF-BLOCK-SIZE, SF-INODE-INDIRECT-COUNT, blocks - SF-INODE-DIRECT)
 }
 
+// Both parents of an interrupted move must reach root without the moved inode.
+fn vol-sf-rooted(parents: Int, parent: Int, moved: Int) -> Int {
+  let steps = 0
+  while parent != 0 {
+    if parent == moved || steps >= SF-DEFAULT-INODE-COUNT { return 0 }
+    let link = load32(parents + parent * 4)
+    if link == 0 { return 0 }
+    parent = link - 1
+    steps = steps + 1
+  }
+  return 1
+}
+
 // An interrupted unlink can leave a name pointing to a cleared inode. Remove
 // it before that number can be reused. Only walk blocks after ownership checks.
 fn vol-sf-recover-names(ino-count: Int) -> Int {
+  let parents = alloc(ino-count * 4)
+  mem-fill64(parents, 0, ino-count / 2)
+  let extra = 0
+  let second-parent = 0
   let ino = 0
   while ino < ino-count {
     let addr = vol-sf-inode-addr(ino)
@@ -765,6 +783,14 @@ fn vol-sf-recover-names(ino-count: Int) -> Int {
               mem-fill64(entry, 0, SF-DIR-ENTRY-SIZE / 8)
             } else if kind != load8(entry + 5) {
               return -1
+            } else if load32(parents + child * 4) == 0 {
+              store32(parents + child * 4, ino + 1)
+            } else {
+              // One serialized rename can leave two names for a single-link
+              // inode. Do not guess at hard links or multiple pending moves.
+              if extra != 0 || load32(vol-sf-inode-addr(child) + SF-IN-NLINK) != 1 { return -1 }
+              extra = entry
+              second-parent = ino
             }
           }
           off = off + SF-DIR-ENTRY-SIZE
@@ -773,6 +799,12 @@ fn vol-sf-recover-names(ino-count: Int) -> Int {
       }
     }
     ino = ino + 1
+  }
+  if extra != 0 {
+    let moved = load32(extra)
+    let first-parent = load32(parents + moved * 4) - 1
+    if vol-sf-rooted(parents, first-parent, moved) == 0 || vol-sf-rooted(parents, second-parent, moved) == 0 { return -1 }
+    mem-fill64(extra, 0, SF-DIR-ENTRY-SIZE / 8)
   }
   return 0
 }
@@ -1347,7 +1379,8 @@ fn vol-spaciousfs-rename(old-path: Int, new-path: Int) -> Int {
     return -1
   }
   let new-name = vol-name-b
-  let new-parent = vol-sf-lookup-parent(new-path, new-name)
+  // A destination below the source would detach the entire subtree.
+  let new-parent = vol-sf-walk(new-path, new-name, 1, old-ino)
   if new-parent < 0 {
     return -1
   }
@@ -1363,10 +1396,10 @@ fn vol-spaciousfs-rename(old-path: Int, new-path: Int) -> Int {
   if vol-sf-dir-add(new-parent, new-name, old-ino, old-type) != 0 {
     return -1
   }
-  vol-sf-dir-remove(old-parent, old-name)
+  let source = vol-sf-dir-remove(old-parent, old-name)
   store64(old-addr + SF-IN-MTIME, ticks)
   vol-sf-write-inode(old-ino)
-  return 0
+  return source
 }
 
 fn vol-spaciousfs-stat(path: Int, stat-buf: Int) -> Int {
@@ -1785,7 +1818,13 @@ fn volume-dispatch-once(page: Int) -> void {
     return
   }
   if op == VOLUME-OP-RENAME {
-    store64(page + VOL-OFF-RESULT, vol-spaciousfs-rename(path0, path1))
+    let source = vol-spaciousfs-rename(path0, path1)
+    if source < 0 {
+      store64(page + VOL-OFF-RESULT, -1)
+    } else {
+      store64(page + VOL-OFF-ARG2, source)
+      store64(page + VOL-OFF-RESULT, 0)
+    }
     return
   }
   if op == VOLUME-OP-LIST {

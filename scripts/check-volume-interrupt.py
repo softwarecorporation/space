@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stop QEMU at actual NVMe write boundaries during promotion and deletion."""
+"""Stop QEMU at actual NVMe write boundaries during promotion, deletion and moves."""
 from contextlib import contextmanager
 import os
 from pathlib import Path
@@ -59,6 +59,11 @@ def request(client, image, cut):
         if cut == 'cleared-inode' and inode_write:
             raise Cut(offset)
         if cut == 'removed-name' and b'victim' in data and b'victim' not in block:
+            raise Cut(offset)
+        if cut == 'first-name' and ((b'origin' in data and b'origin' not in block) or
+                                    (b'arrival' not in data and b'arrival' in block)):
+            raise Cut(offset)
+        if cut == 'last-name' and b'origin' in data and b'origin' not in block:
             raise Cut(offset)
         data = b''
     client.sendall(struct.pack('>IIQ', 0x67446698, 0, tag) + data)
@@ -203,9 +208,64 @@ def check_delete(disk, point):
     print(f'PASS: delete-{point}', flush=True)
 
 
+def check_move(disk, order, point):
+    seed(disk)
+    label = f'move-{order}-{point}'
+    try:
+        with boot(disk, label, interrupt=True) as run:
+            parents = (b'dst', b'src') if order == 'dst-first' else (b'src', b'dst')
+            for parent in parents:
+                run(b'mkdir ' + parent, b'  created')
+            if order == 'dst-first':
+                run(b'write dst/keep ' + old, b'  written')
+            run(b'write src/guard ' + guard, b'  written')
+            run(b'mkdir src/origin', b'  created')
+            run(b'write src/origin/item ' + new, b'  written')
+            if order == 'src-first':
+                run(b'write dst/keep ' + old, b'  written')
+            baseline = bitmap(disk)
+            target = b'src/arrival' if order == 'same' else b'dst/arrival'
+            move = b'mv src/origin ' + target
+            run(move, b'  renamed', point)
+            if point != 'acknowledged':
+                raise AssertionError(f'{label}: missed move interruption')
+    except Cut as stopped:
+        print(f'{label}: killed QEMU at byte {stopped}', flush=True)
+    missing = b'  cat: file not found'
+    rollback = point == 'first-name' and order in ('src-first', 'fresh')
+    # First-fit allocation sets the lowest clear bit for each new block.
+    committed = baseline | (baseline + 1) if order == 'fresh' else baseline
+    expected = baseline if rollback else committed
+    with boot(disk, label + '-restart') as run:
+        run(b'cat src/guard', guard)
+        if order in ('src-first', 'dst-first'):
+            run(b'cat dst/keep', old)
+        if bitmap(disk) != expected:
+            raise AssertionError(f'{label}: changed block ownership')
+        if rollback:
+            run(b'cat src/origin/item', new)
+            run(b'cat ' + target + b'/item', missing)
+            run(move, b'  renamed')
+        run(b'cat src/origin/item', missing)
+        run(b'cat ' + target + b'/item', new)
+        run(b'mv ' + target + b' ' + target + b'/loop', b'  mv: not found or destination exists')
+        run(b'write src/origin ' + probe, b'  written')
+    with boot(disk, label + '-again') as run:
+        run(b'cat src/origin', probe)
+        run(b'cat ' + target + b'/item', new)
+        run(b'cat src/guard', guard)
+        if bitmap(disk) != committed | (committed + 1):
+            raise AssertionError(f'{label}: unexpected allocation after reuse')
+    print(f'PASS: {label}', flush=True)
+
+
 subprocess.run(['bash', scripts / 'build-runtime-components.sh'], check=True,
                env=dict(os.environ, BUILD_DIR=str(build)), stdout=subprocess.DEVNULL)
 with tempfile.TemporaryDirectory(dir=build) as temp:
+    for order in ('src-first', 'dst-first', 'fresh', 'same'):
+        check_move(Path(temp) / f'{order}.img', order, 'first-name')
+    check_move(Path(temp) / 'last.img', 'fresh', 'last-name')
+    check_move(Path(temp) / 'done.img', 'src-first', 'acknowledged')
     for point in ('after-bitmap', 'cleared-inode', 'removed-name', 'before-unlink', 'acknowledged'):
         check_delete(Path(temp) / f'del-{point}.img', point)
     for point in ('after-bitmap', 'before-data', 'after-data', 'after-inode', 'acknowledged'):

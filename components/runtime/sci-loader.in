@@ -965,7 +965,7 @@ fn sci-volume-nvme-load(heap-frames: Int) -> Int {
   return 0
 }
 
-fn sci-volume-nvme-flush(heap-frames: Int) -> Int {
+fn sci-volume-nvme-flush(heap-frames: Int, source: Int) -> Int {
   // Write newly allocated blocks before publishing pointers to them. Otherwise
   // an interrupted inline promotion replaces acknowledged bytes with stale data.
   let previous = heap-frames + COMP-HEAP-SIZE / 4096 * 8
@@ -977,7 +977,7 @@ fn sci-volume-nvme-flush(heap-frames: Int) -> Int {
     while i < 256 {
       let byte = i >> 3
       let added = load8(bitmap + byte) & (255 ^ load8(previous + byte))
-      if ((added >> (i & 7)) & 1) == first {
+      if i != source && ((added >> (i & 7)) & 1) == first {
         mem-copy64(storage-data-page, load64(heap-frames + (i + 2) * 8), 512)
         // Reserve new blocks now, but keep old ones allocated until the inode
         // and directory no longer reference them. A crash can only leak a bit.
@@ -1000,6 +1000,11 @@ fn sci-volume-nvme-flush(heap-frames: Int) -> Int {
       i = i + 1
     }
     first = first - 1
+  }
+  // Publish the destination and its parent before dropping the old name.
+  if source >= 0 {
+    mem-copy64(storage-data-page, load64(heap-frames + (source + 2) * 8), 512)
+    if nvme-write(VOLUME-NVME-LBA + source * 8, 8, storage-data-page) != 0 { return -1 }
   }
   if releasing != 0 {
     mem-copy64(storage-data-page, bitmap, 512)
@@ -1112,7 +1117,7 @@ fn sci-volume-rpc(port: Int, load-addr: Int) -> Int {
   domain-switch(0)
   if write-rc != 0 || load64(COMP-SHARED-VIRT + 56) != 6 { return -1 }
   if nvme-ready != 0 {
-    if sci-volume-nvme-flush(heap-frames) != 0 { return -1 }
+    if sci-volume-nvme-flush(heap-frames, -1) != 0 { return -1 }
     serial-line(port, "volume: NVMe backing flushed")
   }
 
@@ -1166,7 +1171,12 @@ fn volume-rpc-call(op: Int, flush: Int) -> Int {
     return -1
   }
   if flush != 0 && nvme-ready != 0 && volume-heap-frames != 0 {
-    if sci-volume-nvme-flush(volume-heap-frames) != 0 {
+    let source = -1
+    if op == 12 && load64(volume-shared + 24) == 0 && load64(volume-shared + 56) == 0 {
+      source = load64(volume-shared + 48)
+      if source < 20 || source >= 256 { return -1 }
+    }
+    if sci-volume-nvme-flush(volume-heap-frames, source) != 0 {
       return -1
     }
   }
