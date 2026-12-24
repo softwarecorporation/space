@@ -104,7 +104,16 @@ sed '/^  let arg = load64(mail + 8)/a\
   if op == WINDOW-KEY && arg == 33 { store64(SW-ACCUM, load64(0x6D000040)); return 0 }
 ' components/desktop/window-clocks.in > "$probe/components/desktop/window-clocks.in"
 sed '/^fn radix-key(ch: Int)/a\
+  if ch == 35 || ch == 37 { store64(WINDOW-STATE + 512, ch); return }\
   if ch == 33 { store64(RADIX-VALUE, load64(0x6D000040)); return }
+/^  if op == WINDOW-DRAW { return window-commit/i\
+  let failure = load64(WINDOW-STATE + 512)\
+  if op == WINDOW-DRAW && failure != 0 {\
+    desk-fill(0, 0, w, h, 0xFF00FF)\
+    window-commit(w, h)\
+    if failure == 37 { store64(RADIX-VALUE, load64(0x6D000040)) }\
+    while failure == 35 { pause() }\
+  }
 ' components/desktop/desktop-radix.in > "$probe/components/desktop/desktop-radix.in"
 sed '/^fn calc-key(ch: Int)/a\
   if ch == 33 { store64(RESULT, load64(0x100000)); return }\

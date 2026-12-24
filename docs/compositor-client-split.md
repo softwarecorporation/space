@@ -267,6 +267,17 @@ stamp and Calculator keypad pixels stay identical. Clicking Calculator and
 entering `42` advance the count and change its display. After close, a
 preview read at `0x70001000` faults at CPL3 in each shell.
 
+With all domain slots occupied in Orbit, Base Converter covers parts of Files
+and Calculator. Its probe commits a magenta buffer during DRAW, then reads
+Calculator at `0x6D000040` or spins without returning. QEMU records the CPL3
+page fault or 50 timer interrupts in Base Converter. Both frames show
+“Unavailable” instead of magenta. System Monitor advances its frame count
+while it still lists the failed window. Closing restores the same 500 × 115
+pixels across both underlying clients. Calculator accepts new input and
+advances its DRAW count, and Base Converter reopens at zero after each failure.
+These checks exercise recovery after the activation ends, not simultaneous
+execution of the clients.
+
 In both shells the editor deletes `é` from `aébc`, saves `abc` by pointer,
 and fails to save on an unrelated key, an embedded NUL or an oversized reply.
 Reading Terminal at `0x65000040` faults at CPL3. Reopening restores the saved
