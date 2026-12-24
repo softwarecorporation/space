@@ -126,7 +126,8 @@ Within that single connection, short reads retain the unread suffix. `bash scrip
 
 #### [Fixed for cooperative tasks] channel waiters overwrote each other
 The original one-slot registration stranded earlier senders and receivers.
-`chan-wait` and `chan-wake` now link blocked tasks in separate FIFO queues
+Channels own the ring and supply two opaque queue words. The scheduler's
+`thr-wait-on` and `thr-wake-one` link blocked tasks in separate FIFO queues
 using 16 bytes per scheduler slot. This does not establish atomic registration
 under preemption or cancellation when a channel closes.
 

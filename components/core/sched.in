@@ -11,50 +11,11 @@ var ctxsw: Int = 0
 var kernel-slot: Int = 0
 var thread-sp: Int = 0
 var thread-state: Int = 0
-var thread-wait: Int = 0  // [channel queue address, next task] per cooperative task
+var thread-wait: Int = 0  // [queue address, next task] per cooperative task
 var thread-count: Int = 0
 var thread-max: Int = 0
 var current-task: Int = 0
 var thr-last: Int = 0
-var chan-free-list: Int = 0
-
-// Channel heap blocks carry a 16-byte header: [size][next_free].
-fn chan-alloc(n: Int) -> Int {
-  let aligned = (n + 15) & -16
-  let size = aligned + 16
-
-  let prev = 0
-  let curr = chan-free-list
-  while curr != 0 {
-    let block-size = load64(curr)
-    if block-size >= size {
-      let next-block = load64(curr + 8)
-      if prev == 0 {
-        chan-free-list = next-block
-      } else {
-        store64(prev + 8, next-block)
-      }
-      return curr + 16
-    }
-    prev = curr
-    curr = load64(curr + 8)
-  }
-
-  let p = alloc(size)
-  store64(p, size)
-  store64(p + 8, 0)
-  return p + 16
-}
-
-fn chan-heap-free(ptr: Int) -> void {
-  if ptr == 0 {
-    return
-  }
-  let block = ptr - 16
-  store64(block + 8, chan-free-list)
-  chan-free-list = block
-  return
-}
 
 fn thr-init(max: Int) -> void {
   thread-sp = alloc(max * 8)
@@ -119,6 +80,52 @@ fn thr-wake(tid: Int) -> void {
   if tid >= 0 && tid < thread-count {
     store64(thread-state + tid * 8, THR-RUNNABLE)
   }
+  return
+}
+
+// Callers supply one stable word per queue and recheck their condition on wake.
+// The word holds a circular FIFO's tail. A task can wait on only one queue.
+fn thr-wait-init(queue: Int) -> void {
+  store64(queue, -1)
+  return
+}
+
+fn thr-wait-tail(queue: Int) -> Int {
+  let tail = load64(queue)
+  if tail <= 0 || tail >= thread-count { return -1 }
+  if load64(thread-wait + tail * 16) != queue { return -1 }
+  return tail
+}
+
+fn thr-wait-on(queue: Int) -> void {
+  let tail = thr-wait-tail(queue)
+  let node = thread-wait + current-task * 16
+  store64(node, queue)
+  if tail == -1 {
+    store64(node + 8, current-task)
+  } else {
+    let link = thread-wait + tail * 16 + 8
+    store64(node + 8, load64(link))
+    store64(link, current-task)
+  }
+  store64(queue, current-task)
+  thr-block()
+  return
+}
+
+fn thr-wake-one(queue: Int) -> void {
+  let tail = thr-wait-tail(queue)
+  if tail == -1 { return }
+  let link = thread-wait + tail * 16 + 8
+  let head = load64(link)
+  let node = thread-wait + head * 16
+  if head == tail {
+    store64(queue, -1)
+  } else {
+    store64(link, load64(node + 8))
+  }
+  store64(node, 0)
+  thr-wake(head)
   return
 }
 

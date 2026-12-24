@@ -275,7 +275,8 @@ def main() -> int:
     chan_new = fn_body(channel, "chan-new") or ""
     check(
         "channel sender and receiver queues start empty",
-        "store64(c + 32, -1)" in chan_new and "store64(c + 40, -1)" in chan_new,
+        "thr-wait-init(c + 32)" in chan_new and "thr-wait-init(c + 40)" in chan_new
+        and "store64(queue, -1)" in (fn_body(sched, "thr-wait-init") or ""),
     )
     valid = fn_body(channel, "chan-valid") or ""
     check(

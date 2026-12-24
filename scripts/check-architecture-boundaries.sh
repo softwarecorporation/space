@@ -12,6 +12,13 @@ fail() {
 }
 
 sources=(components/*.in components/*/*.in kernel/*.in)
+if grep -nE 'thread-(wait|count|state|sp)|current-task|thr-wait-tail' components/core/channel.in; then
+  fail "channels must use scheduler wait queues, not task storage"
+fi
+if grep -nF 'chan-free-list' components/core/sched.in; then
+  fail "channel storage belongs in channel.in"
+fi
+
 if grep -nE 'store64\([^)]*cap-info \+ (0|8), (cap-count|cap-table-base)' \
   "${sources[@]}" >/dev/null; then
   fail "component startup ABI exposes the kernel capability table"
