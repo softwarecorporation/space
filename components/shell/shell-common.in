@@ -338,6 +338,23 @@ fn shell-strip-bg(port: Int) -> void {
   return
 }
 
+// The prompt runs one capture at a time. Keep its storage between commands,
+// but detach the serial sink before reporting results or writing a file.
+var shell-output: Int = 0
+
+fn shell-capture(port: Int, piped: Bool) -> Int {
+  if shell-output == 0 { shell-output = alloc(16384) }
+  redir-buf = shell-output
+  redir-pos = 0
+  redir-max = 16383
+  if piped { shell-try-captured(port, true) } else { shell-run-with-redir(port) }
+  let count = redir-pos
+  redir-buf = 0
+  redir-pos = 0
+  redir-max = 0
+  return count
+}
+
 fn shell-try-pipe(port: Int) -> Int {
   let i = 0
   while load8(line + i) != 0 {
@@ -364,16 +381,7 @@ fn shell-try-pipe(port: Int) -> Int {
         serial-line(port, "  pipe: right must be cat")
         return 1
       }
-      redir-buf = alloc(16384)
-      redir-pos = 0
-      redir-max = 16383
-      shell-try-captured(port, true)
-      store8(redir-buf + redir-pos, 0)
-      let pipe-pos = redir-pos
-      let pipe-buf = redir-buf
-      redir-buf = 0
-      redir-pos = 0
-      redir-max = 0
+      let pipe-pos = shell-capture(port, true)
       let out-path = 0
       let after-cat = line + right + 3
       if load8(after-cat) == 32 {
@@ -381,14 +389,17 @@ fn shell-try-pipe(port: Int) -> Int {
         while load8(fp) == 32 { fp = fp + 1 }
         if load8(fp) != 0 { out-path = fp }
       }
-      if out-path != 0 && load8(out-path) != 0 {
-        fs-write-file(shell-path(out-path), pipe-buf, pipe-pos)
-        serial-write-cstr(port, "  piped to ")
-        serial-line(port, out-path)
+      if out-path != 0 {
+        if fs-write-file(shell-path(out-path), shell-output, pipe-pos) == 0 {
+          serial-write-cstr(port, "  piped to ")
+          serial-line(port, out-path)
+        } else {
+          serial-line(port, "  pipe: write failed")
+        }
       } else {
         let k = 0
         while k < pipe-pos {
-          serial-put-real(port, load8(pipe-buf + k))
+          serial-put-real(port, load8(shell-output + k))
           k = k + 1
         }
       }
@@ -517,15 +528,8 @@ fn shell-try-redir(port: Int) -> Int {
         serial-line(port, "  usage: cmd > <path>")
         return 1
       }
-      redir-buf = alloc(16384)
-      redir-pos = 0
-      redir-max = 16383
-      shell-run-with-redir(port)
-      store8(redir-buf + redir-pos, 0)
-      let rc = fs-write-file(shell-path(line + path), redir-buf, redir-pos)
-      redir-buf = 0
-      redir-pos = 0
-      redir-max = 0
+      let count = shell-capture(port, false)
+      let rc = fs-write-file(shell-path(line + path), shell-output, count)
       if rc == 0 {
         serial-write-cstr(port, "  redirected to ")
         serial-write-cstr(port, line + path)
