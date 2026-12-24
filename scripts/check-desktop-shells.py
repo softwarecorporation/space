@@ -772,8 +772,8 @@ def check_shells(args, short_tiles, pressure=0):
         buf[0] = ""
         mon_cmd(mon, "sendkey down")
         wait_for(serial, buf, "ov=1 qs=0 cal=0 bar=1 q=2", timeout=5.0)
-        results = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-selected.png")
-        assert results.getpixel((960, 212)) == (66, 66, 72), "second result not selected"
+        # Both results share the same query marker. Wait for the Down frame.
+        shot("gnome-selected", lambda f: f.getpixel((960, 212)) == (66, 66, 72))
         send_and_wait_frame(b"\r", "ov=0 qs=0 cal=0 bar=1 q=0 focus=Text Editor")
         move(860, 400)
         new = shot("editor-new")

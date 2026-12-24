@@ -666,13 +666,17 @@ with (a.out / "qemu.log").open("w") as qlog:
         # A full-width query at 150% must scroll without clipping the caret.
         for _ in range(32):
             command("sendkey shift-w")
-        time.sleep(0.5)
-        full = capture("launcher-wide-query", 1280, 720)
         def caret(frame):
             return [x for x in range(332, 978) if all(
                 frame[(y * 1280 + x) * 3] > 230 for y in range(62, 86))]
         assert caret(px_720_launcher) == [333], 'missing scaled placeholder caret'
-        assert len(caret(full)) == 1 and caret(full)[0] > 940, 'wide search lost its trailing caret'
+        deadline = time.monotonic() + 10
+        while True:
+            positions = caret(capture("launcher-wide-query", 1280, 720))
+            if len(positions) == 1 and positions[0] > 940:
+                break
+            if time.monotonic() >= deadline:
+                raise AssertionError(f'wide search lost its trailing caret: {positions}')
         start = len(log)
         command("sendkey esc")
         wait("space: launcher dismissed", start)
