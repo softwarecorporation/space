@@ -240,6 +240,16 @@ exercise_apps() {
   run_cmd "cat proof" "$data"
   run_cmd "write proof recovered" "  written"
   run_cmd "cat proof" "recovered"
+  run_cmd "mem | cat" "  heap free:"
+  local before
+  before=$(grep -F 'kernel heap unallocated:' "$log" | tail -1)
+  run_cmd "mem | cat" "  heap free:"
+  [[ $(grep -F 'kernel heap unallocated:' "$log" | tail -1) == "$before" ]] || {
+    echo "FAIL ($tag): repeated pipe consumed heap" >&2; return 1
+  }
+  run_cmd "echo lost | cat /absent/child" "  pipe: write failed"
+  run_cmd "echo ok | cat proof" "  piped to proof"
+  run_cmd "cat proof" "ok"
 }
 
 expect_apps() {

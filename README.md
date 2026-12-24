@@ -232,7 +232,8 @@ preemption runs only during boot; `kernel-entry` stops it before the shell.
 
 Both boot prompts accept up to 254 printable ASCII bytes per command. On
 overflow they discard the whole line through Enter without executing it or
-adding it to history.
+adding it to history. Pipes and redirection share one 16 KiB capture buffer
+per prompt session. A pipe to a file reports success only after the write succeeds.
 
 Subsystem status is tracked in [`architecture.md`](architecture.md).
 The [capability architecture roadmap](docs/plans/2026-11-05-capability-architecture-roadmap.md)
