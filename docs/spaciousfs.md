@@ -157,12 +157,28 @@ mount clears any remaining name for the free inode before another file can
 reuse its number. Volume validates directory entries after checking block
 ownership and refuses invalid references before flushing changes.
 
+For rename, Volume returns the source directory block in the shared page's
+argument 2 on success. The loader checks its range and writes it last. A
+single-block rename changes both names together. Across blocks, a stop can
+leave both names, but cannot remove the source before publishing the target.
+Volume refuses a move into the source subtree.
+
+Volume serializes moves and creates no hard links. If two entries reference
+one single-link inode, mount keeps the first in parent inode and slot order.
+Either name can therefore survive an unacknowledged move. Both parents must
+reach root independently of that inode. Mount refuses multiple duplicates,
+other link counts on duplicates and ambiguous ancestry without writing.
+This rule cannot distinguish a stray second name from an interrupted move.
+
 The [QEMU interruption check](../scripts/check-volume-interrupt.py) stops
 five promotions on one disposable image after the bitmap write but before
 the inode write. Each restart must restore the exact pre-write bitmap and
 acknowledged bytes. A subsequent write must reuse the stranded block. The
 check also interrupts deletion at the inode, directory and bitmap writes
-and checks that the removed name cannot read a replacement file.
+and checks that the removed name cannot read a replacement file. Move cases
+cover both parent block orders, a new destination block and a shared block.
+They verify the nested payload and exact allocation map after restart, then
+reuse the source name and verify both files after a second restart.
 This check does not simulate torn sectors or device cache loss.
 
 ## Runtime state
