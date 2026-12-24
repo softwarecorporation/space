@@ -210,8 +210,20 @@ Direct `spaciousfs-write` replaces the entire file, including an empty file,
 and releases obsolete data and indirect blocks. `spaciousfs-pwrite` preserves
 the suffix on a short overwrite and zero-fills gaps. Direct growth checks free
 space before modifying existing bytes. Writes still happen in place, so an I/O
-failure can leave a partial update. Volume RPC still uses positional chunks
-and does not provide the same replacement semantics.
+failure can leave a partial update.
+
+Volume RPC uses positional writes. A short overwrite preserves the suffix
+even when the file occupies a data block and the new bytes fit inline.
+The loader sends the remaining byte count in argument 2 alongside each
+chunk. Before writing, Volume checks space for the pending range, including
+the first indirect table. A nonempty first write creates the name only if
+the parent can grow without consuming space needed for the file. Explicit
+create-on-open still creates an empty file. These capacity checks do not
+make a sequence of writes atomic across a device failure or restart.
+
+Run `bash scripts/check-volume-deep-soak.sh` to fill a disposable NVMe
+image, check failed first writes and overwrites after restart, then reclaim
+two blocks and verify both retries and all surviving payloads on a third boot.
 
 Run `bash scripts/check-spaciousfs-init.sh` for media preservation and
 `bash scripts/check-spaciousfs-ops.sh` for file operations and remounts.

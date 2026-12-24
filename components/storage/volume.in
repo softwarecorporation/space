@@ -40,7 +40,7 @@ const VOL-OFF-OPCODE = 16
 const VOL-OFF-STATUS = 24
 const VOL-OFF-ARG0 = 32   // flags / offset / handle
 const VOL-OFF-ARG1 = 40   // count / whence / result
-const VOL-OFF-ARG2 = 48   // fd / size / rename source block on success
+const VOL-OFF-ARG2 = 48   // fd / remaining write bytes / rename source block on success
 const VOL-OFF-RESULT = 56
 const VOL-OFF-PATH0 = 256
 const VOL-OFF-PATH1 = 512
@@ -366,6 +366,17 @@ fn vol-sf-block-used(bno: Int) -> Int {
   return 0
 }
 
+fn vol-sf-has-space(needed: Int) -> Int {
+  let bno = load64(vol-sf-super + SF-SB-DATA-START)
+  let total = load64(vol-sf-super + SF-SB-TOTAL-BLOCKS)
+  while needed > 0 && bno < total {
+    if vol-sf-block-used(bno) == 0 { needed = needed - 1 }
+    bno = bno + 1
+  }
+  if needed > 0 { return 0 }
+  return 1
+}
+
 // Allocate a data block. Returns block number or -1.
 fn vol-sf-alloc-block() -> Int {
   let total = load64(vol-sf-super + SF-SB-TOTAL-BLOCKS)
@@ -556,7 +567,7 @@ fn vol-sf-dir-find(dir-ino: Int, name: Int, out-ino: Int) -> Int {
 }
 
 // Add an entry to directory `dir_ino`. Returns 0 on success.
-fn vol-sf-dir-add(dir-ino: Int, name: Int, entry-ino: Int, entry-type: Int) -> Int {
+fn vol-sf-dir-add(dir-ino: Int, name: Int, entry-ino: Int, entry-type: Int, reserved: Int) -> Int {
   let new-len = vol-sf-dir-name-len(name)
   if vol-sf-valid-entry(entry-ino, new-len) == 0 || vol-sf-is-dir(dir-ino) == 0 {
     return -1
@@ -570,6 +581,8 @@ fn vol-sf-dir-add(dir-ino: Int, name: Int, entry-ino: Int, entry-type: Int) -> I
       bno = vol-sf-inode-block(dir-ino, fbn)
     }
     if bno == 0 {
+      // The parent must not consume a block needed for the first write.
+      if vol-sf-has-space(reserved + 1) == 0 { return -1 }
       bno = vol-sf-alloc-block()
       if bno < 0 {
         return -1
@@ -954,7 +967,7 @@ fn vol-spaciousfs-format-mem-disk() -> void {
   return
 }
 
-fn vol-spaciousfs-create(path: Int, is-dir: Int) -> Int {
+fn vol-spaciousfs-create(path: Int, is-dir: Int, reserved: Int) -> Int {
   if vol-sf-disk-ready == 0 {
     return -1
   }
@@ -985,7 +998,7 @@ fn vol-spaciousfs-create(path: Int, is-dir: Int) -> Int {
       store64(addr + SF-IN-ATIME, ticks)
       store32(addr + SF-IN-INLINE, 0)
       vol-sf-write-inode(ino)
-      if vol-sf-dir-add(parent, name, ino, is-dir) != 0 {
+      if vol-sf-dir-add(parent, name, ino, is-dir, reserved) != 0 {
         mem-fill64(addr, 0, SF-INODE-SIZE / 8)
         vol-sf-write-inode(ino)
         return -1
@@ -1105,14 +1118,31 @@ fn vol-spaciousfs-pread(path: Int, buf: Int, max: Int, offset: Int) -> Int {
   return to-read
 }
 
-// Write `count` bytes from `buf` at `offset`. Grows file if needed. Returns count or -1.
-fn vol-spaciousfs-pwrite(path: Int, buf: Int, count: Int, offset: Int) -> Int {
-  if vol-sf-disk-ready == 0 {
+// Dense files need an indirect table starting with the thirteenth block.
+fn vol-sf-file-blocks(size: Int) -> Int {
+  let blocks = (size + SF-BLOCK-SIZE - 1) / SF-BLOCK-SIZE
+  if blocks > SF-INODE-DIRECT { return blocks + 1 }
+  return blocks
+}
+
+// Check the entire pending range before a chunk can overwrite existing bytes.
+fn vol-spaciousfs-pwrite(path: Int, buf: Int, count: Int, offset: Int, remaining: Int) -> Int {
+  if vol-sf-disk-ready == 0 || offset < 0 || offset > SF-MEM-DISK-SIZE || count < 0 {
     return -1
   }
+  if remaining < count { remaining = count }
+  if remaining > SF-MEM-DISK-SIZE - offset { return -1 }
   let ino = vol-sf-lookup-path(path)
+  let needed = 0
+  if offset + remaining > SF-INLINE-MAX {
+    needed = vol-sf-file-blocks(offset + remaining)
+    if ino >= 0 && vol-sf-inode-is-inline(ino) == 0 {
+      needed = needed - vol-sf-file-blocks(load64(vol-sf-inode-addr(ino) + SF-IN-SIZE))
+    }
+    if vol-sf-has-space(needed) == 0 { return -1 }
+  }
   if ino < 0 {
-    ino = vol-spaciousfs-create(path, SF-TYPE-FILE)
+    ino = vol-spaciousfs-create(path, SF-TYPE-FILE, needed)
     if ino < 0 {
       return -1
     }
@@ -1138,7 +1168,7 @@ fn vol-spaciousfs-pwrite(path: Int, buf: Int, count: Int, offset: Int) -> Int {
       if chunk > SF-BLOCK-SIZE {
         chunk = SF-BLOCK-SIZE
       }
-      let rc = vol-spaciousfs-pwrite(path, hole-buf, chunk, pos)
+      let rc = vol-spaciousfs-pwrite(path, hole-buf, chunk, pos, chunk)
       if rc < 0 {
         return -1
       }
@@ -1146,7 +1176,8 @@ fn vol-spaciousfs-pwrite(path: Int, buf: Int, count: Int, offset: Int) -> Int {
     }
     old-size = load64(addr + SF-IN-SIZE)
   }
-  if end <= SF-INLINE-MAX && load32(addr + SF-IN-INLINE) != 0 {
+  if end <= SF-INLINE-MAX && (old-size == 0 || load32(addr + SF-IN-INLINE) != 0) {
+    store32(addr + SF-IN-INLINE, 1)
     let i = 0
     while i < count {
       store8(addr + SF-IN-DIRECT + offset + i, load8(buf + i))
@@ -1155,18 +1186,6 @@ fn vol-spaciousfs-pwrite(path: Int, buf: Int, count: Int, offset: Int) -> Int {
     if end > load64(addr + SF-IN-SIZE) {
       store64(addr + SF-IN-SIZE, end)
     }
-    store64(addr + SF-IN-MTIME, ticks)
-    vol-sf-write-inode(ino)
-    return count
-  }
-  if end <= SF-INLINE-MAX && offset == 0 && count <= SF-INLINE-MAX {
-    let i = 0
-    while i < count {
-      store8(addr + SF-IN-DIRECT + i, load8(buf + i))
-      i = i + 1
-    }
-    store64(addr + SF-IN-SIZE, count)
-    store32(addr + SF-IN-INLINE, 1)
     store64(addr + SF-IN-MTIME, ticks)
     vol-sf-write-inode(ino)
     return count
@@ -1228,7 +1247,7 @@ fn vol-spaciousfs-write(path: Int, buf: Int, size: Int) -> Int {
   }
   let ino = vol-sf-lookup-path(path)
   if ino < 0 {
-    ino = vol-spaciousfs-create(path, SF-TYPE-FILE)
+    ino = vol-spaciousfs-create(path, SF-TYPE-FILE, 0)
     if ino < 0 {
       return -1
     }
@@ -1350,7 +1369,7 @@ fn vol-spaciousfs-delete(path: Int) -> Int {
 }
 
 fn vol-spaciousfs-mkdir(path: Int) -> Int {
-  return vol-spaciousfs-create(path, SF-TYPE-DIR)
+  return vol-spaciousfs-create(path, SF-TYPE-DIR, 0)
 }
 
 fn vol-spaciousfs-rmdir(path: Int) -> Int {
@@ -1393,7 +1412,7 @@ fn vol-spaciousfs-rename(old-path: Int, new-path: Int) -> Int {
   if old-parent < 0 {
     return -1
   }
-  if vol-sf-dir-add(new-parent, new-name, old-ino, old-type) != 0 {
+  if vol-sf-dir-add(new-parent, new-name, old-ino, old-type, 0) != 0 {
     return -1
   }
   let source = vol-sf-dir-remove(old-parent, old-name)
@@ -1682,7 +1701,7 @@ fn vol-vfs-write(fd: Int, buf: Int, count: Int) -> Int {
   let base = vol-vfs-fd-table + fd * 32
   let path = load64(base + 0)
   let offset = load64(base + 8)
-  let n = vol-spaciousfs-pwrite(path, buf, count, offset)
+  let n = vol-spaciousfs-pwrite(path, buf, count, offset, count)
   if n < 0 {
     return -5
   }
@@ -1778,7 +1797,7 @@ fn volume-dispatch-once(page: Int) -> void {
     let ino = vol-sf-lookup-path(path0)
     if ino < 0 && (arg0 & 64) != 0 {
       // Create empty file if O_CREAT requested.
-      ino = vol-spaciousfs-create(path0, SF-TYPE-FILE)
+      ino = vol-spaciousfs-create(path0, SF-TYPE-FILE, 0)
     }
     if ino < 0 {
       store64(page + VOL-OFF-STATUS, 2)
@@ -1794,7 +1813,7 @@ fn volume-dispatch-once(page: Int) -> void {
     return
   }
   if op == VOLUME-OP-WRITE {
-    let n = vol-spaciousfs-pwrite(path0, data, arg1, arg0)
+    let n = vol-spaciousfs-pwrite(path0, data, arg1, arg0, arg2)
     store64(page + VOL-OFF-RESULT, n)
     if n < 0 { store64(page + VOL-OFF-STATUS, 5) }
     return
