@@ -230,6 +230,10 @@ hardware-isolated; their declared grants are checked at load and by `int 0x80`
 syscalls, not by the kernel exports apps call directly. Timer
 preemption runs only during boot; `kernel-entry` stops it before the shell.
 
+Both boot prompts accept up to 254 printable ASCII bytes per command. On
+overflow they discard the whole line through Enter without executing it or
+adding it to history.
+
 Subsystem status is tracked in [`architecture.md`](architecture.md).
 The [capability architecture roadmap](docs/plans/2026-11-05-capability-architecture-roadmap.md)
 distinguishes current enforcement from proposed capability, service-graph and

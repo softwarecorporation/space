@@ -231,6 +231,15 @@ exercise_apps() {
   fi
   run_cmd "runapp manx" "runapp: unknown app"
   run_cmd "apps" "usage: runapp"
+  # A truncated write would replace the file before the next prompt.
+  local data
+  data=$(printf '%0242d' 1)
+  run_cmd "write proof $data" "  written"
+  run_cmd "write proof X$data" "  command too long"
+  run_cmd "write proof Y$data$data$data" "  command too long"
+  run_cmd "cat proof" "$data"
+  run_cmd "write proof recovered" "  written"
+  run_cmd "cat proof" "recovered"
 }
 
 expect_apps() {
