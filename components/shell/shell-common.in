@@ -151,16 +151,17 @@ fn read-line(port: Int) -> Int {
         serial-put(port, 8)
       }
     } else if c >= 32 && c < 127 {
-      if len == 254 {
+      if len < 254 {
+        serial-put(port, c)
+        store8(line + len, c)
+        len = len + 1
+      } else {
         // Drain raw bytes so an escape sequence cannot consume the newline.
         while c != 13 && c != 10 { c = shell-read-byte(port) }
         serial-nl(port)
         serial-line(port, "  command too long")
         return -1
       }
-      serial-put(port, c)
-      store8(line + len, c)
-      len = len + 1
     }
   }
   return len
