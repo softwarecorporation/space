@@ -153,6 +153,7 @@ long_mode:
     mov qword [0x4010], isr_default
     mov qword [0x4018], context_switch
     mov qword [0x4020], isr_timer_preempt
+    mov qword [0x4170], irq_save
     ; Publish exception stub addresses: divide(0), invalid-opcode(6),
     ; general-protection(13), page-fault(14).
     mov qword [0x4030], exc_0
@@ -662,6 +663,14 @@ foreign_exitprocess:
     pushfq
     pop r11
     jmp foreign_syscall_entry
+
+; Return the caller's flags with interrupts now masked. .in has cli/sti but
+; cannot read the previous interrupt-enable bit.
+irq_save:
+    pushfq
+    cli
+    pop rax
+    ret
 
 ; --- cooperative context switch --------------------------------------------
 ; context_switch(rdi = pointer to the outgoing task's saved-RSP slot,

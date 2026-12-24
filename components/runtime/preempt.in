@@ -7,7 +7,6 @@ var preempt-deadline: Int = 0
 var work-a: Int = 0
 var work-b: Int = 0
 
-const MAX-PREEMPT-COMPS = 8
 var preempt-entry: Int = 0
 var preempt-cap-info: Int = 0
 var preempt-domain: Int = 0
@@ -33,7 +32,13 @@ fn schedule-tick(ctx: Int) -> Int {
   ticks = ticks + 1
   outb(0x20, 0x20)
   store64(ptasks + pcurrent * 8, ctx)
-  pcurrent = (pcurrent + 1) % pcount
+  let next = (pcurrent + 1) % pcount
+  while thr-timer-blocked(next) != 0 {
+    if next == pcurrent { return ctx }
+    next = (next + 1) % pcount
+  }
+  pcurrent = next
+  thr-timer-select(pcurrent)
   if preempt-pml4 != 0 {
     let pml4 = load64(preempt-pml4 + pcurrent * 8)
     if pml4 != 0 {
@@ -66,6 +71,7 @@ fn preempt-comp-entry(idx: Int) -> Int {
 
 fn preempt-register-component(port: Int, entry: Int, cap-info: Int, domain: Int, stack-top: Int) -> Int {
   let i = pcount
+  if i > MAX-PREEMPT-COMPS { return -1 }
   store64(preempt-entry + i * 8, entry)
   store64(preempt-cap-info + i * 8, cap-info)
   store64(preempt-domain + i * 8, domain)
@@ -99,6 +105,7 @@ fn preempt-start(port: Int) -> void {
   store64(preempt-domain, 0)
   store64(preempt-pml4, load64(domain-table))
   cli()
+  thr-timer-select(0)
   store64(0x4028, schedule-tick)
   idt-set(32, load64(0x4020))
   sti()
@@ -129,6 +136,7 @@ fn preempt-stop(port: Int) -> void {
   cli()
   idt-set(32, load64(0x4008))
   store64(0x4028, 0)
+  thr-timer-stop()
   sti()
   if boot-quiet == 0 {
     serial-write-cstr(port, "space: preemptive scheduler stopped")
@@ -154,6 +162,7 @@ fn run-preemptive(port: Int) -> void {
   store64(ptasks + 16, ctx-b)
   preempt-deadline = ticks + 2
   cli()
+  thr-timer-select(0)
   store64(0x4028, schedule-tick)
   idt-set(32, load64(0x4020))
   sti()

@@ -1,0 +1,176 @@
+// Real PIT contexts, with per-worker result buffers so the observer never
+// needs an atomic increment or a lock shared with the channel under test.
+var race-ring: Int = 0
+var race-control: Int = 0
+var race-rounds: Int = 0
+var race-results: Int = 0
+var race-done: Int = 0
+
+fn race-fail(code: Int) -> void {
+  serial-write-cstr(com1(), "channel timer failure=")
+  serial-write-dec-wide(com1(), code)
+  serial-nl(com1())
+  outb(0xf4, 1)
+  return
+}
+
+fn race-worker(id: Int) -> Int {
+  let row = race-results + id * race-rounds * 8
+  for i in 0..race-rounds {
+    if id < 3 {
+      store64(row + i * 8, sys-chan-send(race-ring, id * race-rounds + i))
+    } else {
+      store64(row + i * 8, sys-chan-recv(race-ring))
+    }
+  }
+  store64(race-done + id * 8, 1)
+  while true { hlt() }
+  return 0
+}
+
+fn race-run(capacity: Int, rounds: Int, first: Int, closing: Int) -> void {
+  let port = com1()
+  let workers = 6
+  if closing != 0 { workers = 3 }
+  race-ring = chan-new(capacity)
+  race-control = chan-new(1)
+  race-rounds = rounds
+  race-results = alloc(6 * rounds * 8)
+  race-done = alloc(48)
+  mem-fill64(race-done, 0, 6)
+  if closing != 0 && first == 0 { chan-send(race-ring, 77) }
+  preempt-start(port)
+  cli()
+  for i in 0..workers {
+    let index = i + 1
+    let top = alloc(16384) + 16384
+    store64(preempt-domain + index * 8, 0)
+    store64(preempt-pml4 + index * 8, load64(preempt-pml4))
+    store64(ptasks + index * 8, build-preempt-task(race-worker, top, (i + first) % 6))
+  }
+  pcount = workers + 1
+  let start = ticks
+  let progress = 0
+  let finished = 0
+  let cancelled = 0
+  let before = heap-next
+  sti()
+  while finished < workers && ticks - start < 12000 {
+    hlt()
+    if closing != 0 && cancelled == 0 && thr-timer-blocked(1) != 0 && thr-timer-blocked(2) != 0 && thr-timer-blocked(3) != 0 {
+      // Wake one but close before it resumes. Both it and the two queued
+      // peers must cancel, even after immediate reuse of the same address.
+      cli()
+      if first == 0 {
+        if chan-recv(race-ring) != 77 { race-fail(1) }
+      } else { chan-send(race-ring, 88) }
+      if sys-chan-close(race-ring) != 0 { race-fail(2) }
+      if sys-chan-close(race-ring) != -1 { race-fail(19) }
+      if chan-new(1) != race-ring { race-fail(3) }
+      if first != 0 { chan-send(race-ring, 99) }
+      if irq-save() != 0 { race-fail(20) }
+      cancelled = 1
+      sti()
+    }
+    chan-send(race-control, progress)
+    if chan-recv(race-control) != progress { race-fail(4) }
+    progress += 1
+    finished = 0
+    for i in 0..6 { finished += load64(race-done + i * 8) }
+  }
+  preempt-stop(port)
+  serial-write-cstr(port, "workers=")
+  serial-write-dec-wide(port, finished)
+  serial-write-cstr(port, " progress=")
+  serial-write-dec-wide(port, progress)
+  serial-nl(port)
+  if finished != workers || progress == 0 || heap-next != before { race-fail(5) }
+  if closing != 0 {
+    if cancelled != 1 { race-fail(21) }
+    for i in 0..3 {
+      if load64(race-results + (first + i) * 8) != -1 { race-fail(6) }
+    }
+    if first != 0 {
+      if chan-count(race-ring) != 1 || chan-recv(race-ring) != 99 { race-fail(7) }
+    }
+  } else {
+    if progress < 2 { race-fail(24) }
+    let seen = alloc(3 * rounds * 8)
+    mem-fill64(seen, 0, 3 * rounds)
+    for i in 0..(3 * rounds) {
+      if load64(race-results + i * 8) != 0 { race-fail(8) }
+      let value = load64(race-results + (3 * rounds + i) * 8)
+      if value < 0 || value >= 3 * rounds { race-fail(9) }
+      if load64(seen + value * 8) != 0 { race-fail(10) }
+      store64(seen + value * 8, 1)
+    }
+  }
+  if chan-count(race-ring) != 0 { race-fail(11) }
+  chan-send(race-ring, 1234)
+  if chan-recv(race-ring) != 1234 { race-fail(12) }
+  return
+}
+
+fn race-reader() -> Int {
+  if sys-chan-recv(race-ring) != -1 { race-fail(13) }
+  return 0
+}
+
+fn race-retry() -> Int {
+  if chan-recv(race-ring) != 101 { race-fail(25) }
+  return 0
+}
+
+fn race-stop(port: Int) -> void {
+  // A cooperative reader survives the end of a timer scheduling window.
+  thr-reset()
+  thr-switch(thr-create(race-retry))
+  preempt-start(port)
+  cli()
+  store64(preempt-domain + 8, 0)
+  store64(preempt-pml4 + 8, load64(preempt-pml4))
+  store64(ptasks + 8, build-preempt-task(race-worker, alloc(16384) + 16384, 3))
+  pcount = 2
+  sti()
+  while thr-timer-blocked(1) == 0 { hlt() }
+  preempt-stop(port)
+  chan-send(race-ring, 101)
+  thr-run()
+  if chan-count(race-ring) != 0 { race-fail(26) }
+  serial-line(port, "timer stop: PASS")
+  return
+}
+
+fn race-all(port: Int) -> void {
+  thr-reset()
+  race-ring = chan-new(1)
+  for i in 0..3 { thr-switch(thr-create(race-reader)) }
+  if thr-next(1) != -1 { race-fail(14) }
+  chan-send(race-ring, 42)
+  if sys-chan-close(race-ring) != 0 { race-fail(15) }
+  if thr-next(2) != 2 { race-fail(16) }
+  if chan-new(1) != race-ring { race-fail(17) }
+  chan-send(race-ring, 43)
+  thr-run()
+  if chan-count(race-ring) != 1 || chan-recv(race-ring) != 43 { race-fail(18) }
+  if current-task != 0 || chan-recv(race-ring) != -1 { race-fail(22) }
+  cli()
+  if chan-recv(race-ring) != -1 || irq-save() != 0 { race-fail(23) }
+  sti()
+  serial-line(port, "cooperative close: PASS")
+  outb(0x43, 0x36)
+  outb(0x40, 596 & 255)
+  outb(0x40, 596 >> 8)
+  serial-line(port, "timer senders first")
+  race-run(1, 48, 0, 0)
+  serial-line(port, "timer receivers first")
+  race-run(7, 512, 3, 0)
+  serial-line(port, "close senders")
+  race-run(1, 1, 0, 1)
+  serial-line(port, "close receivers")
+  race-run(1, 1, 3, 1)
+  race-stop(port)
+  serial-line(port, "channel timer: PASS")
+  outb(0xf4, 0)
+  return
+}

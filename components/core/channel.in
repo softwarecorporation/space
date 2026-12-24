@@ -84,6 +84,7 @@ fn chan-new(cap: Int) -> Int {
     return 0
   }
   // layout: [cap(8)][count(8)][rpos(8)][wpos(8)][wait_send(8)][wait_recv(8)] + slots
+  let enabled = irq-save()
   let c = chan-alloc(48 + cap * 8)
   store64(c + 0, cap)
   store64(c + 8, 0)
@@ -91,6 +92,7 @@ fn chan-new(cap: Int) -> Int {
   store64(c + 24, 0)
   thr-wait-init(c + 32)
   thr-wait-init(c + 40)
+  irq-restore(enabled)
   return c
 }
 
@@ -117,20 +119,41 @@ fn chan-valid(c: Int) -> Int {
 }
 
 fn chan-count(c: Int) -> Int {
+  let enabled = irq-save()
+  let count = -1
+  if chan-valid(c) != 0 { count = load64(c + 8) }
+  irq-restore(enabled)
+  return count
+}
+
+// Cancel before reuse, including a waiter already made runnable by a transfer.
+fn chan-close(c: Int) -> Int {
+  let enabled = irq-save()
   if chan-valid(c) == 0 {
+    irq-restore(enabled)
     return -1
   }
-  return load64(c + 8)
+  thr-cancel-waits(c + 32)
+  thr-cancel-waits(c + 40)
+  store64(c, 0)
+  chan-heap-free(c)
+  irq-restore(enabled)
+  return 0
 }
 
 // Send to channel: block until room, then write. Wake a waiting receiver.
-fn chan-send(c: Int, msg: Int) -> void {
+fn chan-send(c: Int, msg: Int) -> Int {
+  let enabled = irq-save()
   if chan-valid(c) == 0 {
-    return
+    irq-restore(enabled)
+    return -1
   }
   let cap = load64(c + 0)
   while load64(c + 8) >= cap {
-    thr-wait-on(c + 32)
+    if thr-wait-on(c + 32, enabled) != 0 {
+      irq-restore(enabled)
+      return -1
+    }
   }
   let wpos = load64(c + 24)
   let buf = c + 48
@@ -138,16 +161,22 @@ fn chan-send(c: Int, msg: Int) -> void {
   store64(c + 24, (wpos + 1) % cap)
   store64(c + 8, load64(c + 8) + 1)
   thr-wake-one(c + 40)
-  return
+  irq-restore(enabled)
+  return 0
 }
 
 // Recv from channel: block until data, then read. Wake a waiting sender.
 fn chan-recv(c: Int) -> Int {
+  let enabled = irq-save()
   if chan-valid(c) == 0 {
+    irq-restore(enabled)
     return -1
   }
   while load64(c + 8) == 0 {
-    thr-wait-on(c + 40)
+    if thr-wait-on(c + 40, enabled) != 0 {
+      irq-restore(enabled)
+      return -1
+    }
   }
   let cap = load64(c + 0)
   let rpos = load64(c + 16)
@@ -156,5 +185,6 @@ fn chan-recv(c: Int) -> Int {
   store64(c + 16, (rpos + 1) % cap)
   store64(c + 8, load64(c + 8) - 1)
   thr-wake-one(c + 32)
+  irq-restore(enabled)
   return msg
 }

@@ -27,6 +27,8 @@ with tempfile.TemporaryDirectory(prefix="space-channel-capacity-") as temporary:
         valid = 1 <= capacity <= 4096
         source = "var heap:[Int]=[" + ",".join(["0"] * 64) + "];\n" + f"""var calls:Int=0;
 var requested:Int=0;
+fn irq-save()->Int{{return 0;}}
+fn irq-restore(enabled:Int)->Void{{return;}}
 fn load64(p:Int)->Int{{return heap[p];}}
 fn store64(p:Int,value:Int)->Void{{heap[p]=value;}}
 fn chan-alloc(size:Int)->Int{{calls=calls+1;requested=size;return 8;}}

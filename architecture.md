@@ -448,11 +448,17 @@ Run `bash scripts/check-qemu-shell.sh` to exercise restore and refusal paths.
 
 ## Channels
 
-In-address-space channels are bounded FIFO rings. Cooperative senders block
-on a full ring and receivers block on an empty one. Each transfer wakes the
-oldest waiter on the opposite queue. The resumed task rechecks the ring;
-a wakeup does not reserve a slot. Cross-domain channels use shared physical
-pages mapped into both domains' page tables.
+In-address-space channels are bounded FIFO rings. Cooperative and timer-driven
+kernel tasks block on full sends and empty receives. Each transfer wakes the
+oldest opposite waiter. A wakeup does not reserve a slot. On one CPU the
+scheduler and channel protect registration and ring updates by saving and
+masking interrupts. The trampoline publishes `irq_save` at `0x4170`.
+
+Close discards the ring and cancels pending operations, including tasks woken
+but not resumed. Send returns 0 on success. Cancellation and attempts to block
+without a schedulable task or with interrupts already masked return -1. For
+receive, -1 is also a possible payload. Raw handles must not be used again
+after close. Cross-domain shared-page channels use a separate protocol.
 
 ---
 

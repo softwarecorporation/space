@@ -124,25 +124,29 @@ Within that single connection, short reads retain the unread suffix. `bash scrip
 - **Repro**: Guest loops `cap-mint` until the table overflows the following allocation.
 - **Check**: NONE — needs check.
 
-#### [Fixed for cooperative tasks] channel waiters overwrote each other
+#### [Fixed on one CPU] channel waiters overwrote each other
 The original one-slot registration stranded earlier senders and receivers.
 Channels own the ring and supply two opaque queue words. The scheduler's
 `thr-wait-on` and `thr-wake-one` link blocked tasks in separate FIFO queues
-using 16 bytes per scheduler slot. This does not establish atomic registration
-under preemption or cancellation when a channel closes.
+using 16 bytes per scheduler slot. Timer contexts have separate wait IDs.
+The timer skips linked tasks. Close cancels even dequeued waiters before the
+allocator reuses the ring address. This does not protect calls made later
+with a stale raw handle or synchronize multiple CPUs.
 
 Run `IN="$IN" bash scripts/check-channel-recovery.sh` with a source-built compiler.
 The disposable QEMU kernel runs three producers and three consumers with each
 start order at capacities 1 and 7. A seventh task checks a separate channel and
 detects stalled reads. Each case checks 12,288 messages, then refills and drains
-the original ring in order.
+the original ring in order. The PIT-driven phase checks 144 transfers at
+capacity 1 and 1,536 at capacity 7 for loss and duplication. It closes full
+and empty rings after waking one of three waiters and reuses the same address
+before any can resume. Workers call the syscall functions directly at CPL0;
+this does not demonstrate blocking through a guest trap.
 
-#### [MEDIUM] sched — thr-switch leaves current-task stale, corrupting channel wait slots and thread state
-`thr-switch` sets `current-task = t` but never restores it when returning to the kernel (components/core/sched.in:92-96). `net-component-step` / `net-chan-recv` call `thr-switch(net-component-tid)` (net.in:49-56), so after the first network RPC `current-task` is the network thread for the rest of the session. Any later `chan-send`/`chan-recv` (which store `current-task` as the waiter, channel.in:65, 86), `thr-yield`/`thr-block`/`thr-exit` (sched.in:98-108) then update the wrong thread's state/stack slot.
-
-- **Evidence**: sched.in:92-96; net.in:49-56, 119, 131; channel.in:65, 86.
-- **Repro**: Run a channel demo after a `net` shell command; observe wakeups targeting the network thread.
-- **Check**: NONE — needs check.
+#### [Fixed] sched — thr-switch left current-task stale
+`thr-switch` restores the caller's task ID after returning to the kernel.
+The channel recovery check verifies that the root cannot park as the last
+cooperative reader after all three readers return.
 
 #### [MEDIUM] display — compositor backbuffer is a fixed address inside the kernel heap region
 `comp-init` (components/display/display.in:485-491) places the ~8 MB backbuffer at `0x0FFE0000 - size` with no reservation or guard. The kernel heap bump pointer (`heap-next`, memory.in) can reach past the backbuffer start as filesystem, load-arena, memdisk, and RPC allocations accumulate, so the compositor's blits (display.in:1259-1267) silently overwrite kernel heap data. The in-kernel path (shell `desktop`) is the only user; the SCI display component never calls `comp-init`.

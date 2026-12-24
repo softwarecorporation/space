@@ -19,6 +19,15 @@ const SYSCALL-FMASK-FLAGS = 0x44700
 
 var cpu-scratch: Int = 0
 
+fn irq-save() -> Int {
+  return invoke(load64(0x4170)) & 0x200
+}
+
+fn irq-restore(enabled: Int) -> void {
+  if enabled != 0 { sti() }
+  return
+}
+
 // Fill one non-zero 64-bit hardware random word on success. Leaves `out`
 // untouched and returns 0 when the CPU does not advertise RDRAND or fails
 // to supply a non-zero word within 10 attempts.

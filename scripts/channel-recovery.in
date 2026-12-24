@@ -6,7 +6,7 @@ fn probe-all(port: Int) -> void {
   probe-run(7, 0)
   probe-run(7, 1)
   if probe-errors == 0 { serial-line(port, "channel recovery: PASS") }
-  outb(0xf4, probe-errors)
+  if probe-errors != 0 { outb(0xf4, 1) }
   return
 }
 
