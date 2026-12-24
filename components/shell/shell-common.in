@@ -107,7 +107,7 @@ fn shell-hist-push() -> void {
   return
 }
 
-// Read one line into the `line` buffer, echoing input. Returns its length.
+// Return the line length, or -1 after discarding an oversized command.
 fn read-line(port: Int) -> Int {
   let len = 0
   shell-hist-view = 0
@@ -150,12 +150,17 @@ fn read-line(port: Int) -> Int {
         serial-put(port, 32)
         serial-put(port, 8)
       }
-    } else {
-      if c >= 32 && c < 127 && len < 254 {
-        serial-put(port, c)
-        store8(line + len, c)
-        len = len + 1
+    } else if c >= 32 && c < 127 {
+      if len == 254 {
+        // Drain raw bytes so an escape sequence cannot consume the newline.
+        while c != 13 && c != 10 { c = shell-read-byte(port) }
+        serial-nl(port)
+        serial-line(port, "  command too long")
+        return -1
       }
+      serial-put(port, c)
+      store8(line + len, c)
+      len = len + 1
     }
   }
   return len
