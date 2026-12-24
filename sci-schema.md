@@ -148,6 +148,12 @@ virtual base before patching call sites; kernel-provider entries carry zero
 provider fields (kernel text is already present in every kernel-clone
 domain).
 
+`scripts/check-sci-negative.py` loads a synchronous component, explicitly
+revokes its capability and checks that resume admission fails. This retires
+the activation logically. It does not reclaim pages, domains or capability
+slots. With the registry full, a distinct provider fails before entry, but
+the original packed image can relaunch using its existing records.
+
 A *dynamic module* is a component that imports most of its behavior and is
 loaded at boot by boot-image kind (e.g. `BOOT-IMAGE-DYN-MOD`, kind 8;
 `components/guests/dyn-mod.in`). A module importing an unregistered symbol is

@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
-"""Verify SCI v1/v2 malformed-image, denied-grant, and denial-cleanup paths.
+"""Verify SCI v1/v2 denials, logical retirement and registry saturation.
 
-Executes the production loader routines (`sci-image-acceptable`,
-`sci-register-library`, `sci-load-runtime-component`, `sci-load-user-component`,
-`sci-bind-imports`, `dyn-register-image-exports`) across default/lean/harden
-profiles to prove bad manifests, oversized/truncated images, misaligned entries,
-undeclared capability requests, and unresolved imports are denied before entry
-without leaking minted capabilities or registered component objects.
+Run the production loader, capability mint/revoke and resume provenance checks
+with simulated domains, component records and entry points. Revocation retires
+resume authority; the harness does not model page reclamation.
 """
 import argparse
 import json
@@ -22,9 +19,13 @@ args = parser.parse_args()
 root = Path(__file__).resolve().parent.parent
 loader = (root / "components/runtime/sci-loader.in").read_text()
 libc = (root / "components/core/libc.in").read_text()
+objects = (root / "components/core/object.in").read_text()
 
 names = [
     "strcmp",
+    "cap-mint",
+    "cap-revoke",
+    "sci-sync-provenance-valid",
     "sci-image-acceptable",
     "dyn-resolve-idx",
     "dyn-ensure-tables",
@@ -42,7 +43,7 @@ names = [
 
 functions = []
 for name in names:
-    module = libc if name == "strcmp" else loader
+    module = {"strcmp": libc, "cap-mint": objects, "cap-revoke": objects}.get(name, loader)
     start = module.index("fn " + name + "(")
     open_brace = module.index("{", start)
     depth = 1
@@ -118,7 +119,12 @@ fn cap-check(i: Int, target: Int, rights: Int) -> Int { return 0; }
 fn boot-image-find(kind: Int) -> Int { return 0; }
 
 var heap: Int = 8192;
-var active-caps: Int = 0;
+const cap-table-base = 2048;
+const cap-table-cap = 16;
+var cap-count: Int = 0;
+const domain-table = 2560;
+const DOMAIN-ACTIVE = 1;
+var domain-count: Int = 1;
 var active-comps: Int = 0;
 var domain-creates: Int = 0;
 var invoke-calls: Int = 0;
@@ -148,16 +154,26 @@ fn cap-display() -> Int { return 16; }
 fn component-register(name: Int, entry: Int, req: Int) -> Int { active-comps += 1; return alloc(64); }
 fn component-publish(c: Int, d: Int) -> Void { invoke-calls += 1; return; }
 fn component-unregister(c: Int) -> Void { active-comps -= 1; return; }
-fn cap-mint(c: Int, req: Int) -> Int { active-caps += 1; return active-caps; }
-fn cap-revoke(idx: Int) -> Void { active-caps -= 1; return; }
+fn active-caps() -> Int {
+  let i = 0; let live = 0;
+  while i < cap-count { if load64(cap-table-base + i * 16) != 0 { live += 1; } i += 1; }
+  return live;
+}
 fn obj-id(o: Int) -> Int { return o; }
 fn obj-link(a: Int, b: Int) -> Void { return; }
 fn domain-create() -> Int { domain-creates += 1; return domain-creates; }
 fn domain-create-user() -> Int { domain-creates += 1; return domain-creates; }
-fn domain-set-cap(d: Int, c: Int) -> Void { return; }
+fn domain-set-cap(d: Int, c: Int) -> Void {
+  domain-count = d + 1;
+  store64(domain-table + d * 24, 4096);
+  store64(domain-table + d * 24 + 8, DOMAIN-ACTIVE);
+  store64(domain-table + d * 24 + 16, c);
+  return;
+}
 fn domain-map-user-code(d: Int, v: Int, p: Int) -> Void { return; }
 fn domain-map-user-data(d: Int, v: Int, p: Int) -> Void { return; }
-fn domain-create-shared-page(a: Int, b: Int, c: Int, d: Int) -> Int { return alloc(64); }
+fn domain-create-shared-page(a: Int, b: Int, c: Int, d: Int) -> Int { return 4096; }
+fn sci-sync-pixels(domain: Int, pool: Int) -> Int { return 0; }
 fn domain-get-current() -> Int { return 0; }
 fn domain-switch(d: Int) -> Void { return; }
 fn sci-display-cap-info(a: Int, b: Int) -> Void { return; }
@@ -171,12 +187,13 @@ fn reset() -> Void {
   heap = 8192;
   dyn-name-tab = 0; dyn-count = 0; dyn-capacity = 0;
   lib-phys = 0; lib-entry = 0; lib-size = 0; lib-registered = 0;
-  active-caps = 0; active-comps = 0; domain-creates = 0;
+  cap-count = 0; active-comps = 0; domain-creates = 0; domain-count = 1;
   invoke-calls = 0; enter-user-calls = 0;
   dyn-ensure-tables(1);
   // Register single known provider symbol "ok"
   store8(7000, 111); store8(7001, 107); store8(7002, 0);
   dyn-add(7000, 0x101000, 0, 0, 0);
+  store8(IMG + SCI-V2-HEADER + 16, 0xE8);
   // Name "bad" at IMG+200 for unresolved-import test
   store8(IMG + 200, 98); store8(IMG + 201, 97); store8(IMG + 202, 100); store8(IMG + 203, 0);
   return;
@@ -237,17 +254,17 @@ fn main() -> Int {
   if sci-load-runtime-component(1, IMG, 7000, 1, 1, 0) != -1 || invoke-calls != 0 || domain-creates != 0 { return 23; }
   reset();
   write-v2(7, ENTRY, SIZE, 0, 64, 0, 64); // requests caps 0x7 when only 0x1 granted
-  if sci-load-runtime-component(1, IMG, 7000, 1, 1, 0) != -1 || invoke-calls != 0 || domain-creates != 0 || active-caps != 0 || active-comps != 0 { return 24; }
+  if sci-load-runtime-component(1, IMG, 7000, 1, 1, 0) != -1 || invoke-calls != 0 || domain-creates != 0 || active-caps() != 0 || active-comps != 0 { return 24; }
   // Unresolved import denial must revoke minted cap and unregister component
   reset();
   write-v2(1, ENTRY, SIZE, 0, 64, 1, 320);
   store64(IMG + 320, 200); store64(IMG + 328, 16); // imports "bad"
-  if sci-load-runtime-component(1, IMG, 7000, 1, 1, 0) != -1 || invoke-calls != 0 || active-caps != 0 || active-comps != 0 { return 25; }
+  if sci-load-runtime-component(1, IMG, 7000, 1, 1, 0) != -1 || invoke-calls != 0 || active-caps() != 0 || active-comps != 0 { return 25; }
   // Malformed export table denial must revoke minted cap and unregister component
   reset();
   write-v2(1, ENTRY, SIZE, 1, 320, 0, 64);
   store64(IMG + 320, 9999); store64(IMG + 328, 0); // out-of-bounds export name
-  if sci-load-runtime-component(1, IMG, 7000, 1, 1, 0) != -1 || invoke-calls != 0 || active-caps != 0 || active-comps != 0 { return 26; }
+  if sci-load-runtime-component(1, IMG, 7000, 1, 1, 0) != -1 || invoke-calls != 0 || active-caps() != 0 || active-comps != 0 { return 26; }
 
   // 4. sci-load (CPL3 guest path) negative cases + zero leaks
   reset();
@@ -255,14 +272,45 @@ fn main() -> Int {
   reset();
   write-v2(1, ENTRY, SIZE, 0, 64, 0, 64);
   store64(IMG, 0xDEADBEEF);
-  if sci-load(1, IMG) != -1 || enter-user-calls != 0 || active-caps != 0 || active-comps != 0 { return 31; }
+  if sci-load(1, IMG) != -1 || enter-user-calls != 0 || active-caps() != 0 || active-comps != 0 { return 31; }
   reset();
   write-v2(0x10, ENTRY, SIZE, 0, 64, 0, 64); // undeclared cap outside SCI-GUEST-GRANTS=1
-  if sci-load(1, IMG) != -1 || enter-user-calls != 0 || domain-creates != 0 || active-caps != 0 || active-comps != 0 { return 32; }
+  if sci-load(1, IMG) != -1 || enter-user-calls != 0 || domain-creates != 0 || active-caps() != 0 || active-comps != 0 { return 32; }
   reset();
   write-v2(1, ENTRY, SIZE, 0, 64, 1, 320);
   store64(IMG + 320, 200); store64(IMG + 328, 16); // unresolved import
-  if sci-load(1, IMG) != -1 || enter-user-calls != 0 || active-caps != 0 || active-comps != 0 { return 33; }
+  if sci-load(1, IMG) != -1 || enter-user-calls != 0 || active-caps() != 0 || active-comps != 0 { return 33; }
+
+  // Ordinary return retains a graph record. Revoke only the activation's
+  // authority; neither registry entries nor domain IDs are recycled.
+  reset();
+  write-v2(1, ENTRY, SIZE, 1, 304, 1, 320);
+  store64(IMG + 304, 400); store64(IMG + 312, 0);
+  store8(IMG + 400, 97); // export "a"
+  store64(IMG + 320, 408); store64(IMG + 328, 16);
+  store8(IMG + 408, 111); store8(IMG + 409, 107); // import "ok"
+  let round = 0;
+  while round < 2 {
+    if sci-load-runtime-component(1, IMG, 7000, 1, 1, 0) != 0 { return 34; }
+    let d = sci-sync-domain;
+    if load64(sci-sync-object + 56) != 3 || sci-sync-provenance-valid(d, 4) != 1 { return 35; }
+    if cap-revoke(sci-sync-cap) != 0 || sci-sync-provenance-valid(d, 4) != 0 || active-caps() != 0 { return 36; }
+    if round == 0 {
+      // The harness counts publication and entry separately for each launch.
+      if invoke-calls != 2 || dyn-count != 2 { return 40; }
+      let i = 2;
+      while i < dyn-capacity { dyn-add(7000, 0x101000, 0, 0, 0); i += 1; }
+      // A distinct image needs another slot; the original can still relaunch.
+      let other = IMG + SIZE;
+      i = 0;
+      while i < SIZE { store8(other + i, load8(IMG + i)); i += 1; }
+      store64(other + 16, ENTRY + 4096);
+      if sci-load-runtime-component(1, other, 7000, 1, 1, 0) != -1 { return 37; }
+      if invoke-calls != 2 || active-caps() != 0 || active-comps != 1 || sci-sync-domain != 0 { return 38; }
+    }
+    round += 1;
+  }
+  if invoke-calls != 4 || dyn-count != dyn-capacity || dyn-resolve-idx(IMG + 400) != 1 || cap-count != 3 { return 39; }
 
   return 42;
 }
@@ -286,4 +334,4 @@ with tempfile.TemporaryDirectory(prefix="space-sci-negative-") as directory:
             raise SystemExit(f"FAIL {profile}: compiler did not emit JSON\n{result.stdout}\n{result.stderr}")
         if not report.get("success") or report.get("eval_result") != {"Int": 42}:
             raise SystemExit(f"FAIL {profile}: eval_result={report.get('eval_result')} error={report.get('error')}")
-        print(f"PASS {profile}: SCI malformed images, denied grants, and denial cleanup verified")
+        print(f"PASS {profile}: SCI denials, logical retirement and relaunch at registry capacity")
