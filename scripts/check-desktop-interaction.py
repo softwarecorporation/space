@@ -396,11 +396,11 @@ fn desk-topbar-h() -> Int { return 32 }
 fn desk-cstr-ptr(s: Int) -> Int { return 0 }
 fn desk-app-name(role: Int) -> Int { return 0 }
 fn window-kind(role: Int) -> Int { return 1 }
-fn window-event(role: Int, op: Int, arg: Int, text: Int) -> void {
+fn window-event(role: Int, op: Int, arg: Int, text: Int) -> Int {
   if op == WINDOW-FOCUS { focus-state[role] = 1 }
   if op == WINDOW-BLUR { focus-state[role] = 0 }
   if op == WINDOW-CLOSE { focus-state[role] = -1 }
-  return
+  return 0
 }
 """ + interaction_src + "\n" + wm_src + """
 fn main() -> Int {

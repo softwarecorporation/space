@@ -245,6 +245,14 @@ DRAW with a validated commit can satisfy a later PRESENT. Revocation wipes the
 cached request with the loan. The guest still receives DRAW and uses the same
 SPDP batch. This skips client rendering, not the shell's composition pass.
 
+The desktop publishes and focuses a window only after OPEN succeeds. If the
+domain table is full, the loader returns the unpublished grant and component
+record. A previously loaded kind can still reopen in its retained boot slot.
+`scripts/check-window-isolation.sh` compares one and five Base Converter leases
+with all domains occupied. Each reopen starts at zero, a refused Clocks launch
+leaves input with Base Converter, and both runs end with the same object and
+grant counts, checkpoint and unallocated heap.
+
 Each synchronous window call gets 50 user-mode timer interrupts, about half a
 second at 100 Hz. The supervisor enables IRQ0 before the first user instruction
 and counts ticks in the activation record. On expiry it discards the interrupted

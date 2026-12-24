@@ -4,6 +4,7 @@
 """
 import argparse
 import os
+import re
 import socket
 import struct
 import subprocess
@@ -145,7 +146,7 @@ def capture(mon_sock, ppm_path, png_path):
     raise RuntimeError(f"screendump did not finish {ppm_path}")
 
 
-def check_shells(args, short_tiles):
+def check_shells(args, short_tiles, pressure=0):
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     serial_sock_path = out_dir / "serial.sock"
@@ -236,6 +237,37 @@ def check_shells(args, short_tiles):
 
         selected = (228, 228, 231)
         accent = (132, 197, 255)
+        if pressure:
+            def command(text):
+                send_and_wait_frame(text + b"\n", "space> ")
+                return buf[0]
+
+            # Desktop, four initial clients and Base Converter fill the domains.
+            # Leave one spare grant to detect a leak on refused Clocks opens.
+            caps = int(re.search(r"caps (0x[0-9a-f]+)", command(b"status"))[1], 16)
+            for _ in range(57 - caps):
+                assert "cap OK" in command(b"cap")
+            for _ in range(58):
+                if "total 0x000000000000003a" in command(b"domain"):
+                    break
+            else:
+                raise AssertionError("expected six free domains")
+            send_and_wait_frame(b"desktop gnome-apps\n", "desktop-sci: frame ready")
+            for cycle in range(pressure):
+                send_and_wait_frame(b"\x0fbase converter\r", "focus=Base Converter ws=0 placement=0 base=10 value=0")
+                reset = shot(f"reset-{cycle}").region(885, 498, 230, 40)
+                if cycle == 0:
+                    initial = reset
+                assert reset == initial
+                send_and_wait_frame(b"165", "base=10 value=165 ")
+                shot(f"changed-{cycle}", lambda f: f.region(885, 498, 230, 40) != initial)
+                send_and_wait_frame(b"\x0fclocks\r", "focus=Base Converter ws=0 placement=0 base=10 value=165 ")
+                send_and_wait_frame(b"2", "base=10 value=1652 ")
+                click(1122, 356, "focus=Settings")
+            send_and_wait_frame(b"\x11", "space> ")
+            status = command(b"status")
+            assert "caps 0x000000000000003f" in status, status
+            return status, command(b"snapshot"), command(b"mem")
         if args.window_probe:
             # The probe Calculator stamps its private DRAW count at (w-8, 8).
             # Compare actual content too: omitting the blit would erase it.
@@ -1110,4 +1142,9 @@ if __name__ == "__main__":
     args = parse_args()
     if not args.window_probe:
         check_shells(args, short_tiles=True)
+    else:
+        warm = check_shells(args, short_tiles=False, pressure=1)
+        repeated = check_shells(args, short_tiles=False, pressure=5)
+        assert repeated == warm, (warm, repeated)
+        print('PASS five clean leases with full domains, refused sibling and stable resources')
     check_shells(args, short_tiles=False)

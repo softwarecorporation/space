@@ -51,7 +51,13 @@ fn window-load(kind: Int, base: Int, name: Int) -> Int {
   let cap = cap-mint(component, rights)
   if cap < 0 { component-unregister(component); return 0 }
   let domain = domain-create-user()
-  if domain <= 0 { cap-revoke(cap); component-unregister(component); return 0 }
+  if domain <= 0 {
+    // The unpublished grant is still the private tail of the table.
+    cap-revoke(cap)
+    cap-count = cap
+    component-unregister(component)
+    return 0
+  }
   domain-set-cap(domain, cap)
   domain-map-user-support(domain)
   let offset = 0
