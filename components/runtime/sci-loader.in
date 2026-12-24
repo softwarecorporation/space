@@ -1109,6 +1109,7 @@ fn sci-volume-rpc(port: Int, load-addr: Int) -> Int {
   store8(COMP-SHARED-VIRT + 773, 101)
   store64(COMP-SHARED-VIRT + 32, 0)
   store64(COMP-SHARED-VIRT + 40, 6)
+  store64(COMP-SHARED-VIRT + 48, 6)
   store64(COMP-SHARED-VIRT + 0, 1)
   store64(COMP-SHARED-VIRT + 8, 0)
   store64(COMP-SHARED-VIRT + 16, 5)
@@ -1259,7 +1260,7 @@ fn volume-rpc-pwrite(path: Int, buf: Int, count: Int, offset: Int) -> Int {
       n = 3328
     }
     store64(volume-shared + 40, n)
-    store64(volume-shared + 48, 0)
+    store64(volume-shared + 48, remaining)
     let i = 0
     while i < n {
       store8(volume-shared + 768 + i, load8(buf + total + i))
@@ -1345,9 +1346,10 @@ fn volume-rpc-read-file(path: Int, buf: Int, max: Int) -> Int {
 }
 
 fn volume-rpc-write-file(path: Int, buf: Int, size: Int) -> Int {
-  let open-rc = volume-rpc-open(path, 64)
-  if open-rc < 0 {
-    return -1
+  // A nonempty first write creates the name only after checking capacity.
+  if size == 0 {
+    if volume-rpc-open(path, 64) < 0 { return -1 }
+    return 0
   }
   let wrote = volume-rpc-pwrite(path, buf, size, 0)
   if wrote < size {

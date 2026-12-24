@@ -62,10 +62,21 @@ def boot(label, disk):
             (build / f'boot-{label}.log').write_bytes(log)
 
 
+def allocations(disk):
+    with disk.open('rb') as image:
+        base = 65536 * 512
+        image.seek(base + 4096)
+        bitmap = image.read(32)
+        image.seek(base + 4 * 4096)
+        types = image.read(256 * 256)[::256]
+    return bitmap, types
+
+
 # 256 blocks minus 20 metadata and four directory blocks (/, data, sub x2).
 # Each payload crosses the 96-byte inline boundary and needs one data block.
 files = {f'data/sub/f{i}': f'{i:03d}:' + 'x' * 93 for i in range(232)}
 growth = 'y' * 97
+replacement = 'retry:' + 'z' * 96
 full = '  write: disk full or read-only'
 missing = '  cat: file not found'
 
@@ -79,17 +90,32 @@ with tempfile.TemporaryDirectory(dir=build) as temp:
     with boot('A', disk) as run:
         run('mkdir data', '  created')
         run('mkdir data/sub', '  created')
+        run('mkdir empty', '  created')
         run('write data/greeting hello', '  written')
         run('write data/greeting hello-updated', '  written')
         for path, value in files.items():
             run(f'write {path} {value}', '  written')
         run('cat data/sub/f0', files['data/sub/f0'])
+        occupied = allocations(disk)
+        if occupied[0] != b'\xff' * 32:
+            raise AssertionError('fixture did not fill the disk')
         # Each RPC flushes 256 blocks. Cross the 16-bit NVMe command ID wrap.
         for _ in range(32):
             run(f'write data/greeting {growth}', full)
         run('cat data/greeting', 'hello-updated')
+        # Failed first writes must not turn the remaining inodes into empty files.
+        for i in range(24):
+            run(f'write data/new{i} {replacement}', full)
+        run('write data/sub/f0 edit', '  written')
+        files['data/sub/f0'] = 'edit' + files['data/sub/f0'][4:]
+        run(f'write data/sub/f231 {replacement}', '  written')
+        files['data/sub/f231'] = replacement
 
     with boot('B', disk) as run:
+        if allocations(disk) != occupied:
+            raise AssertionError('failed creates or overwrites changed block or inode allocation')
+        for i in range(24):
+            run(f'cat data/new{i}', missing)
         for path, value in files.items():
             run(f'cat {path}', value)
         run(f'write data/greeting {growth}', full)
@@ -97,14 +123,30 @@ with tempfile.TemporaryDirectory(dir=build) as temp:
         run('rm data/sub/f128', '  deleted')
         run('cat data/sub/f128', missing)
         del files['data/sub/f128']
+        # The first entry in an empty directory needs a second block for its name.
+        reclaimed = allocations(disk)
+        run(f'write empty/item {replacement}', full)
+        run('cat empty/item', missing)
+        if allocations(disk) != reclaimed:
+            raise AssertionError('failed directory growth consumed reclaimed space')
         run(f'write data/greeting {growth}', '  written')
         run('cat data/greeting', growth)
+        run('rm data/sub/f129', '  deleted')
+        del files['data/sub/f129']
+        run(f'write data/new0 {replacement}', '  written')
+        run(f'write data/new1 {growth}', full)
 
     with boot('C', disk) as run:
+        if allocations(disk)[0] != occupied[0]:
+            raise AssertionError('retry did not reuse both blocks')
         run('cat data/sub/f128', missing)
+        run('cat data/sub/f129', missing)
+        run('cat empty/item', missing)
+        run('cat data/new0', replacement)
+        run('cat data/new1', missing)
         run('cat data/greeting', growth)
         for path, value in files.items():
             run(f'cat {path}', value)
 
-print('PASS: Volume RPC exhausted, preserved 232 files, reclaimed one block and remounted')
+print('PASS: Volume RPC preserved 232 payloads, rejected failed creates and reused both reclaimed blocks')
 PY
