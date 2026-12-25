@@ -3502,6 +3502,13 @@ entry returns, even though `darwinrun` reuses the underlying domain.
 The [SDK-compiled client](../fixtures/darwin-mach-ports/client.c) consumes the
 rights and passes its still-live names to the next launch to test revocation.
 Run `bash fixtures/darwin-mach-ports/check.sh MacOSX10.12.sdk kernel.bin libsystem.bin OUT`.
+The [fixup decoder](../components/darwin/darwin-linked-bind.in) requires an explicit
+`DONE` inside each nonempty rebase stream. Apple `ld` produced a worker with
+eight bytes of rebase operations and no terminator. Space refused it before
+entry. The LLD 19 worker includes `DONE`. The fixture varies only the declared
+length: excluding the terminator must fail even with a zero immediately after
+the stream, while including it must let the worker exit 71.
+
 The [XNU trap table](https://github.com/apple-oss-distributions/xnu/blob/2ee652fd67a310799da1581a85d9d5c3bd0978d2/osfmk/kern/syscall_sw.c),
 [host protocol](https://github.com/apple-oss-distributions/xnu/blob/2ee652fd67a310799da1581a85d9d5c3bd0978d2/osfmk/mach/mach_host.defs)
 and [port protocol](https://github.com/apple-oss-distributions/xnu/blob/2ee652fd67a310799da1581a85d9d5c3bd0978d2/osfmk/mach/mach_port.defs)
