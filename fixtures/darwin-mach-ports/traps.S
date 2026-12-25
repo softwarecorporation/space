@@ -17,3 +17,4 @@ trap mach_reply_port, 26
 trap pid_for_task, 46
 trap task_for_pid, 45
 trap legacy_message, 31
+trap timed_wait_trap, 38

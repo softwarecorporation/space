@@ -7,13 +7,14 @@ const DARWIN-FILE-SPAN = 0x200000
 var darwin-file-pages: Int = 0
 
 fn darwin-file-map(frame: Int) -> Int {
-  let length = load64(frame + 16)
-  let offset = load64(frame + 48)
+  let saved = view64(UserSyscallFrame, frame, 72)
+  let length = saved.arg2
+  let offset = saved.arg6
   if length <= 0 || offset < 0 || (offset & 4095) != 0 { return DARWIN-EINVAL }
   // This profile implements only read-only, private file mappings. In
   // particular MAP_FIXED must never replace another guest or service page.
-  if load32(frame + 24) != 1 || load32(frame + 32) != 2 { return -45 }
-  let fd = load32(frame + 40)
+  if (saved.arg3 & 0xFFFFFFFF) != 1 || (saved.arg4 & 0xFFFFFFFF) != 2 { return -45 }
+  let fd = saved.arg5 & 0xFFFFFFFF
   let entry = darwin-bundle-fd-entry(fd)
   if entry < 0 { return entry }
   if darwin-bundle-modes[fd - 3] == 1 { return DARWIN-EACCES }
