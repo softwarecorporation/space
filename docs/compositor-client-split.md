@@ -260,6 +260,12 @@ frame, returns `-2` and revokes the window just as it would on a fault. This
 budget covers client execution only. It assumes a functioning guest timer and
 does not bound kernel work or schedule other windows during the call.
 
+Each call starts with a clean 112-page stack and a supervisor-supplied return
+address. After return, fault or timeout, the domain manager clears pages the
+guest wrote and always clears the return frame, which the supervisor wrote
+through a separate mapping. The isolation probe checks three disjoint stack
+pages on each Calculator entry, including one above the initial stack pointer.
+
 `scripts/check-window-isolation.sh` builds probe copies of the clients.
 Calculator stamps its private DRAW count into two by two pixels. In Orbit
 and Alpenglowed, typing X then Y changes the Editor text twice while the

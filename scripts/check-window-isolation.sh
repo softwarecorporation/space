@@ -115,7 +115,14 @@ sed '/^fn radix-key(ch: Int)/a\
     while failure == 35 { pause() }\
   }
 ' components/desktop/desktop-radix.in > "$probe/components/desktop/desktop-radix.in"
-sed '/^fn calc-key(ch: Int)/a\
+# Check disjoint stack pages on every activation, including the page above
+# the initial stack pointer. A stale marker must fail the next entry.
+sed '/^fn calculator-entry(mail: Int)/a\
+  if load64(0x4F000000) != 0 || load64(0x4F037080) != 0 || load64(0x4F06FFF8) != 0 { return -1 }\
+  store64(0x4F000000, 11)\
+  store64(0x4F037080, 22)\
+  store64(0x4F06FFF8, 33)
+/^fn calc-key(ch: Int)/a\
   if ch == 33 { store64(RESULT, load64(0x100000)); return }\
   if ch == 64 { store64(WINDOW-STATE + 512, 1); return }\
   while ch == 35 { pause() }

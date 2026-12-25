@@ -465,6 +465,24 @@ fn domain-map-user-data(domain: Int, virt: Int, phys: Int) -> void {
   return
 }
 
+// Reset a retained, initially zero private range while the domain is inactive.
+// Reentry reloads CR3. A supervisor alias write bypasses the guest dirty bit.
+fn domain-reset-private-pages(domain: Int, base: Int, pages: Int, alias-frame: Int) -> void {
+  let pml4 = load64(domain-table + domain * 24)
+  let pte = 0
+  for i in 0..pages {
+    let va = base + i * 4096
+    if i == 0 || (va & 0x1FFFFF) == 0 { pte = pt-ensure-pte(pml4, va) }
+    let entry = load64(pte)
+    let frame = entry & PAGE-ADDRESS-MASK
+    if frame == alias-frame || (entry & 0x40) != 0 {
+      mem-fill64(frame, 0, 512)
+      store64(pte, entry & ~0x40)
+    }
+    pte += 8
+  }
+}
+
 fn domain-map-user-readonly(domain: Int, virt: Int, phys: Int) -> void {
   domain-map(domain, virt, phys, PAGE-NX | 0x5)
   return

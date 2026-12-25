@@ -20,14 +20,14 @@ var window-settings-slot: Int = 0
 var window-hex-slot: Int = 0
 const WINDOW-FILE-PAGE = 88
 const WINDOW-VIEW-PAGE = 96
-const WINDOW-STACK-FRAMES = 104
+const WINDOW-RETURN-FRAME = 104
 var window-tasks-slot: Int = 0
 var window-terminal-slot: Int = 0
 var window-files-slot: Int = 0
 var window-editor-slot: Int = 0
 var window-editor-buffers: Int = 0
 
-fn window-cache-offset() -> Int { return WINDOW-STACK-FRAMES + WINDOW-PAGES * 8 }
+fn window-cache-offset() -> Int { return WINDOW-RETURN-FRAME + 8 }
 
 // Terminal has the largest inline draw payload (larger than Files and Tasks).
 fn window-cache-size() -> Int { return WINDOW-SIZE + TERM-MAX-LINES * TERM-LINE-LEN }
@@ -115,7 +115,7 @@ fn window-load(kind: Int, base: Int, name: Int) -> Int {
   if load64(slot + WINDOW-FILE-PAGE) != 0 || kind == BOOT-IMAGE-WINDOW-TERMINAL || kind == BOOT-IMAGE-WINDOW-EDITOR { window-map-mono(domain) }
   for i in 0..WINDOW-PAGES {
     let page = frame-alloc()
-    store64(slot + WINDOW-STACK-FRAMES + i * 8, page)
+    if i == WINDOW-PAGES - 2 { store64(slot + WINDOW-RETURN-FRAME, page) }
     domain-map-user-data(domain, WINDOW-STACK + i * 4096, page)
   }
   component-publish(component, domain)
@@ -394,7 +394,8 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     mem-copy64(mail + 64, message + 64, 2)
     store8(mail + WINDOW-STATUS - 1, 0)
   }
-  store64(load64(slot + WINDOW-STACK-FRAMES + (WINDOW-PAGES - 2) * 8) + 4088, WINDOW-RETURN)
+  let return-frame = load64(slot + WINDOW-RETURN-FRAME)
+  store64(return-frame + 4088, WINDOW-RETURN)
   domain-switch(0)
   if op == WINDOW-DRAW { window-loan(slot, w, h) }
   let sp = WINDOW-STACK + (WINDOW-PAGES - 1) * 4096 - 8
@@ -408,7 +409,7 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
   store64(component + 56, 3)
   store64(component + 48, rc)
   domain-switch(parent)
-  for i in 0..WINDOW-PAGES { mem-fill64(load64(slot + WINDOW-STACK-FRAMES + i * 8), 0, 512) }
+  domain-reset-private-pages(domain, WINDOW-STACK, WINDOW-PAGES, return-frame)
   if rc == 0 && op == WINDOW-DRAW { rc = window-present(slot, message, w, h) }
   if rc == 0 {
     if op == WINDOW-OPEN { store64(slot + 32, parent) }
