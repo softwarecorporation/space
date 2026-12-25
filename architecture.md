@@ -202,7 +202,9 @@ nanokernel:
   In the standard shell, `divcheck` verifies that scalar division by zero
   returns 1 from the compiled function and the prompt resumes. `divzero`
   executes an unchecked x86 `DIV` in the trampoline. It must report vector 0
-  and halt the VM. Run it last in a disposable guest.
+  and halt the VM. `fault` reads the first address beyond the 4 GiB identity
+  map and must report vector 14 with CR2 set to `0x100000000`. Run each
+  fatal probe in a separate disposable guest.
 - **Component supervisor** — validates and activates components
 - **Cooperative scheduler** — M:N threading with ctxsw, blocking, yield
 - **Preemptive scheduler** — timer-driven context switching during boot only:

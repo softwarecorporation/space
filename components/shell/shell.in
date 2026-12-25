@@ -203,8 +203,12 @@ fn shell(port: Int) -> void {
       serial-write-hex(port, load64(0x40000000))
       serial-nl(port)
     } else if line-eq("fault") != 0 {
-      serial-line(port, "  triggering a page fault at 0x50000000...")
-      store64(0x50000000, 1)
+      // The trampoline maps the entire first 4 GiB, including MMIO holes.
+      serial-line(port, "  reading beyond the identity map at 0x100000000...")
+      let value = load64(0x100000000)
+      serial-write-cstr(port, "fault: unexpected mapped value 0x")
+      serial-write-hex(port, value)
+      serial-nl(port)
     } else if line-eq("divcheck") != 0 {
       if shell-divide-probe(4) == 32 && shell-divide-probe(0) == 1 {
         serial-line(port, "divcheck: zero divisor returned 1")
