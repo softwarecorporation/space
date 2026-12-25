@@ -87,6 +87,7 @@ interrupt fn sci-window-call(kind: Int, message: Int) -> Int {}
 interrupt fn ps2-seat-open() -> Int {}
 interrupt fn ps2-seat-next() -> Int {}
 interrupt fn ps2-seat-close() -> void {}
+interrupt fn vk-next() -> Int {}
 interrupt fn usb-kbd-ready() -> Int {}
 interrupt fn usb-kbd-getchar() -> Int {}
 
@@ -316,6 +317,18 @@ fn desk-poll-input() -> void {
       }
     } else {
       let key = desk-ps2-decode(b)
+      if key >= 0 { desk-handle-key(key) }
+    }
+  }
+
+  for i in 0..64 {
+    let code = vk-next()
+    if code < 0 { break }
+    if code != 0 {
+      let prefix = kbd-ext
+      kbd-ext = code >> 8
+      let key = desk-ps2-decode(code & 255)
+      kbd-ext = prefix
       if key >= 0 { desk-handle-key(key) }
     }
   }

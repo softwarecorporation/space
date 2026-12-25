@@ -748,6 +748,15 @@ restores the masks on exit through the driver, which discards the old queue
 on reopening. The shell and the separate Input SCI proofs still poll. This
 does not schedule the Input SCI or grant windows global input access.
 
+When a modern VirtIO input device advertises both Enter and A, the seat
+owner can also read its 64-entry event queue. The driver uses the same PCI
+transport as the GPU with separate mappings and DMA storage. It validates
+completion lengths and descriptor bounds before reading an event. Each pass
+consumes at most 64 records, including synchronization events. The desktop
+decodes extended keys without consuming an unfinished PS/2 prefix. Closing
+the seat resets the device before queue reuse. A reset timeout disables bus
+mastering and prevents reopening that device until reboot.
+
 ### Retained input service prerequisite
 
 `python3 scripts/check-input-sci.py --in /path/to/in` builds the existing Input

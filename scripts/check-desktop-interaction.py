@@ -287,6 +287,58 @@ def run_qemu_checks(image: pathlib.Path, out_dir: pathlib.Path, qemu: str):
                 p.unlink()
 
 
+def check_virtio_keyboard(image, out, qemu):
+    shells = load_shell_helpers()
+    path = out / 'keyboard.sock'
+    path.unlink(missing_ok=True)
+    cmd = [qemu, '-kernel', str(image), '-m', '512M', '-display', 'none', '-no-reboot',
+           '-vga', 'none', '-device', 'virtio-gpu-pci', '-device', 'virtio-tablet-pci',
+           '-device', 'virtio-keyboard-pci', '-qmp', 'stdio',
+           '-serial', f'unix:{path},server=on,wait=on']
+    with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc, \
+            socket.socket(socket.AF_UNIX) as serial:
+        try:
+            deadline = time.monotonic() + 10
+            while not path.exists():
+                assert proc.poll() is None and time.monotonic() < deadline
+                time.sleep(.05)
+            serial.connect(str(path))
+            assert 'QMP' in json.loads(proc.stdout.readline())
+
+            def command(name, **args):
+                proc.stdin.write(json.dumps(dict(execute=name, arguments=args)).encode() + b'\n')
+                proc.stdin.flush()
+                while True:
+                    reply = json.loads(proc.stdout.readline())
+                    if 'event' not in reply:
+                        assert 'return' in reply, reply
+                        return
+
+            def batch(events, marker):
+                command('input-send-event', events=[dict(type='key', data=dict(
+                    down=down, key=dict(type='qcode', data=key))) for key, down in events])
+                shells.wait_for(serial, [''], marker, timeout=10)
+
+            command('qmp_capabilities')
+            shells.wait_for(serial, [''], 'space> ')
+            for mode in ('gnome-overview', 'alpenglowed'):
+                serial.sendall(f'desktop {mode}\n'.encode())
+                log = ['']
+                shells.wait_for(serial, log, 'frame ready')
+                assert 'virtio keyboard ready' in log[0], log[0]
+                # Release Ctrl at event 17. A stuck Ctrl turns the final q into Quit.
+                packet = [('ctrl', True)] + [(k, d) for k in '1234567' for d in (True, False)]
+                packet += [('8', True), ('ctrl', False), ('8', False), ('q', True), ('q', False)]
+                # Cross the 64-slot ring without overflowing Orbit's 44-character field.
+                for n in range(1, 5):
+                    batch(packet, f' q={9*n} ')
+                batch([('ctrl_r', True), ('q', True), ('q', False), ('ctrl_r', False)], 'desktop-sci: exited')
+            print('PASS: VirtIO keyboard burst, wrap, right Ctrl, exit and reopen with VirtIO GPU')
+        finally:
+            proc.terminate()
+            path.unlink(missing_ok=True)
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--in", dest="compiler", required=True, help="Source-built Inauguration binary")
@@ -676,6 +728,7 @@ fn main() -> Int {
 
     if args.image:
         run_qemu_checks(pathlib.Path(args.image), out / "qemu", args.qemu)
+        check_virtio_keyboard(args.image, out, args.qemu)
 
 
 if __name__ == "__main__":

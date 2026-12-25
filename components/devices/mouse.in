@@ -61,6 +61,7 @@ fn ps2-seat-open() -> Int {
   outb(0xA1, ps2-slave-mask & 0xEF)
   outb(0x21, ps2-master-mask & 0xF9)
   irq-restore(flags)
+  vk-open()
   return 0
 }
 
@@ -82,6 +83,7 @@ fn ps2-seat-next() -> Int {
 
 fn ps2-seat-close() -> void {
   if ps2-owner == 0 || ps2-owner != domain-get-current() { return }
+  vk-close()
   let flags = irq-save()
   outb(0x21, ps2-master-mask)
   outb(0xA1, ps2-slave-mask)
