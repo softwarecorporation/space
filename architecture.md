@@ -265,6 +265,12 @@ Domains are separate page-table trees. Two regimes exist today:
   values across those contexts without granting accessibility access.
   Both contexts share the activation's page table, grants and teardown. IRQ0
   can switch between guest contexts; it never runs a Block in the kernel.
+  [Domain code](components/core/domain.in) initializes both floating-point
+  records, filters syscall return flags and decides whether to resume, finish
+  or park. It replaces the saved trap frame only when switching contexts.
+  The [trampoline](boot/multiboot.asm) consumes the 64-byte activation header
+  and handles register, stack and page-table transitions. It does not read
+  the scheduler's private state.
   A synchronous helper instead suspends the caller inside its syscall. The
   gate saves one outer continuation on the supervisor stack and enters a
   separate user domain with its own register state and no inherited cap.

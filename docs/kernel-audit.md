@@ -150,6 +150,8 @@ The channel recovery script also runs a separate CPL3 syscall loop. It checks
 main and worker progress across a three-tick park, then repeats without a
 worker. Each of six 32-tick expirations must return `-2` and allow immediate
 reentry in the same domain. Zero-budget callers keep their existing policy.
+The final unmetered probe sets IF, DF and IOPL in a saved syscall frame and
+checks at the next trap that none survived the return to user mode.
 
 #### [Fixed] sched — thr-switch left current-task stale
 `thr-switch` restores the caller's task ID after returning to the kernel.

@@ -250,15 +250,38 @@ fn domain-map-user-support(domain: Int) -> void {
 // domain whose personality validated their entry and stack.
 var domain-syscall-args: Int = 0
 var domain-child-args: Int = 0
-const DOMAIN-FX = 48         // kernel, main, then worker (512 bytes each)
-const DOMAIN-FRAMES = 1584   // two 160-byte GPR + CPL3 IRET frames
-const DOMAIN-CONTEXT = 1904 // current index, runnable, wake token, started
-const DOMAIN-TIMER-IRQ = 1936 // service IRQ0 on return even without a worker
-const DOMAIN-TICK-BUDGET = 1944 // zero leaves the activation unmetered
-const DOMAIN-MAIN-TEXT = 1952 // count followed by kernel PTE addresses
+// The trampoline consumes the entry header only. Keep scheduler state private.
+const DOMAIN-HANDLER = 40
+const DOMAIN-ENTRY-FLAGS = 48
+const DOMAIN-ACTIVE-FX = 56
+const DOMAIN-FX = 64         // kernel, main, then worker (512 bytes each)
+const DOMAIN-FRAMES = 1600   // two 160-byte GPR + CPL3 IRET frames
+const DOMAIN-CONTEXT = 1920 // current index, runnable, wake token, started
+const DOMAIN-TIMER-IRQ = 1952
+const DOMAIN-TICK-BUDGET = 1960
+const DOMAIN-MAIN-TEXT = 1968 // count followed by kernel PTE addresses
 const DOMAIN-MAIN-TEXT-LIMIT = 40
 
 fn domain-user-context() -> Int { return load64(domain-syscall-args + DOMAIN-CONTEXT) }
+
+fn domain-init-fx(record: Int) -> void {
+  // The activation is already zeroed. Both contexts start with masked exceptions.
+  store16(record, 0x37f)
+  store32(record + 24, 0x1f80)
+}
+
+// The ninth saved word is R11. Only arithmetic flags survive a syscall;
+// interrupt delivery follows the activation, never the caller's flags.
+fn domain-dispatch-user(frame: Int) -> Int {
+  let args = domain-syscall-args
+  if invoke1(load64(args + DOMAIN-HANDLER), frame) != 0 { return 1 }
+  let state = args + DOMAIN-CONTEXT
+  let flags = (load64(frame + 64) & 0x8d5) | 2
+  if load64(state + 24) != 0 || load64(args + DOMAIN-TIMER-IRQ) != 0 { flags |= 0x200 }
+  store64(frame + 64, flags)
+  if load64(state) == 1 && load64(state + 8) == 0 { return 2 }
+  return 0
+}
 
 fn domain-wake-user(entry: Int, sp: Int, main-text: Int, count: Int) -> Int {
   let args = domain-syscall-args
@@ -279,8 +302,7 @@ fn domain-wake-user(entry: Int, sp: Int, main-text: Int, count: Int) -> Int {
     store64(frame + 136, 0x202)
     store64(frame + 144, sp)
     store64(frame + 152, 0x23)
-    store16(args + DOMAIN-FX + 1024, 0x37f)
-    store32(args + DOMAIN-FX + 1024 + 24, 0x1f80)
+    domain-init-fx(args + DOMAIN-FX + 1024)
     store64(state + 24, 1)
   }
   store64(state + 8, 1)
@@ -319,12 +341,13 @@ fn domain-select-user(frame: Int, tick: Int) -> Int {
   let state = args + DOMAIN-CONTEXT
   let current = load64(state)
   let next = (1 - current) * load64(state + 8)
-  if next == current { return frame }
+  if next == current { return 1 }
   memcpy(args + DOMAIN-FRAMES + current * 160, frame, 160)
   store64(state, next)
   domain-select-text(args, next)
-  store64(args + 40, args + DOMAIN-FX + 512 + next * 512)
-  return args + DOMAIN-FRAMES + next * 160
+  store64(args + DOMAIN-ACTIVE-FX, args + DOMAIN-FX + 512 + next * 512)
+  memcpy(frame, args + DOMAIN-FRAMES + next * 160, 160)
+  return 1
 }
 
 fn domain-enter-syscall-user(domain: Int, entry: Int, arg: Int, sp: Int, handler: Int, budget: Int) -> Int {
@@ -338,7 +361,7 @@ fn domain-enter-child(domain: Int, entry: Int, sp: Int, handler: Int) -> Int {
 }
 
 fn domain-run-user(domain: Int, entry: Int, arg: Int, sp: Int, handler: Int, enter: Int, budget: Int) -> Int {
-  if domain <= 0 || domain >= domain-count || enter == 0 { return -1 }
+  if domain <= 0 || domain >= domain-count || enter == 0 || handler == 0 { return -1 }
   let parent = domain-current
   let saved = domain-syscall-args
   let args = saved
@@ -349,14 +372,21 @@ fn domain-run-user(domain: Int, entry: Int, arg: Int, sp: Int, handler: Int, ent
   mem-fill64(args, 0, DOMAIN-MAIN-TEXT / 8 + 1)
   store64(args + DOMAIN-TICK-BUDGET, budget)
   // A metered activation needs IRQ0 after each syscall, even without a worker.
-  if budget != 0 { store64(args + DOMAIN-TIMER-IRQ, 1) }
-  store64(args + 40, args + DOMAIN-FX + 512)
+  let flags = 2
+  if budget != 0 {
+    store64(args + DOMAIN-TIMER-IRQ, 1)
+    flags |= 0x200
+  }
+  domain-init-fx(args + DOMAIN-FX + 512)
+  store64(args + DOMAIN-ACTIVE-FX, args + DOMAIN-FX + 512)
   store64(0x4160, domain-select-user)
   store64(args, entry)
   store64(args + 8, arg)
   store64(args + 16, sp)
   store64(args + 24, load64(domain-table + domain * 24))
-  store64(args + 32, handler)
+  store64(args + 32, domain-dispatch-user)
+  store64(args + DOMAIN-HANDLER, handler)
+  store64(args + DOMAIN-ENTRY-FLAGS, flags)
   let saved-cap = current-cap
   domain-current = domain
   current-cap = load64(domain-table + domain * 24 + 16)

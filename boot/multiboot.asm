@@ -311,7 +311,7 @@ ps2_enter:
     jmp restore_context
 
 ; User IRQ0 arrives on TSS.RSP0. No guest pointers or callbacks run at CPL0.
-; Copy the selected frame back to that stack before restoring the user CR3.
+; domain-select-user replaces the trap frame in place on a context switch.
 user_timer_tick:
     push_context
     mov esi, 1                     ; IRQ0 must be acknowledged once
@@ -334,9 +334,6 @@ user_select_context:
     add rsp, 72
     pop rdi
     mov rsp, rdi
-    mov rsi, rax
-    mov ecx, 20
-    rep movsq
     mov rax, [active_fx]
     mov rcx, [rax - 8]
     fxrstor64 [rcx]
@@ -381,21 +378,7 @@ restore_context:
 isr_syscall:
     cmp qword [user_syscall_handler], 0
     jne abort_syscall_user         ; no native int 80 services in a foreign task
-    push rax
-    push rbx
-    push rcx
-    push rdx
-    push rsi
-    push rdi
-    push rbp
-    push r8
-    push r9
-    push r10
-    push r11
-    push r12
-    push r13
-    push r14
-    push r15
+    push_context
     mov rax, [kernel_cr3]
     test rax, rax
     jz .dispatch
@@ -405,26 +388,9 @@ isr_syscall:
     mov rax, [0x4070]            ; syscall_dispatch, published by the .in kernel
     call rax
     cmp qword [guest_active], 0
-    je .restore
+    je restore_context
     mov rdi, [rsp + 112]
     jmp leave_user
-.restore:
-    pop r15
-    pop r14
-    pop r13
-    pop r12
-    pop r11
-    pop r10
-    pop r9
-    pop r8
-    pop rbp
-    pop rdi
-    pop rsi
-    pop rdx
-    pop rcx
-    pop rbx
-    pop rax                      ; picks up return value written by dispatch
-    iretq
 
 ; syscall_write_demo(buf, len) -> Int
 ; rdi = buf address, rsi = length (passed via invoke2 from .in code).
@@ -477,21 +443,7 @@ foreign_syscall_entry:
     je .inactive
     lea rsp, [rsp - 128]             ; skip the SysV red zone: leaf payloads may
                                      ; keep live data in the 128 bytes below RSP
-    push rax
-    push rbx
-    push rcx
-    push rdx
-    push rsi
-    push rdi
-    push rbp
-    push r8
-    push r9
-    push r10
-    push r11
-    push r12
-    push r13
-    push r14
-    push r15
+    push_context
     mov rdi, rsp                     ; same GP frame layout as int 0x80
     sub rsp, 64                      ; reserve .in callee parameter scratch
     cld
@@ -533,7 +485,7 @@ foreign_saved_rsp: dq 0
 ; SYSCALL does not switch stacks or schedule another context. Save only
 ; into supervisor memory until the kernel CR3 and saved kernel stack are live.
 ; The callback sees the nine words {nr, args 1..6, user rsp, return flags};
-; it replaces nr with the result and returns nonzero to finish the activation.
+; domain-dispatch-user returns 0 to resume, 1 to finish or 2 to park.
 user_syscall_entry:
     cmp qword [user_syscall_handler], 0
     je abort_syscall_user
@@ -570,9 +522,10 @@ user_syscall_entry:
     cld
     call [user_syscall_handler]
     add rsp, 72
-    test rax, rax
+    cmp rax, 1
+    je .finish
+    mov rcx, rax
     pop rax
-    jnz .finish
     pop rdi
     pop rsi
     pop rdx
@@ -581,16 +534,6 @@ user_syscall_entry:
     pop r9
     add rsp, 8
     pop r11
-    and r11d, 0x8d5                ; only user arithmetic flags survive
-    or r11d, 2
-    mov rcx, [active_fx]
-    cmp qword [rcx + 1928 - 48], 0 ; DOMAIN-CONTEXT.started, relative to kernel FX
-    jne .timer
-    cmp qword [rcx + 1936 - 48], 0 ; DOMAIN-TIMER-IRQ: tick, no worker switch
-    je .flags
-.timer:
-    or r11d, 0x200
-.flags:
     mov [user_iret + 16], r11
     pop r15
     pop r14
@@ -599,15 +542,11 @@ user_syscall_entry:
     pop rbx
     pop rbp
     mov rsp, user_iret
+    cmp rcx, 2                     ; MOV and FXRSTOR preserve the condition flags
     mov rcx, [active_fx]
     mov rcx, [rcx - 8]
     fxrstor64 [rcx]
-    mov rcx, [active_fx]
-    cmp qword [rcx + 1904 - 48], 1 ; only a parked worker yields at syscall return
-    jne .resume
-    cmp qword [rcx + 1912 - 48], 0
     je .park
-.resume:
     mov rcx, [user_cr3]
     mov cr3, rcx
     mov rcx, [rsp]
@@ -625,7 +564,7 @@ user_syscall_entry:
     xor esi, esi                   ; voluntary handoff, no PIC acknowledgement
     jmp user_select_context
 .finish:
-    mov rdi, rax
+    pop rdi
     jmp leave_user
 
 abort_syscall_user:
@@ -752,20 +691,11 @@ enter_syscall_user:
     mov [prior_cr0], rax
     and rax, ~12                   ; clear TS and EM
     mov cr0, rax
-    lea rax, [rdi + 48]            ; supervisor-owned, aligned activation records
+    lea rax, [rdi + 64]            ; DOMAIN-FX follows the activation header
     mov [active_fx], rax
     fxsave64 [rax]
-    push rdi
-    cld
-    lea rdi, [rax + 512]
-    mov rdx, rdi
-    xor eax, eax
-    mov ecx, 64
-    rep stosq
-    mov word [rdx], 0x37f
-    mov dword [rdx + 24], 0x1f80
-    fxrstor64 [rdx]
-    pop rdi
+    mov rax, [rdi + 56]            ; DOMAIN-ACTIVE-FX
+    fxrstor64 [rax]
     mov rax, [rdi + 32]
     mov [user_syscall_handler], rax
 enter_user:
@@ -798,11 +728,8 @@ enter_user:
     push qword 0x3002
     jmp .cs
 .unprivileged_flags:
-    push qword 2
-    cmp qword [rdi + 1944], 0     ; DOMAIN-TICK-BUDGET
-    je .cs
+    push qword [rdi + 48]         ; DOMAIN-ENTRY-FLAGS
     mov [user_cr3], rcx           ; IRQ0 can precede the first syscall
-    or qword [rsp], 0x200         ; IF=1, IOPL=0
 .cs:
     push qword 0x1B
     push r8

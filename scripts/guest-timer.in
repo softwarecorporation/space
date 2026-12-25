@@ -11,6 +11,16 @@ var probe-calls: Int = 0
 fn probe-trap(frame: Int) -> Int {
   let worker = domain-user-context()
   probe-calls += 1
+  if probe-mode == 3 {
+    // The loop's XOR leaves IF, DF and IOPL unchanged. The second trap
+    // observes the flags the guest actually received from the first return.
+    if probe-calls == 1 {
+      store64(frame + 64, 0x3602)
+      return 0
+    }
+    store64(frame, load64(frame + 64) & 0x3600)
+    return 1
+  }
   if probe-mode == 0 {
     store64(frame, 73)
     return 1
@@ -67,5 +77,8 @@ fn probe-guest(port: Int) -> void {
     probe-calls = 0
     if domain-enter-syscall-user(domain, 0x40000000, 0, 0x40002000, probe-trap, 32) != 73 || probe-calls != 1 { race-fail(34) }
   }
+  probe-mode = 3
+  probe-calls = 0
+  if domain-enter-syscall-user(domain, 0x40000000, 0, 0x40002000, probe-trap, 0) != 0 || probe-calls != 2 { race-fail(35) }
   serial-line(port, "guest timer: PASS")
 }
