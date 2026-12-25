@@ -124,9 +124,10 @@ fn window-load(kind: Int, base: Int, name: Int) -> Int {
 }
 
 fn window-return-trap(frame: Int) -> Int {
+  let saved = view64(UserSyscallFrame, frame, 72)
   let result = -1
-  if load64(frame) == 0 && load64(frame + 8) == 0 { result = 0 }
-  store64(frame, result)
+  if saved.rax == 0 && saved.arg1 == 0 { result = 0 }
+  saved.rax = result
   return 1
 }
 

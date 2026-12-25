@@ -286,13 +286,28 @@ fn domain-init-fx(record: Int) -> void {
   store32(record + 24, 0x1f80)
 }
 
-// The ninth saved word is R11. Only arithmetic flags survive a syscall;
+// user_syscall_entry saves these words on the supervisor stack. The syscall
+// number and the return value share RAX.
+struct UserSyscallFrame {
+  Int rax
+  Int arg1
+  Int arg2
+  Int arg3
+  Int arg4
+  Int arg5
+  Int arg6
+  Int userRsp
+  Int flags
+}
+
+// Only arithmetic flags survive a syscall;
 // interrupt delivery follows the activation, never the caller's flags.
 fn domain-dispatch-user(frame: Int) -> Int {
   if invoke1(activations[activation].handler, frame) != 0 { return 1 }
-  let flags = (load64(frame + 64) & 0x8d5) | 2
+  let saved = view64(UserSyscallFrame, frame, 72)
+  let flags = (saved.flags & 0x8d5) | 2
   if activations[activation].timerEnabled != 0 { flags |= 0x200 }
-  store64(frame + 64, flags)
+  saved.flags = flags
   if domain-user-context() == 1 && activations[activation].worker == WORKER-PARKED { return 2 }
   return 0
 }
