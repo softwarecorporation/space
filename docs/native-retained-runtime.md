@@ -43,9 +43,9 @@ syscall translation and asynchronous volume lifetimes remain separate contracts.
 Retained clients publish no free-form exports; future retained service providers
 need explicit owned export leases before they can participate in that registry.
 
-The independent core check at `/tmp/space-native-retained-source-immutable/report.json`
-passed70 cycles,280 initial and490 resumed activations. This includes70 real
-emitted allocation aborts after successful allocation during resume, plus
+The independent core check passed 70 cycles, 350 initial and 490 resumed
+activations. Each cycle tests a quota abort on initial entry and another
+after a successful allocation during resume, plus
 byte-identical comparison of both original boot images after every cycle. It
 checks independent globals of simultaneous copies of the same image, interleaved close/reuse, continued peer execution,
 stale-generation refusal and stable frame/heap/domain/capability/object/export

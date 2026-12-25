@@ -86,7 +86,7 @@ fn retained-contract-run(port: Int) -> void {
     while byte < cap-table-cap * 16 { store8(pristine-caps + byte,load8(cap-table-base + byte)); byte = byte + 1 }
     byte = 0
     while byte < MAX-DOMAINS * 24 { store8(pristine-domains + byte,load8(domain-table + byte)); byte = byte + 1 }
-    if sci-load-retained-component(port,allocation-image,"retained-initial-failure",1,"abort-initial") != 134 { panic("retained initial emitted abort") }
+    if sci-load-retained-component(port,allocation-image,"retained-initial-failure",1,"abort-initial") != 134 { panic("retained initial quota abort") }
     if runtime-instance-last-handle != 0 || sci-sync-handle != 0 || sci-sync-entry != 0 || sci-sync-info != 0 || sci-sync-page != 0 || sci-sync-domain != 0 { panic("retained initial abort published handle") }
     if retained-contract-free-count() != before-free || heap-next != before-heap || domain-count != before-domains || cap-count != before-caps || obj-arena-next != before-objects || domain-clone-owned != before-clones || dyn-count != before-exports || runtime-instance-live != before-live || load64(root-realm + 24) != before-root-edge { panic("retained initial abort resource drift") }
     byte = 0
@@ -109,7 +109,7 @@ fn retained-contract-run(port: Int) -> void {
     let allocator-info = sci-sync-info
     let allocator-entry = sci-sync-entry
     if runtime-instance-resume(allocator,allocator-entry,allocator-info) != 42 { panic("retained resumed allocator context") }
-    if runtime-instance-resume(allocator,allocator-entry,allocator-info) != 134 { panic("retained emitted allocation abort") }
+    if runtime-instance-resume(allocator,allocator-entry,allocator-info) != 134 { panic("retained allocation quota abort") }
     if runtime-instance-resume(allocator,allocator-entry,allocator-info) != -1 || runtime-instance-retire(allocator) != 0 || runtime-instance-release(allocator) != 0 { panic("retained aborted instance lifetime") }
     byte = 0
     while byte < image-bytes { if load8(pristine + byte) != load8(image + byte) { panic("retained source globals modified") }; byte = byte + 1 }
