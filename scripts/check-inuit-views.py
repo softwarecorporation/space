@@ -87,7 +87,7 @@ def check_guest(tmp, entries, view, width, height, denial=None):
         if result.stdout or f'e={error:04x} i=0 cpl=3' not in fault or f'CR2={address:016x}' not in fault:
             raise RuntimeError(f'{name}: unexpected guest fault: {fault!r}')
         return
-    if result.returncode != 1 or result.stdout != (b'DPRU' + control) * 2 + b'!':
+    if result.returncode != 1 or result.stdout != (b'DPRU' + control) * 2 + b'A!':
         raise RuntimeError(f'{view.name}: guest exit {result.returncode}, completed stages {result.stdout!r}')
 
 

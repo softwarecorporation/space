@@ -198,12 +198,23 @@ enter64:
     rep outsb
 %endif
     cmp r15, frame1
-    je done
+    je restore
     mov r15d, frame1
     mov qword [request+16], context1
     mov dword [request+24], context_end-context1
     jmp .state
-done:
+restore:
+    ; Only the cache and retained pixels survive a client scratch reset.
+    mov edi, SCRATCH
+    mov ecx, 0x800000 / 4
+    mov eax, 0xa5a5a5a5
+    rep stosd
+    mov r15d, frame0
+    mov qword [request+16], context0
+    mov dword [request+24], context1-context0
+    mov edx, cache
+    invoke inuit_render_cached, request, report
+    compare_frame RETAINED, 'A'
     mov al, '!'
     out 0xe9, al
     xor eax, eax

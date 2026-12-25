@@ -96,7 +96,10 @@ manifest, not authorship. The [standalone guest](../scripts/inuit-guest.asm)
 boots once per template and size. Each marker means every BGRA byte matched the CLI:
 direct draw (`D`), exported scene replay (`P`), retained draw (`R`) and
 unchanged reuse with zero repaint (`U`). The second `DPRU` uses new bindings
-with the same cache and retained pixels. Inuit `5180671` passed all 16
+with the same cache and retained pixels. The probe then overwrites the 8 MiB
+scratch arena and restores the original bindings without clearing the cache
+or surface. `A` means the retained draw matched the first CLI frame again.
+Inuit `5180671` passed all 16
 templates in both states at CPL3. The supervisor keeps the reference frames
 private, enters user mode for each renderer call and compares pixels after
 `syscall`. Four separate boots check the exact page fault address and error
