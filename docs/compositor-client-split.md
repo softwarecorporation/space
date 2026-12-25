@@ -132,21 +132,25 @@ Files. It clears the private 8 MiB scratch arena and tile page on revocation.
 The renderer runs at CPL3 with Files' existing memory and display grants and
 no imports. It has the same authority as Files, not a separate domain.
 
-The [Files client](../components/desktop/window-files-inuit.in) renders the
-44×20 Enter keycap from the embedded View IR and reuses the tile until hover
-changes. The Inauguration driver paints the remaining controls and handles
+The [Files client](../components/desktop/window-files-inuit.in) renders Enter
+(44×20), Ctrl (32×20) and R (20×20) from one embedded keycap View IR. Each
+tile persists until its own highlight changes. Enter shares the request page;
+Ctrl and R occupy the last two pages of the private 8 MiB allocation, excluded
+from the scratch length passed to Inuit. No additional mapping is required.
+The Inauguration driver paints the remaining controls and handles
 the entire view when the record is absent. A malformed descriptor refuses
 Files activation. A renderer error fails the draw instead of switching drivers.
 
-In QEMU, [the live check](../scripts/check-inuit-files.py) compares all 880
-pixels against Inuit `5180671` at rest, on hover, after the pointer leaves
-and when it returns. The last two captures must match the original idle and
-hover references respectively. For the rounded
-corners it estimates coverage from the red channel of the white-backed CLI
+In QEMU, [the live check](../scripts/check-inuit-files.py) compares all 1,920
+keycap pixels against Inuit `5180671` at rest, while Ctrl is held, on release,
+over Read, over Edit, after leaving Edit and on return. Holding Ctrl lights
+only that key. Read highlights both Ctrl and R; Edit highlights only Enter.
+For rounded corners the check estimates coverage from the red channel of the white-backed CLI
 image and composites the fill over the sampled toolbar color. This checks
 the current opaque entry, not native alpha output.
 In Orbit and Alpenglowed, clicking Edit opens `README.md` in Text Editor
-with 89 unmodified bytes. The [lease check](../scripts/check-inuit-isolation.py)
+with 89 unmodified bytes. Ctrl+R in Files opens the same 89 bytes in Reader.
+The [lease check](../scripts/check-inuit-isolation.py)
 verifies code and font write protection, the scratch guard, zeroed scratch on
 reopen and denial of Calculator access in both shells.
 
