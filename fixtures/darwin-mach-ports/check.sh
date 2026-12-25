@@ -1,22 +1,29 @@
 #!/usr/bin/env bash
 set -euo pipefail
-sdk=$(realpath "${1:?usage: check.sh MacOSX10.12.sdk kernel.bin libsystem.bin output-directory}")
-kernel=$(realpath "${2:?}"); lib=$(realpath "${3:?}"); out=$(realpath -m "${4:?}")
-here=$(dirname "$(realpath "$0")"); root=$(realpath "$here/../..")
-mkdir -p "$out"; export TMPDIR="$out"
+: "${4:?usage: check.sh MacOSX10.12.sdk|--apple kernel.bin libsystem.bin output-directory}"
+kernel=$2; lib=$3
+here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../.." && pwd)
+mkdir -p "$4"; out=$(cd "$4" && pwd); export TMPDIR="$out"
+if [[ $1 == --apple ]]; then
+    sdk=$(xcrun --sdk macosx --show-sdk-path)
+    cc=(xcrun clang)
+    ld=(xcrun ld -data_const -platform_version macos 10.12 "$(xcrun --sdk macosx --show-sdk-version)")
+else
+    sdk=$1
+    cc=(clang-19)
+    ld=(ld64.lld-19 -platform_version macos 10.12 10.12)
+fi
+cc+=(-target x86_64-apple-macos10.12 -isysroot "$sdk" -Os -Wall -Wextra -Werror -fno-stack-protector)
+ld+=(-arch x86_64 -syslibroot "$sdk" -dead_strip)
 for file in client.c traps.S; do
-    clang-19 -target x86_64-apple-macos10.12 -isysroot "$sdk" -Os -Wall -Wextra -Werror \
-        -ffreestanding -fno-stack-protector -c "$here/$file" -o "$out/${file%.*}.o"
+    "${cc[@]}" -ffreestanding -c "$here/$file" -o "$out/${file%.*}.o"
 done
-ld64.lld-19 -arch x86_64 -platform_version macos 10.12 10.12 -syslibroot "$sdk" -dead_strip \
-    "$out/client.o" "$out/traps.o" -lSystem -o "$out/client.macho"
+"${ld[@]}" "$out/client.o" "$out/traps.o" -lSystem -o "$out/client.macho"
 python3 "$root/scripts/pack-sci-image.py" "$kernel" "$out/guest.bin" "20:$out/client.macho" "21:$lib"
 python3 "$here/check-serial.py" "$out"
 
-clang-19 -target x86_64-apple-macos10.12 -isysroot "$sdk" -Os -Wall -Wextra -Werror -fblocks \
-    -fno-stack-protector -c "$here/worker.c" -o "$out/worker.o"
-ld64.lld-19 -arch x86_64 -platform_version macos 10.12 10.12 -syslibroot "$sdk" -dead_strip \
-    "$out/worker.o" "$out/traps.o" -lSystem -o "$out/worker.macho"
+"${cc[@]}" -fblocks -c "$here/worker.c" -o "$out/worker.o"
+"${ld[@]}" "$out/worker.o" "$out/traps.o" -lSystem -o "$out/worker.macho"
 python3 "$root/scripts/pack-sci-image.py" "$kernel" "$out/worker.bin" "20:$out/worker.macho" "21:$lib"
 python3 - "$root" "$out" "$kernel" "$lib" <<'PY'
 from pathlib import Path
@@ -25,7 +32,7 @@ root, out, kernel, lib = map(Path, sys.argv[1:])
 boot = runpy.run_path(str(root/'scripts/check-arm1176-sudoku.py'))['boot']
 boot(out/'worker.bin', [('darwinrun worker', 'darwin: process exit 71')], out/'worker.log')
 
-# This LLD worker ends with a nonzero skip operand, then DONE and padding.
+# Both worker layouts end with a nonzero action byte, then DONE and padding.
 # Change only rebase_size. The zero just outside the stream must not count.
 worker = bytearray((out/'worker.macho').read_bytes())
 cmd = 32

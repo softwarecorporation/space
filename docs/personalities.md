@@ -3502,10 +3502,16 @@ entry returns, even though `darwinrun` reuses the underlying domain.
 The [SDK-compiled client](../fixtures/darwin-mach-ports/client.c) consumes the
 rights and passes its still-live names to the next launch to test revocation.
 Run `bash fixtures/darwin-mach-ports/check.sh MacOSX10.12.sdk kernel.bin libsystem.bin OUT`.
+On macOS, replace `MacOSX10.12.sdk` with `--apple` to use the installed SDK,
+Apple Clang and Apple `ld` with the same x86_64 deployment target. Both routes
+run the binaries inside Space in QEMU.
+
 The [fixup decoder](../components/darwin/darwin-linked-bind.in) requires an explicit
-`DONE` inside each nonempty rebase stream. Apple `ld` produced a worker with
+`DONE` inside each nonempty rebase stream. Apple `ld` 27200 produced a worker with
 eight bytes of rebase operations and no terminator. Space refused it before
-entry. The LLD 19 worker includes `DONE`. The fixture varies only the declared
+entry. With `-data_const`, that linker separates constant data and emits a
+terminated stream for this worker while retaining lazy imports. LLD 19 also
+includes `DONE`. The fixture varies only the declared
 length: excluding the terminator must fail even with a zero immediately after
 the stream, while including it must let the worker exit 71.
 
