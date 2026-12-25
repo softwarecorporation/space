@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# QEMU shell-command smoke: check reports and object checkpoint history, then halt.
+# QEMU shell-command smoke: check reports, checkpoints and the fatal divide trap.
 # Reuses KERNEL_BIN when CI already compiled the image.
 set -euo pipefail
 
@@ -102,6 +102,7 @@ check_history() {
 
 fail=0
 send_cmd help "halt up/down=hist" || true
+send_cmd divcheck 'divcheck: zero divisor returned 1' || fail=1
 send_cmd ps "total processes:" || true
 send_cmd mem "heap used:" || true
 send_cmd ticks "timer ticks" || true
@@ -112,12 +113,25 @@ else
   echo "  FAIL: checkpoint history" >&2
   fail=1
 fi
-echo "halt" >&3
+# The hardware probe must reach the exception handler, not the normal shell exit.
+offset=$(wc -c <"$SERIAL")
+echo "divzero" >&3
+for _ in $(seq 1 80); do
+  grep -qF 'space: nanokernel fault handler halting' "$SERIAL" && break
+  kill -0 "$QPID" 2>/dev/null || break
+  sleep 0.1
+done
 exec 3>&-
-sleep 0.5
 kill "$QPID" 2>/dev/null || true
 wait "$QPID" 2>/dev/null || true
 rm -f "$FIFO"
+
+trap_reply=$(tail -c +$((offset + 1)) "$SERIAL" | tr -d '\r')
+if ! grep -Eq '^space: \*\*\* CPU EXCEPTION vector 0x0{16} error 0x0{16} rip 0x[[:xdigit:]]{16}$' <<<"$trap_reply" ||
+   [[ $trap_reply != *'space: nanokernel fault handler halting' ]]; then
+  echo '  FAIL: missing CPU divide error and fault halt' >&2
+  fail=1
+fi
 
 for m in "kernel root entered" "space>" "halt up/down=hist" "total processes:" "heap used:" "realm object id" "timer ticks 0x" " ticks)"; do
   if grep -qF "$m" "$SERIAL" 2>/dev/null; then

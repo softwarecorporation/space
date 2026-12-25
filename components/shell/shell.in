@@ -3,6 +3,11 @@ package space.kernel
 // Full desktop/personality shell profile and bounded integration proofs.
 import "shell-common.in"
 
+// A zero divisor returns 1 from this function before the addition.
+fn shell-divide-probe(divisor: Int) -> Int {
+  return 100 / divisor + 7
+}
+
 fn shell(port: Int) -> void {
   line = alloc(256)
   shell-cwd = alloc(1024)
@@ -24,7 +29,7 @@ fn shell(port: Int) -> void {
     if shell-try-pipe(port) != 0 {
     } else if shell-try-redir(port) != 0 {
     } else if line-eq("help") != 0 {
-      serial-line(port, "help verbose quiet selftest status mem ticks ps kill test det domain chan cap pci net netstat nvme udpsend tcp dhcp dns snapshot spawn restore map sci hello uecho apps runapp exec load_sci run fault divzero echo echo>file echo|cat peek poke proc format ls cd pwd mkdir rmdir rm cat write read mv stat edit libc vfs usb linux linuxelf linuxsyscall linuxfileio darwin darwinmacho darwinmach darwinsyscall darwinfileio windows windowspe windowsfileio fetch syscall uptime time fb fb test font desktop bench display dsp test comp halt up/down=hist")
+      serial-line(port, "help verbose quiet selftest status mem ticks ps kill test det domain chan cap pci net netstat nvme udpsend tcp dhcp dns snapshot spawn restore map sci hello uecho apps runapp exec load_sci run fault divcheck divzero echo echo>file echo|cat peek poke proc format ls cd pwd mkdir rmdir rm cat write read mv stat edit libc vfs usb linux linuxelf linuxsyscall linuxfileio darwin darwinmacho darwinmach darwinsyscall darwinfileio windows windowspe windowsfileio fetch syscall uptime time fb fb test font desktop bench display dsp test comp halt up/down=hist")
     } else if line-eq("verbose") != 0 {
       boot-quiet = 0
       serial-line(port, "  verbose mode enabled")
@@ -200,12 +205,16 @@ fn shell(port: Int) -> void {
     } else if line-eq("fault") != 0 {
       serial-line(port, "  triggering a page fault at 0x50000000...")
       store64(0x50000000, 1)
+    } else if line-eq("divcheck") != 0 {
+      if shell-divide-probe(4) == 32 && shell-divide-probe(0) == 1 {
+        serial-line(port, "divcheck: zero divisor returned 1")
+      } else {
+        serial-line(port, "divcheck: unexpected division result")
+      }
     } else if line-eq("divzero") != 0 {
-      serial-line(port, "  triggering divide-by-zero...")
-      let z = ticks - ticks
-      let q = 100 / z
-      serial-write-hex(port, q)
-      serial-nl(port)
+      serial-line(port, "  triggering CPU divide error...")
+      invoke(load64(0x4190))
+      serial-line(port, "divzero: CPU did not trap")
     } else if shell-try-report(port, SHELL-REPORT-FULL) {
     } else if line-eq("ticks") != 0 {
       serial-write-cstr(port, "  timer ticks 0x")

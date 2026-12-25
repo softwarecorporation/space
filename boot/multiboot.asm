@@ -162,6 +162,7 @@ long_mode:
     mov qword [0x4038], exc_6
     mov qword [0x4040], exc_13
     mov qword [0x4048], exc_14
+    mov qword [0x4190], divide_error_probe
     mov qword [0x4068], isr_syscall
     mov qword [0x4078], syscall_write_demo
     mov rax, [boot_image_table]
@@ -226,6 +227,12 @@ isr_timer:
     iretq
 
 ; --- CPU exception stubs ---------------------------------------------------
+; Inauguration checks zero divisors before DIV. Only this diagnostic needs #DE.
+divide_error_probe:
+    xor ecx, ecx
+    div ecx
+    ret
+
 ; Each stub normalizes the stack to [vector][error_code][RIP][CS][RFLAGS]...
 ; then calls the `.in` handler published at [0x4050] with
 ; (vector, error_code, faulting_rip). The handler reports and halts.

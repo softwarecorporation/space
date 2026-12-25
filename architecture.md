@@ -198,7 +198,11 @@ nanokernel:
 - **Virtual memory** — 4 KiB page table walking and mapping
 - **Object graph** — arena-allocated objects with checkpoint/restore
 - **Capability table** — mint and track authority per realm
-- **Interrupts** — IDT, 8259 PIC, PIT timer, exception handlers
+- **Interrupts** — IDT, 8259 PIC, PIT timer, exception handlers.
+  In the standard shell, `divcheck` verifies that scalar division by zero
+  returns 1 from the compiled function and the prompt resumes. `divzero`
+  executes an unchecked x86 `DIV` in the trampoline. It must report vector 0
+  and halt the VM. Run it last in a disposable guest.
 - **Component supervisor** — validates and activates components
 - **Cooperative scheduler** — M:N threading with ctxsw, blocking, yield
 - **Preemptive scheduler** — timer-driven context switching during boot only:
