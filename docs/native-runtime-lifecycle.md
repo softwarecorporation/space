@@ -25,7 +25,8 @@ Global capability allocation/revocation stays monotonic: arbitrary revoked raw
 indices must never regain new authority. The runtime may recycle only its own
 private ephemeral slots, never exposed by the supported application ABI, never
 published as retained or delegated handles. Private component records obey the
-same scope. The app receives grant bits and a domain identifier, while the
+same scope. Each record owns its 32-byte graph name so repeated publication
+does not grow the kernel heap. The app receives grant bits and a domain identifier, while the
 capability slot field remains zero. This is a trusted CPL0 lifecycle contract,
 not opaque-handle hardware enforcement; CPL0 code can still inspect kernel
 memory. General escaped capability reuse requires generation-bearing tokens.
@@ -40,20 +41,20 @@ copy the complete initialized image before import binding, preserving mutable
 globals per instance. Import patches affect only those owned frames. See the
 [retained runtime contract](native-retained-runtime.md).
 
-The observed production-loader check at
-`/tmp/space-native-lifecycle-startup-private/report.json` passed151 normal real
-application activations and136 emitted allocation aborts in one boot. It checks
+The production-loader check interleaves application activations with explicit
+aborts after a live allocation and an over-quota request in one boot. It checks
 stable free-frame count, heap high water, domain/capability counts, object arena,
 clone ownership and export count after warmup. It also exercises actual allocator
 ABI behavior, malformed private imports, refusal to recycle a generic revoked
 capability, and refusal to destroy kernel or user trees through the clone API.
-Fresh same-image initialized globals are independently checked. The normal driver reports81 application scenarios, including70 additional real
-calculator/checksum pairs. Retained GUI regression checks continue to pass.
+The QEMU run covered 81 scenarios including 70 calculator/checksum pairs.
+It observed 151 normal activations and 136 quota aborts, and checked that
+initialized globals start fresh on each load of the same image.
 
-The bounded4096-entry export registry admits whole providers before writing any
-entries. Capacity refusal emits an explicit diagnostic and leaves library-ready
-state and registration count unchanged. Exact-fit and full/partial-provider
-refusal are exercised by the same gate. Supervisor runtime, foreign-process and
+The registry reserves 4,096 slots in addition to the kernel exports. A repeat
+registration of the same provider takes no extra slots, even when full. The
+gate uses a second physical copy to test exact fit and refusal. Refusal leaves
+library readiness and registration count unchanged. Supervisor runtime, foreign-process and
 GUI-manager helpers are omitted from the flat registry; checked public
 `gui-note-read` and `gui-note-write` remain available.
 

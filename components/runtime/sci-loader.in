@@ -560,7 +560,10 @@ fn dyn-register-kernel-exports(port: Int) -> Int {
   let count = load64(table + 0)
   if count < 0 || count > (boot-code-end - table - 8) / 16 { return -1 }
   dyn-ensure-tables(count)
-  if count > dyn-capacity - dyn-count { return -1 }
+  if count > dyn-capacity - dyn-count {
+    serial-line(port, "  SCI: DENIED export registry full")
+    return -1
+  }
   let before = dyn-count
   let i = 0
   while i < count {

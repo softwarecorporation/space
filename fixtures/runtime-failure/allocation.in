@@ -12,15 +12,15 @@ interface FailureEntry { fn failure-entry(info: Int) -> Int }
 interrupt fn serial-write-cstr(port: Int, text: Int) -> void {}
 interrupt fn serial-nl(port: Int) -> void {}
 
-// A deliberate allocator failure exercises the compiler's emitted abort path.
-// This does not replace the application/runtime allocator outside this fixture.
-fn malloc(bytes: Int) -> Int { return 0 }
-fn values() -> [Int] { return [1, 2, 3] }
+interrupt fn malloc(bytes: Int) -> Int {}
+interrupt fn abort() -> void {}
 fn failure-entry(info: Int) -> Int {
   serial-write-cstr(0x3F8, "runtime-failure: before allocation")
   serial-nl(0x3F8)
-  let items = values()
+  // Leave a live block for teardown, then exceed the activation's 2 MiB quota.
+  if malloc(24) == 0 { return 1 }
+  if malloc(0x200001) == 0 { abort() }
   serial-write-cstr(0x3F8, "runtime-failure: INVALID resumed failed allocation")
   serial-nl(0x3F8)
-  return items[0]
+  return 2
 }

@@ -23,5 +23,7 @@ fn allocator-entry(info:Int)->Int{
  i=0;while i<16{if load8(zero+i)!=0{return 6;}i=i+1;}
  free(zero);
  if malloc(0x200001)!=0 || calloc(0x7fffffffffffffff,2)!=0 || realloc(1,16)!=0{return 7;}
- let vector=[7,11,24];return vector[0]+vector[1]+vector[2];
+ let vector=malloc(24);if vector==0{return 8;}
+ store64(vector,7);store64(vector+8,11);store64(vector+16,24);
+ return load64(vector)+load64(vector+8)+load64(vector+16);
 }

@@ -1,9 +1,9 @@
 # Runtime failure and synchronous user entry
 
 Space keeps activation policy in `.in`. The bootstrap assembly supplies the CPU
-continuations that ordinary calls cannot express. An emitted compiler `abort`
-import now resolves to `components/runtime-failure.in`; it cannot return a dummy
-success to the failed language expression.
+continuations that ordinary calls cannot express. A trusted SCI's explicit
+`abort` import resolves to `components/runtime-failure.in`. Inauguration rejects
+implicit SCI array allocation without a declared target runtime.
 
 ## Trusted synchronous components
 
@@ -98,7 +98,7 @@ python3 scripts/check-user-syscall.py --in /path/to/in --out /tmp/syscall-check
 python3 scripts/check-user-syscall.py --in /path/to/in --out /tmp/syscall-max --cpu max
 ```
 
-The failure gate forces the compiler's array-allocation failure path, checks two
+The failure gate exceeds the activation's allocation quota, checks two
 nonreturning aborts and calculator recovery, injects real CPL3 UD2/page faults and
 checks exact outcomes plus calculator recovery, then verifies a CPL0 UD2 remains
 fatal. The syscall gate executes real CPL3 SYSCALL and INT80, checks resume/exit,

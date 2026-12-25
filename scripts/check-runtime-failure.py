@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise emitted allocation abort and actual CPL3 UD2/page-fault recovery."""
+"""Exercise allocation quota abort and actual CPL3 UD2/page-fault recovery."""
 import argparse
 import hashlib
 import json
@@ -24,11 +24,15 @@ def run(command, name):
                        check=True, timeout=180, cwd=root)
 
 run(['nasm','-f','bin',root/'boot/multiboot.asm','-o',a.out/'trampoline.bin'], 'nasm.log')
+# Use the serial-only clock slot in these disposable images. Shell admission
+# requires the exact kind, entry export and grant mask even for a fault probe.
+allocation = (root/'fixtures/runtime-failure/allocation.in').read_text()
+(a.out/'clock.in').write_text(allocation.replace('failure-entry', 'app-clock-entry'))
 for source, entry, base, output in [
     ('components/guests/libspace.in','lib-entry','0x3F000000','libspace.sci'),
     ('components/guests/appapi.in','api-entry','0x3E000000','appapi.sci'),
     ('components/apps/app-calc.in','app-calc-entry','0x73000000','calc.sci'),
-    ('fixtures/runtime-failure/allocation.in','failure-entry','0x7A000000','allocation.sci'),
+    (a.out/'clock.in','app-clock-entry','0x7A000000','allocation.sci'),
 ]:
     run([a.compiler,'compile','--path',root/source,'--entry',entry,'--target','native',
          '--target-triple','x86_64-unknown-none','--emit','sci','--base',base,'--out',a.out/output],output+'.log')
@@ -37,10 +41,10 @@ run([a.compiler,'compile','--path',root/'kernel/kernel-root.in','--entry','kerne
      a.out/'trampoline.bin','--linkage','static-lib','--out',a.out/'kernel.bin'],'kernel.log')
 run(['nasm','-f','bin',root/'fixtures/runtime-failure/user-fault.asm','-o',a.out/'ud2.sci'],'ud2.log')
 run(['nasm','-DPAGE_FAULT','-f','bin',root/'fixtures/runtime-failure/user-fault.asm','-o',a.out/'pf.sci'],'pf.log')
-run(['nasm','-DLOAD_BASE=0x7A000000','-f','bin',root/'fixtures/runtime-failure/user-fault.asm','-o',a.out/'kernel-ud2.sci'],'kernel-ud2.log')
+run(['nasm','-DCLOCK_PROBE','-DLOAD_BASE=0x7A000000','-f','bin',root/'fixtures/runtime-failure/user-fault.asm','-o',a.out/'kernel-ud2.sci'],'kernel-ud2.log')
 run(['python3',root/'scripts/pack-sci-image.py',a.out/'kernel.bin',a.out/'combined.bin',
      f'7:{a.out}/libspace.sci',f'14:{a.out}/appapi.sci',f'9:{a.out}/calc.sci',
-     f'17:{a.out}/allocation.sci',f'5:{a.out}/ud2.sci',f'6:{a.out}/pf.sci'],'pack.log')
+     f'16:{a.out}/allocation.sci',f'5:{a.out}/ud2.sci',f'6:{a.out}/pf.sci'],'pack.log')
 report = {'compiler_sha256': hashlib.sha256(a.compiler.read_bytes()).hexdigest(),
           'image_sha256': hashlib.sha256((a.out/'combined.bin').read_bytes()).hexdigest(),
           'scope': 'Trusted CPL0 scoped allocation abort and actual CPL3 guest exception recovery; no clone-domain reclamation claim.',
@@ -78,13 +82,13 @@ with (a.out/'qemu.log').open('w') as log:
             start=command('q');wait('runapp: app-calc returned 0x0000000000000000',start)
         wait('space interactive shell')
         for cycle in range(2):
-            start=command('runapp sum')
+            start=command('runapp clock')
             wait('runtime-failure: before allocation',start)
-            wait('SCI: app-sum aborted 0x0000000000000086',start)
-            wait('runapp: app-sum returned 0x0000000000000086',start)
+            wait('SCI: app-clock aborted 0x0000000000000086',start)
+            wait('runapp: app-clock returned 0x0000000000000086',start)
             assert b'INVALID resumed' not in data[start:]
             calc()
-            report['checks'].append(f'emitted allocation failure {cycle+1}: abort134, no return to expression, calculator survives')
+            report['checks'].append(f'allocation quota failure {cycle+1}: abort134, no return to caller, calculator survives')
         for command_name, vector, status in [('hello','0000000000000006','0000000000000086'),
                                              ('uecho','000000000000000e','000000000000008e')]:
             start=command(command_name)
@@ -105,7 +109,7 @@ with (a.out/'qemu.log').open('w') as log:
 # scoped runtime continuation exists. It cannot masquerade as a user exception.
 run(['python3',root/'scripts/pack-sci-image.py',a.out/'kernel.bin',a.out/'kernel-fault.bin',
      f'7:{a.out}/libspace.sci',f'14:{a.out}/appapi.sci',f'9:{a.out}/calc.sci',
-     f'17:{a.out}/kernel-ud2.sci'],'kernel-fault-pack.log')
+     f'16:{a.out}/kernel-ud2.sci'],'kernel-fault-pack.log')
 report['kernel_fault_image_sha256']=hashlib.sha256((a.out/'kernel-fault.bin').read_bytes()).hexdigest()
 data=bytearray();serial=None
 with (a.out/'kernel-fault-qemu.log').open('w') as log:
@@ -119,7 +123,7 @@ with (a.out/'kernel-fault-qemu.log').open('w') as log:
             time.sleep(.02)
         serial=socket.socket(socket.AF_UNIX);serial.settimeout(.1);serial.connect(str(serial_path))
         wait('space interactive shell')
-        start=command('runapp sum')
+        start=command('runapp clock')
         # This control expects the fatal marker that ordinary wait() refuses.
         deadline=time.monotonic()+15
         while b'nanokernel fault handler halting' not in data[start:]:

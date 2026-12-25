@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Observe production native SCI teardown during real apps and emitted aborts."""
+"""Observe production native SCI teardown during real apps and quota aborts."""
 import argparse
 import hashlib
 import json
@@ -71,7 +71,7 @@ fn sci-load-runtime-component(port:Int,image:Int,name:Int,grants:Int,sync:Int,ar
  if sync==1 && lifecycle-observing!=0{
   lifecycle-count=lifecycle-count+1;
   if lifecycle-count>=16{
-   if sci-load-runtime-component-implementation(port,boot-image-find(250),"allocation-control",1,1,0)!=134{panic("lifecycle emitted abort outcome");}
+   if sci-load-runtime-component-implementation(port,boot-image-find(250),"allocation-control",1,1,0)!=134{panic("lifecycle quota abort outcome");}
    lifecycle-aborts=lifecycle-aborts+1;
   }
   lifecycle-observe(port);
@@ -80,14 +80,16 @@ fn sci-load-runtime-component(port:Int,image:Int,name:Int,grants:Int,sync:Int,ar
 }
 fn lifecycle-registry-capacity(port:Int)->void{
  let saved=dyn-count;let phys=lib-phys;let entry=lib-entry;let size=lib-size;let registered=lib-registered;
- let library=boot-image-find(7);let exports=load64(library+SCI-V2-EXPORT-COUNT);
+ // A second physical copy is a new provider. The boot library is already registered.
+ let library=boot-image-find(260);let exports=load64(library+SCI-V2-EXPORT-COUNT);
  if exports<2{panic("lifecycle library capacity fixture");}
  dyn-count=dyn-capacity - 1;
  let tail=load64(dyn-name-tab+dyn-count*8);
  if sci-register-library(port,library)!=-1 || dyn-count!=dyn-capacity - 1 || load64(dyn-name-tab+dyn-count*8)!=tail || lib-phys!=phys || lib-entry!=entry || lib-size!=size || lib-registered!=registered{panic("lifecycle partial library readiness");}
- if dyn-register-image-exports(port,boot-image-find(250),0x7d000040,4096)!=-1 || dyn-count!=dyn-capacity - 1{panic("lifecycle partial image exports");}
+ if dyn-register-image-exports(port,library,load64(library+16),load64(library+24))!=-1 || dyn-count!=dyn-capacity - 1{panic("lifecycle partial image exports");}
  if dyn-register-kernel-exports(port)!=-1 || dyn-count!=dyn-capacity - 1{panic("lifecycle partial kernel exports");}
  dyn-count=dyn-capacity;
+ if sci-register-library(port,boot-image-find(7))!=0 || dyn-count!=dyn-capacity{panic("lifecycle duplicate provider charged twice");}
  if dyn-add(0,0,0,0,0)!=-1 || dyn-count!=dyn-capacity{panic("lifecycle full registry accepted");}
  let start=dyn-capacity - exports;dyn-count=start;
  if sci-register-library(port,library)!=0 || dyn-count!=dyn-capacity || load64(dyn-prov-phys+start*8)!=library || load64(dyn-prov-phys+(dyn-capacity - 1)*8)!=library{panic("lifecycle exact-fit library incomplete");}
@@ -145,6 +147,7 @@ for index in range(count):
  retained_kinds.append(kind)
  path=out/f'kind-{kind}.sci';path.write_bytes(image[physical-0x100000:physical-0x100000+size]);specs.append(f'{kind}:{path}')
 assert set(retained_kinds)==set(range(5,20)) | set(range(49,67)) and set(unexercised_gui_kinds)=={68,69,70}, 'unexpected standard image cohort'
+specs.append(f'260:{out}/kind-7.sci')
 specs += [f'257:{out}/private-range-import.sci',f'258:{out}/private-parameters-import.sci',f'259:{out}/private-command-import.sci',f'256:{out}/private-startup-import.sci',f'254:{out}/global-state.sci',f'250:{out}/allocation.sci',f'251:{out}/private-import.sci',f'252:{out}/allocator.sci',f'253:{out}/private-foreign-import.sci']
 run(['python3',root/'scripts/pack-sci-image.py',out/'kernel.bin',out/'combined.bin',*specs],'pack.log')
 result=subprocess.run([sys.executable,str(root/'scripts/check-native-applications.py'),'--image',str(out/'combined.bin'),'--out',str(out/'applications'),'--repeat-cycles',str(a.cycles),'--allow-boot-denial'],cwd=root)
@@ -153,7 +156,7 @@ report={'status':'failed','compiler_sha256':hashlib.sha256(a.compiler.read_bytes
         'fixture_image_scope':'native CLI lifecycle; GUI cohort has separate complete-image/lifecycle gates',
         'retained_boot_kinds':retained_kinds,'unexercised_gui_kinds':unexercised_gui_kinds,
         'original_standard_image_sha256':hashlib.sha256(image).hexdigest()}
-report['registry_capacity_refusals']=serial.count(b'SCI: DENIED export registry capacity')
+report['registry_capacity_refusals']=serial.count(b'SCI: DENIED export registry full')
 report['registry_exact_fit_verified']=b'lifecycle: registry capacity refusal and exact-fit provider PASS' in serial
 report['private_import_refused_before_entry']=b'DENIED unresolved import runtime-instance-cap' in serial and b'DENIED unresolved import darwin-protected-run' in serial and b'DENIED unresolved import windows-startup-entry' in serial and b'DENIED unresolved import fs-range-release-file' in serial and b'DENIED unresolved import windows-parameters-dispatch' in serial and b'DENIED unresolved import windows-command-run' in serial and b'INVALID' not in serial
 report['allocator_abi_verified']=b'SCI: allocator-control exited 0x000000000000002a' in serial
