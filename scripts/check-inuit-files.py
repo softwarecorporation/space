@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare live Files shortcuts with Inuit and exercise Read and Edit in both shells."""
+"""Compare Files toolbar pixels with Inuit and exercise Read, Edit and Open in both shells."""
 
 import argparse
 import json
@@ -17,18 +17,21 @@ shells = runpy.run_path(str(ROOT / 'scripts/check-desktop-shells.py'))
 
 
 def reference(inuit, out, title, width, selected):
-    view = ROOT / 'components/desktop/keycap.generated.in'
-    ir = out / 'keycap.json'
+    template = {'Read': 'files-open', 'Open': 'files-open', 'Edit': 'files-edit'}.get(title, 'keycap')
+    height = 20 if template == 'keycap' else 26
+    view = ROOT / f'components/desktop/{template}.generated.in'
+    ir = out / f'{template}.json'
     ir.write_text(json.loads(view.read_bytes().split(b' = ', 1)[1]))
     state = f'{title}-{int(selected)}'
     context = out / f'{state}.json'
-    context.write_text(json.dumps(dict(title=title, selected=selected)))
+    bindings = dict(title=title, selected=selected) if template == 'keycap' else dict(label=title)
+    context.write_text(json.dumps(bindings))
     snap = out / f'inuit-{state}.png'
-    subprocess.run([inuit, 'render', ir, '--context', context, '--width', str(width), '--height', '20',
+    subprocess.run([inuit, 'render', ir, '--context', context, '--width', str(width), '--height', str(height),
                     '--scale', '1', '--font', ROOT / 'assets/fonts/SpaceGeist.ttf', '--snap', snap],
                    check=True)
     with Image.open(snap) as image:
-        if image.size != (width, 20):
+        if image.size != (width, height):
             raise ValueError(f'{snap}: unexpected size {image.size}')
         return image.convert('RGB')
 
@@ -38,6 +41,9 @@ def exercise(serial, monitor, out, refs, ppm):
         buf = ['']
         try:
             shells['wait_for'](serial, buf, marker, timeout=35)
+            for line in buf[0].splitlines():
+                if line.startswith('window: CPL3 activation '):
+                    raise RuntimeError(f'{line} while waiting for {marker!r}')
         finally:
             with (out / 'serial.log').open('a') as log:
                 log.write(buf[0])
@@ -48,6 +54,33 @@ def exercise(serial, monitor, out, refs, ppm):
 
     def capture(name):
         return shells['capture'](monitor, ppm, out / f'{shell}-{name}.png')
+
+    def compare(frame, state, key, left, top, selected=False):
+        ref = refs[key, selected]
+        actual = Image.frombytes('RGB', ref.size, frame.region(left, top, *ref.size))
+        actual.save(out / f'{shell}-{state}-{key.lower()}.png')
+        expected = ref.copy()
+        background = frame.getpixel((left - 2, top))
+        fill = ref.getpixel((5, 0))
+        for i in (*range(4), *range(ref.width - 4, ref.width)):
+            for j in (*range(4), *range(ref.height - 4, ref.height)):
+                coverage = (255 - ref.getpixel((i, j))[0]) / (255 - fill[0])
+                expected.putpixel((i, j), tuple(int(bg + coverage * (fg - bg) + .5)
+                                                 for bg, fg in zip(background, fill)))
+        diff = [(i, j) for i in range(ref.width) for j in range(ref.height)
+                if actual.getpixel((i, j)) != expected.getpixel((i, j))]
+        if diff:
+            pt = diff[0]
+            errors.append(f'{shell} {state} {key}: {len(diff)} mismatches; first at {pt}: '
+                          f'{actual.getpixel(pt)} vs expected {expected.getpixel(pt)}')
+
+    def move_to_label(target):
+        nonlocal px, py
+        while (px, py) != (target, y + 10):
+            dx = max(-400, min(400, target - px))
+            dy = max(-400, min(400, y + 10 - py))
+            mouse(f'mouse_move {dx} {dy}')
+            px, py = px + dx, py + dy
 
     wait('space> ')
     errors = []
@@ -69,12 +102,7 @@ def exercise(serial, monitor, out, refs, ppm):
                 shells['mon_cmd'](monitor, 'sendkey ctrl 2000')
             elif state in ('read', 'hover'):
                 # Keep the pointer over the label and clear of every keycap.
-                target = x - 140 if state == 'read' else x - 32
-                while (px, py) != (target, y + 10):
-                    dx = max(-400, min(400, target - px))
-                    dy = max(-400, min(400, y + 10 - py))
-                    mouse(f'mouse_move {dx} {dy}')
-                    px, py = px + dx, py + dy
+                move_to_label(x - 140 if state == 'read' else x - 32)
             elif state == 'leave':
                 mouse('mouse_move 0 48')
             elif state == 'return':
@@ -83,26 +111,15 @@ def exercise(serial, monitor, out, refs, ppm):
             while True:
                 frame = capture(state)
                 if all(frame.getpixel((left + 5, y + 5)) == refs[key, key in lit].getpixel((5, 5))
-                       for key, left in positions.items()) or time.monotonic() >= deadline:
+                       for key, left in positions.items()):
                     break
+                if time.monotonic() >= deadline:
+                    raise AssertionError(f'{shell}: {state} shortcut highlights did not settle')
             for key, left in positions.items():
-                ref = refs[key, key in lit]
-                actual = Image.frombytes('RGB', ref.size, frame.region(left, y, *ref.size))
-                actual.save(out / f'{shell}-{state}-{key.lower()}.png')
-                expected = ref.copy()
-                background = frame.getpixel((left - 2, y))
-                fill = ref.getpixel((5, 0))
-                for i in (*range(4), *range(ref.width - 4, ref.width)):
-                    for j in (*range(4), *range(16, 20)):
-                        coverage = (255 - ref.getpixel((i, j))[0]) / (255 - fill[0])
-                        expected.putpixel((i, j), tuple(int(bg + coverage * (fg - bg) + .5)
-                                                         for bg, fg in zip(background, fill)))
-                diff = [(i, j) for i in range(ref.width) for j in range(20)
-                        if actual.getpixel((i, j)) != expected.getpixel((i, j))]
-                if diff:
-                    pt = diff[0]
-                    errors.append(f'{shell} {state} {key}: {len(diff)} mismatches; first at {pt}: '
-                                  f'{actual.getpixel(pt)} vs expected {expected.getpixel(pt)}')
+                compare(frame, state, key, left, y, key in lit)
+            if state == 'idle':
+                compare(frame, state, 'Edit', x - 52, y - 3)
+                compare(frame, state, 'Read', x - 160, y - 3)
         mouse('mouse_button 1', 'focus=Text Editor ws=0 placement=0 modified=0 bytes=89 ')
         mouse('mouse_button 0')
         capture('editor')
@@ -115,9 +132,38 @@ def exercise(serial, monitor, out, refs, ppm):
         capture('reader')
         serial.sendall(b'\x11')
         wait('space> ')
+        # Start with the original window geometry and switch the same button
+        # between binary and editable selections before clicking it.
+        for action, marker in [('Read', 'read=89 scroll=0'), ('Open', 'hex=0 bytes=40')]:
+            serial.sendall(f'desktop {shell}\n'.encode())
+            wait('desktop-sci: frame ready')
+            serial.sendall(search)
+            wait('focus=Files ws=0 placement=0 selected=1')
+            px, py = 960, 540
+            shells['mon_cmd'](monitor, 'sendkey up')
+            wait('focus=Files ws=0 placement=0 selected=0')
+            deadline = time.monotonic() + 10
+            while True:
+                frame = capture('binary')
+                if frame.getpixel((x + 5, y + 5)) == refs['Enter', False].getpixel((5, 5)):
+                    break
+                if time.monotonic() >= deadline:
+                    raise AssertionError(f'{shell}: binary toolbar did not settle')
+            compare(frame, 'binary', 'Open', x - 52, y - 3)
+            if action == 'Read':
+                shells['mon_cmd'](monitor, 'sendkey down')
+                wait('focus=Files ws=0 placement=0 selected=1')
+                frame = capture('restored')
+                compare(frame, 'restored', 'Edit', x - 52, y - 3)
+                compare(frame, 'restored', 'Read', x - 160, y - 3)
+            move_to_label(x - 140 if action == 'Read' else x - 32)
+            mouse('mouse_button 1', marker)
+            mouse('mouse_button 0')
+            serial.sendall(b'\x11')
+            wait('space> ')
     if errors:
         raise AssertionError('\n'.join(errors))
-    print('PASS: Orbit and Alpenglowed Files keycaps match Inuit; Edit and Ctrl+R opened README.md')
+    print('PASS: Files toolbar matches Inuit in both shells; Edit, Read, Ctrl+R and Open dispatched')
 
 
 def main():
@@ -130,6 +176,8 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     refs = {(key, selected): reference(args.inuit, out, key, width, selected)
             for key, width in [('Enter', 44), ('Ctrl', 32), ('R', 20)] for selected in (False, True)}
+    for title, width in [('Read', 38), ('Edit', 48), ('Open', 48)]:
+        refs[title, False] = reference(args.inuit, out, title, width, False)
     (out / 'serial.log').write_text('')
     with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as serial, \
             socket.socket(socket.AF_UNIX) as monitor:
