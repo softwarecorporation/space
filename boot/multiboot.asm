@@ -694,7 +694,7 @@ enter_syscall_user:
     lea rax, [rdi + 64]            ; DOMAIN-FX follows the activation header
     mov [active_fx], rax
     fxsave64 [rax]
-    mov rax, [rdi + 56]            ; DOMAIN-ACTIVE-FX
+    mov rax, [rdi + 56]            ; UserEntryHeader.activeFx
     fxrstor64 [rax]
     mov rax, [rdi + 32]
     mov [user_syscall_handler], rax
@@ -728,7 +728,7 @@ enter_user:
     push qword 0x3002
     jmp .cs
 .unprivileged_flags:
-    push qword [rdi + 48]         ; DOMAIN-ENTRY-FLAGS
+    push qword [rdi + 48]         ; UserEntryHeader.flags
     mov [user_cr3], rcx           ; IRQ0 can precede the first syscall
 .cs:
     push qword 0x1B

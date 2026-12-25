@@ -269,8 +269,26 @@ const WORKER-RUNNING = 2
 const WORKER-PARKED = 3
 
 // Only the machine record has a fixed byte layout.
-const DOMAIN-ENTRY-FLAGS = 48
-const DOMAIN-ACTIVE-FX = 56
+struct UserEntryHeader {
+  Int rip
+  Int arg
+  Int rsp
+  Int cr3
+  Int handler
+  Int reserved
+  Int flags
+  Int activeFx
+}
+
+// IRETQ consumes these five words after the 15 saved general registers.
+struct UserReturnFrame {
+  Int rip
+  Int cs
+  Int flags
+  Int rsp
+  Int ss
+}
+
 const DOMAIN-FX = 64         // kernel, main, then worker (512 bytes each)
 const DOMAIN-FRAMES = 1600   // two 160-byte GPR + CPL3 IRET frames
 const DOMAIN-MAIN-TEXT = 1920 // kernel PTE addresses
@@ -324,12 +342,12 @@ fn domain-wake-user(entry: Int, sp: Int, main-text: Int, count: Int) -> Int {
       store64(args + DOMAIN-MAIN-TEXT + i * 8, pte)
     }
     activations[activation].textCount = count
-    let frame = args + DOMAIN-FRAMES + 160
-    store64(frame + 120, entry)
-    store64(frame + 128, 0x1b)
-    store64(frame + 136, 0x202)
-    store64(frame + 144, sp)
-    store64(frame + 152, 0x23)
+    let frame = view64(UserReturnFrame, args + DOMAIN-FRAMES + 160 + 120, 40)
+    frame.rip = entry
+    frame.cs = 0x1b
+    frame.flags = 0x202
+    frame.rsp = sp
+    frame.ss = 0x23
     domain-init-fx(args + DOMAIN-FX + 1024)
     domain-enable-user-timer()
   }
@@ -375,7 +393,8 @@ fn domain-select-user(frame: Int, tick: Int) -> Int {
   memcpy(args + DOMAIN-FRAMES + current * 160, frame, 160)
   activations[activation].current = next
   domain-select-text(args, next)
-  store64(args + DOMAIN-ACTIVE-FX, args + DOMAIN-FX + 512 + next * 512)
+  let header = view64(UserEntryHeader, args, 64)
+  header.activeFx = args + DOMAIN-FX + 512 + next * 512
   memcpy(frame, args + DOMAIN-FRAMES + next * 160, 160)
   return 1
 }
@@ -411,14 +430,15 @@ fn domain-run-user(domain: Int, entry: Int, arg: Int, sp: Int, handler: Int, ent
     flags |= 0x200
   }
   domain-init-fx(args + DOMAIN-FX + 512)
-  store64(args + DOMAIN-ACTIVE-FX, args + DOMAIN-FX + 512)
   store64(0x4160, domain-select-user)
-  store64(args, entry)
-  store64(args + 8, arg)
-  store64(args + 16, sp)
-  store64(args + 24, load64(domain-table + domain * 24))
-  store64(args + 32, domain-dispatch-user)
-  store64(args + DOMAIN-ENTRY-FLAGS, flags)
+  let header = view64(UserEntryHeader, args, 64)
+  header.rip = entry
+  header.arg = arg
+  header.rsp = sp
+  header.cr3 = load64(domain-table + domain * 24)
+  header.handler = domain-dispatch-user
+  header.flags = flags
+  header.activeFx = args + DOMAIN-FX + 512
   let saved-cap = current-cap
   domain-current = domain
   current-cap = load64(domain-table + domain * 24 + 16)
