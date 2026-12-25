@@ -139,7 +139,9 @@ the entire view when the record is absent. A malformed descriptor refuses
 Files activation. A renderer error fails the draw instead of switching drivers.
 
 In QEMU, [the live check](../scripts/check-inuit-files.py) compares all 880
-pixels in each idle and hover tile against Inuit `5180671`. For the rounded
+pixels against Inuit `5180671` at rest, on hover, after the pointer leaves
+and when it returns. The last two captures must match the original idle and
+hover references respectively. For the rounded
 corners it estimates coverage from the red channel of the white-backed CLI
 image and composites the fill over the sampled toolbar color. This checks
 the current opaque entry, not native alpha output.

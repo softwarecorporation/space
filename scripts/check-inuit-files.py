@@ -59,15 +59,20 @@ def exercise(serial, monitor, out, refs, ppm):
         wait('focus=Files ws=0 placement=0 selected=1')
         # One pixel border, 32px header, then window-files.in files-actions.
         x, y = right - 1 - 224 + 52, top + 33 + 16 + 3
-        for state, ref in refs.items():
+        px, py = 960, 540
+        for state in ('idle', 'hover', 'leave', 'return'):
+            ref = refs['hover' if state in ('hover', 'return') else 'idle']
             if state == 'hover':
                 # Hover the label, leaving the entire keycap clear of the cursor.
-                px, py = 960, 540
                 while (px, py) != (x - 32, y + 10):
                     dx = max(-400, min(400, x - 32 - px))
                     dy = max(-400, min(400, y + 10 - py))
                     mouse(f'mouse_move {dx} {dy}')
                     px, py = px + dx, py + dy
+            elif state == 'leave':
+                mouse('mouse_move 0 48')
+            elif state == 'return':
+                mouse('mouse_move 0 -48')
             deadline = time.monotonic() + 10
             while True:
                 frame = capture(state)
@@ -97,7 +102,7 @@ def exercise(serial, monitor, out, refs, ppm):
         wait('space> ')
     if errors:
         raise AssertionError('\n'.join(errors))
-    print('PASS: Orbit and Alpenglowed Files Enter pixels match Inuit at rest and on hover')
+    print('PASS: Orbit and Alpenglowed Files Enter pixels match Inuit through hover, leave and return')
 
 
 def main():
