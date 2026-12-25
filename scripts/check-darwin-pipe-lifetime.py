@@ -97,7 +97,7 @@ fn pipe-seek-preserved(fd:Int)->Int{
  }
  return 1;
 }
-fn linked-pipe-lifetime(frame:Int)->Int{
+fn linked-pipe-lifetime(pair:Int)->Int{
  // Hold an unrelated descriptor whose number collides with the first guest fd.
  let foreign=vfs-fd-table+5*32;store64(foreign,111);
  if darwin-linked-pipe-close(5)!=DARWIN-EBADF{return 20;}
@@ -105,7 +105,8 @@ fn linked-pipe-lifetime(frame:Int)->Int{
  let used=0;
  for pass in 0..3{
   for i in 0..4{
-   let r=darwin-bundle-pipe(frame);let w=load64(frame+24);
+   if darwin-bundle-pipe(pair)!=0{return 46;}
+   let r=load32(pair);let w=load32(pair+4);
    if r!=5+2*i || w!=r+1{return 21;}
    if darwin-linked-pipe-fcntl(r,DARWIN-F-GETFD,0)!=0{return 41;}
    if darwin-linked-pipe-fcntl(r,DARWIN-F-SETFD,1)!=0{return 42;}
@@ -119,7 +120,7 @@ fn linked-pipe-lifetime(frame:Int)->Int{
    if darwin-linked-pipe-io(r,24577,1,0)!=1 || load8(24577)!=99{return 25;}
    if darwin-linked-pipe-io(w,32767,2,1)!=DARWIN-EFAULT{return 26;}
   }
-  if darwin-bundle-pipe(frame)!=-24{return 27;}
+  if darwin-bundle-pipe(pair)!=-24{return 27;}
   if pass==0{used=heap-next;}else if used!=heap-next{return 28;}
   for i in 0..4{
    let r=5+2*i;let w=r+1;
@@ -164,7 +165,7 @@ fn main()->Int{
  if load64(darwin-pipe-table+idx*DARWIN-PIPE-SLOT+DARWIN-PIPE-OFF-USED)!=0{return 11;}
  if darwin-sys-pipe(pair)!=0 || darwin-pipe-slot(load32(pair))!=idx{return 12;}
  darwin-sys-close(load32(pair));darwin-sys-close(load32(pair+4));
- let linked=linked-pipe-lifetime(alloc(72));if linked!=0{return linked;}
+ let linked=linked-pipe-lifetime(pair);if linked!=0{return linked;}
  // Only one free descriptor: writer allocation must undo reader reservation.
  let fd=3;while fd<15{store64(vfs-fd-table+fd*32,0);fd+=1;}
  if darwin-sys-pipe(pair)!=DARWIN-ENOMEM{return 13;}

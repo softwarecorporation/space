@@ -978,7 +978,14 @@ fn darwin-app-trap(frame: Int) -> Int {
   if number == 0x2000000 + DARWIN-SYS-GETCWD { rc = darwin-bundle-getcwd(a, b) }
   if number == 0x2000000 + DARWIN-SYS-MKDIR { rc = darwin-tmp-directory(a, b, 0) }
   if number == 0x2000000 + DARWIN-SYS-RMDIR { rc = darwin-tmp-directory(a, 0, 1) }
-  if number == 0x2000000 + DARWIN-SYS-PIPE { rc = darwin-bundle-pipe(frame) }
+  if number == 0x2000000 + DARWIN-SYS-PIPE {
+    // Borrow saved RAX for the descriptor pair. Darwin returns it in EAX and EDX.
+    rc = darwin-bundle-pipe(frame)
+    if rc == 0 {
+      rc = saved.rax & 0xFFFFFFFF
+      saved.arg3 = saved.rax >> 32
+    }
+  }
   if number == 0x2000000 + DARWIN-SYS-FCNTL { rc = darwin-linked-pipe-fcntl(a & 0xffffffff, b & 0xffffffff, c & 0xffffffff) }
   if number == 0x2000000 + DARWIN-SYS-MMAP { rc = darwin-file-map(frame) }
   if number == 0x2000000 + DARWIN-SYS-MUNMAP { rc = darwin-file-unmap(a, b) }
