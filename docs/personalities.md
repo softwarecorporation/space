@@ -3453,6 +3453,8 @@ Source review and acceptance checks: [ravynOS Darwin reference](ravynos-darwin-r
 
 ## Darwin user-mode message and filesystem fixture
 
+The x86-64 console, linked application and child `SYSCALL` handlers share the [72-byte supervisor frame](../components/core/domain.in). `view64` checks its layout at compile time. It does not validate guest addresses. Each handler still checks the caller's grants and translates guest buffers before use. The [Mach client](../fixtures/darwin-mach-client.asm) tests the distinction between an unknown BSD call (carry set, errno 78) and an unknown Mach call (carry clear, status 46) with the opposite carry value on entry.
+
 `darwinmach` executes the [x86_64 client](../fixtures/darwin-mach-client.asm) from a boot-supplied 4 KiB Mach-O. The loader validates the single RX segment against guest VA `0x40000000`, not its physical location. The guest has a private RW/NX stack, runs at CPL3 with IOPL 0, and uses `SYSCALL`. Its entry argument is a task-local send name or zero, **not** Apple's process entry stack. The kernel-linked adapter handles four calls:
 
 - `mach_reply_port` allocates one receive name per activation. Legacy `mach_msg_trap` accepts one combined send/receive with a 28-byte inline echo request and a send-once reply disposition. The adapter checks a capability targeting the Space channel, echoes the payload synchronously, and packs the reply and format-0 trailer. This is not separate sender/receiver scheduling, general right transfer, or MIG.

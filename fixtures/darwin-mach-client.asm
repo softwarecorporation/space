@@ -22,6 +22,18 @@ entry:
     cmp eax, 3
     jne .wrong_cpl
     mov r12d, edi               ; Task-local service send right, or zero.
+    mov eax, 0x2ffffff          ; Unknown BSD call sets carry and returns ENOSYS.
+    clc
+    syscall
+    jnc .bad_status
+    cmp eax, 78
+    jne .bad_status
+    mov eax, 0x1ffffff          ; Unknown Mach call clears carry even on error.
+    stc
+    syscall
+    jc .bad_status
+    cmp eax, 46
+    jne .bad_status
     mov eax, 0x100001a          ; mach_reply_port()
     syscall
     test eax, eax
@@ -159,6 +171,9 @@ entry:
     jmp .exit
 .bad_attr_denial:
     mov edi, 97
+    jmp .exit
+.bad_status:
+    mov edi, 98
 .exit:
     mov eax, 0x2000001          ; Unix-class exit(status), not a function return
     syscall
