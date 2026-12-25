@@ -16,15 +16,14 @@ var preempt-count: Int = 0
 fn build-preempt-task(entry: Int, stack-top: Int, arg: Int) -> Int {
   let sp = stack-top - 160
   mem-fill64(sp, 0, 15)
-  // The isr_timer_preempt stub pushes RAX,RBX,RCX,RDX,RSI,RDI,RBP,R8-R15 and
-  // pops them in reverse order (R15..RAX), so the saved-register layout is:
-  // sp+0 = R15, sp+8 = R14, ..., sp+72 = RDI, ..., sp+112 = RAX.
-  store64(sp + 72, arg)       // RDI slot: first argument to the entry function
-  store64(sp + 120, entry)    // RIP
-  store64(sp + 128, 0x08)     // CS
-  store64(sp + 136, 0x202)    // RFLAGS (interrupts enabled; component stub cli's before switching)
-  store64(sp + 144, stack-top) // RSP
-  store64(sp + 152, 0x10)     // SS
+  let saved = view64(SavedRegisters, sp, 120)
+  saved.rdi = arg
+  let frame = view64(InterruptReturnFrame, sp + 120, 40)
+  frame.rip = entry
+  frame.cs = 0x08
+  frame.flags = 0x202
+  frame.rsp = stack-top
+  frame.ss = 0x10
   return sp
 }
 
@@ -156,8 +155,8 @@ fn run-preemptive(port: Int) -> void {
   store64(ptasks + 0, 0)
   let sa = alloc(16384)
   let sb = alloc(16384)
-  let ctx-a = build-preempt-task(preempt-worker-a, sa + 16384)
-  let ctx-b = build-preempt-task(preempt-worker-b, sb + 16384)
+  let ctx-a = build-preempt-task(preempt-worker-a, sa + 16384, 0)
+  let ctx-b = build-preempt-task(preempt-worker-b, sb + 16384, 0)
   store64(ptasks + 8, ctx-a)
   store64(ptasks + 16, ctx-b)
   preempt-deadline = ticks + 2

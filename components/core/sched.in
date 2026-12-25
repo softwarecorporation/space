@@ -36,6 +36,18 @@ fn thr-init(max: Int) -> void {
   return
 }
 
+// context_switch pops six callee-saved registers, then returns into the task.
+struct ThreadStartFrame {
+  Int r15
+  Int r14
+  Int r13
+  Int r12
+  Int rbp
+  Int rbx
+  Int entry
+  Int onReturn
+}
+
 fn thr-create(entry: Int) -> Int {
   if thread-count >= thread-max {
     return -1
@@ -43,14 +55,10 @@ fn thr-create(entry: Int) -> Int {
   let t = thread-count
   let stack = alloc(16384)
   let sp = stack + 16384 - 64
-  store64(sp + 0, 0)
-  store64(sp + 8, 0)
-  store64(sp + 16, 0)
-  store64(sp + 24, 0)
-  store64(sp + 32, 0)
-  store64(sp + 40, 0)
-  store64(sp + 48, entry)
-  store64(sp + 56, thr-exit)
+  mem-fill64(sp, 0, 6)
+  let frame = view64(ThreadStartFrame, sp, 64)
+  frame.entry = entry
+  frame.onReturn = thr-exit
   store64(thread-sp + t * 8, sp)
   store64(thread-wait + t * 16, 0)
   store64(thread-state + t * 8, THR-RUNNABLE)

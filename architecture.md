@@ -477,9 +477,12 @@ Native programs request kernel services via `int 0x80`. The assembly stub
 saves 15 GP registers and passes the 120-byte [SavedRegisters](components/core/syscall.in)
 frame to `syscall-dispatch`. Trusted foreign fixtures use the same register
 layout. CPL3 `SYSCALL` uses a separate 72-byte [UserSyscallFrame](components/core/domain.in).
-The entry trampoline reads a 64-byte `UserEntryHeader`. Each timer-switched
-context saves 120 bytes of registers followed by the 40-byte `UserReturnFrame`
-that `iretq` consumes. A new worker starts with that same return layout.
+Native SCI entry uses the first four words of the 64-byte `UserEntryHeader`.
+The syscall trampoline also reads the handler, flags and active SIMD state.
+Timer-switched kernel tasks and user workers share `SavedRegisters` followed
+by a 40-byte `InterruptReturnFrame` with different segment selectors.
+Cooperative threads use a separate `ThreadStartFrame`: six callee-saved
+registers, the entry address and the return address for `thr-exit`.
 The native dispatch function
 reads the syscall number from RAX and arguments from RDI, RSI, RDX,
 then writes the return value back into the RAX slot for `iretq` to

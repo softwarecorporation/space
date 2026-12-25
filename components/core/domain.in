@@ -97,10 +97,11 @@ fn domain-enter-user(entry: Int, arg: Int, domain: Int) -> Int {
     }
   }
   let args = frame-alloc()
-  store64(args + 0, entry)
-  store64(args + 8, user-arg)
-  store64(args + 16, 0x4F003FF8)
-  store64(args + 24, pml4)
+  let header = view64(UserEntryHeader, args, 64)
+  header.rip = entry
+  header.arg = user-arg
+  header.rsp = 0x4F003FF8
+  header.cr3 = pml4
   domain-current = domain
   current-cap = load64(domain-table + domain * 24 + 16)
   let status = invoke1(enter, args)
@@ -281,7 +282,7 @@ struct UserEntryHeader {
 }
 
 // IRETQ consumes these five words after the 15 saved general registers.
-struct UserReturnFrame {
+struct InterruptReturnFrame {
   Int rip
   Int cs
   Int flags
@@ -342,7 +343,7 @@ fn domain-wake-user(entry: Int, sp: Int, main-text: Int, count: Int) -> Int {
       store64(args + DOMAIN-MAIN-TEXT + i * 8, pte)
     }
     activations[activation].textCount = count
-    let frame = view64(UserReturnFrame, args + DOMAIN-FRAMES + 160 + 120, 40)
+    let frame = view64(InterruptReturnFrame, args + DOMAIN-FRAMES + 160 + 120, 40)
     frame.rip = entry
     frame.cs = 0x1b
     frame.flags = 0x202
