@@ -108,7 +108,7 @@ fn mach-linked-rpc(frame: Int, msg: Int) -> Int {
     let name = 0
     if id == 206 {
       name = mach-self-name(MACH-SYSTEM-CLOCK)
-      if name != 0 { store64(domain-syscall-args + DOMAIN-TIMER-IRQ, 1) }
+      if name != 0 { domain-enable-user-timer() }
     } else {
       for i in 0..2 {
         if name == 0 && mach-sem-count[i] == -1 {

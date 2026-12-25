@@ -270,7 +270,9 @@ Domains are separate page-table trees. Two regimes exist today:
   or park. It replaces the saved trap frame only when switching contexts.
   The [trampoline](boot/multiboot.asm) consumes the 64-byte activation header
   and handles register, stack and page-table transitions. It does not read
-  the scheduler's private state.
+  the scheduler's private state. Each `UserActivation` keeps its own timer
+  budget and worker state outside that header. Repeated wakes coalesce into
+  one permit. The first park consumes it; the next waits for another wake.
   A synchronous helper instead suspends the caller inside its syscall. The
   gate saves one outer continuation on the supervisor stack and enters a
   separate user domain with its own register state and no inherited cap.
