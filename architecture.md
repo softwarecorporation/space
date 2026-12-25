@@ -217,7 +217,8 @@ nanokernel:
 - **Linux personality** — POSIX syscall translation layer (Phase 5)
 - **USB xHCI** — host controller + HID keyboard driver
 - **VBE framebuffer** — Bochs VBE graphics mode, drawing primitives, bitmap font
-- **PS/2 mouse** — polling-based mouse driver with packet parsing
+- **PS/2 input** — the packaged desktop takes IRQ1 and IRQ12 for its session;
+  the shell and standalone input proofs poll outside it
 - **Compositor** — Wayland-style window manager with desktop rendering
 
 ---

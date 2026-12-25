@@ -59,8 +59,6 @@ interface BlockStorage {
 }
 
 const COM1 = 0x3F8
-const PS2-DATA = 0x60
-const PS2-STATUS = 0x64
 
 // --- Kernel & APP-API v1 dynamic imports (bound by sci-loader before entry) -
 interrupt fn fb-init(mb-info: Int) -> Int {}
@@ -86,6 +84,9 @@ interrupt fn sf-read-block(bno: Int, buf: Int) -> Int {}
 interrupt fn ticks-now() -> Int {}
 interrupt fn mem-heap-free() -> Int {}
 interrupt fn sci-window-call(kind: Int, message: Int) -> Int {}
+interrupt fn ps2-seat-open() -> Int {}
+interrupt fn ps2-seat-next() -> Int {}
+interrupt fn ps2-seat-close() -> void {}
 interrupt fn usb-kbd-ready() -> Int {}
 interrupt fn usb-kbd-getchar() -> Int {}
 
@@ -271,13 +272,12 @@ fn desk-shell-overlay-visible() -> Int {
 }
 
 fn desk-poll-input() -> void {
-  // Drain PS/2 controller (both mouse and keyboard bytes)
-  let guard = 0
-  while guard < 64 {
-    let st = inb(PS2-STATUS)
-    if (st & 0x01) == 0 { break }
-    let b = inb(PS2-DATA)
-    if (st & 0x20) != 0 {
+  // Leave time for USB, serial and painting even when the IRQ queue stays busy.
+  for i in 0..64 {
+    let sample = ps2-seat-next()
+    if sample < 0 { break }
+    let b = sample & 255
+    if (sample & 0x2000) != 0 {
       // PS/2 Mouse packet
       if ptr-cycle == 0 {
         if (b & 0x08) != 0 { ptr-b0 = b; ptr-cycle = 1 }
@@ -318,7 +318,6 @@ fn desk-poll-input() -> void {
       let key = desk-ps2-decode(b)
       if key >= 0 { desk-handle-key(key) }
     }
-    guard += 1
   }
 
   // USB HID keyboard
@@ -424,6 +423,7 @@ fn app-desktop-entry(cap-info: Int) -> Int {
     api-writeline(COM1, "desktop-sci: framebuffer unavailable")
     return -1
   }
+  if ps2-seat-open() != 0 { return -1 }
   wm-init()
   apps-init()
   apps-extra-init()
@@ -602,6 +602,7 @@ fn app-desktop-entry(cap-info: Int) -> Int {
     }
   }
 
+  ps2-seat-close()
   if wm-find-role(APP-CALC) >= 0 { window-event(APP-CALC, WINDOW-CLOSE, 0, 0) }
   if wm-find-role(APP-RADIX) >= 0 { window-event(APP-RADIX, WINDOW-CLOSE, 0, 0) }
   if wm-find-role(APP-CLOCK) >= 0 { window-event(APP-CLOCK, WINDOW-CLOSE, 0, 0) }

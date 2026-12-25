@@ -161,14 +161,19 @@ fn window-graph-snapshot(mail: Int) -> void {
   return
 }
 
-fn sci-window-call(kind: Int, message: Int) -> Int {
-  let parent = domain-get-current()
-  if parent <= 0 { return -1 }
-  if message < COMP-HEAP-VIRT || message > COMP-HEAP-VIRT + COMP-HEAP-SIZE - WINDOW-SIZE { return -1 }
-  if cap-has-rights(current-cap, 0) == 0 { return -1 }
+fn desktop-caller(parent: Int) -> Int {
+  if parent <= 0 || cap-has-rights(current-cap, 0) == 0 { return 0 }
   let caller = load64(cap-table-base + current-cap * 16)
   let desktop = boot-image-find(BOOT-IMAGE-APP-DESKTOP)
-  if desktop == 0 || load64(caller + 8) != 5 || load64(caller + 40) != parent || load64(caller + 16) != load64(desktop + 16) { return -1 }
+  if desktop == 0 || load64(caller + 8) != 5 || load64(caller + 40) != parent { return 0 }
+  if load64(caller + 56) != 2 || load64(caller + 16) != load64(desktop + 16) { return 0 }
+  return 1
+}
+
+fn sci-window-call(kind: Int, message: Int) -> Int {
+  let parent = domain-get-current()
+  if desktop-caller(parent) == 0 { return -1 }
+  if message < COMP-HEAP-VIRT || message > COMP-HEAP-VIRT + COMP-HEAP-SIZE - WINDOW-SIZE { return -1 }
   let op = load64(message)
   let present = op == WINDOW-PRESENT
   if present { op = WINDOW-DRAW }

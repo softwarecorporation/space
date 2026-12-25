@@ -154,6 +154,8 @@ long_mode:
     mov qword [0x4018], context_switch
     mov qword [0x4020], isr_timer_preempt
     mov qword [0x4170], irq_save
+    mov qword [0x4178], isr_keyboard
+    mov qword [0x4180], isr_aux
     ; Publish exception stub addresses: divide(0), invalid-opcode(6),
     ; general-protection(13), page-fault(14).
     mov qword [0x4030], exc_0
@@ -283,6 +285,30 @@ exc_common:
     push r14
     push r15
 %endmacro
+
+; The desktop can be interrupted inside a CPL3 window. Use the mapped
+; trampoline and current trap stack until the kernel page table is active.
+isr_keyboard:
+    push_context
+    mov edi, 33
+    jmp ps2_enter
+isr_aux:
+    push_context
+    mov edi, 44
+ps2_enter:
+    cld
+    mov r12, cr3
+    mov rax, [kernel_cr3]
+    test rax, rax
+    jz .dispatch
+    mov cr3, rax
+.dispatch:
+    mov r13, rsp
+    and rsp, -16
+    call [0x4188]
+    mov rsp, r13
+    mov cr3, r12
+    jmp restore_context
 
 ; User IRQ0 arrives on TSS.RSP0. No guest pointers or callbacks run at CPL0.
 ; Copy the selected frame back to that stack before restoring the user CR3.

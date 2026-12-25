@@ -44,6 +44,10 @@ fn desktop-hub-init(port: Int, mb-info: Int, usb-rc: Int) -> void {
   }
 
   if fb-ready != 0 {
+    ps2-ring = alloc(PS2-CAPACITY * 2)
+    store64(0x4188, ps2-interrupt)
+    idt-set(33, load64(0x4178))
+    idt-set(44, load64(0x4180))
     let mouse-rc = mouse-init()
     if mouse-rc == 0 {
       if boot-quiet == 0 {

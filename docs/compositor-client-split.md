@@ -733,6 +733,21 @@ fixture tests the loan, not rendering of AppKit controls or Spectacle startup.
   driven poll instead of `hlt()`)? Prefer the SCI component, which also
   removes the preempt-stop freeze.
 
+### Packaged desktop input
+
+The standard image installs IRQ1 and IRQ12 gates. Only the running packaged
+desktop can open the seat. The PS/2 driver saves the PIC masks, enables both
+lines and their cascade, and queues keyboard and mouse bytes in one private
+256-entry ring. The standard desktop hub allocates it once. No client maps a
+new page or receives a pointer. The boot CPU serializes capture and dequeue
+with interrupts masked. When the ring fills, the driver leaves unread bytes
+on the device and retries after dequeue without waiting for another edge.
+
+The desktop decodes samples and applies focus on its next input pass. It
+restores the masks on exit through the driver, which discards the old queue
+on reopening. The shell and the separate Input SCI proofs still poll. This
+does not schedule the Input SCI or grant windows global input access.
+
 ### Retained input service prerequisite
 
 `python3 scripts/check-input-sci.py --in /path/to/in` builds the existing Input
