@@ -132,9 +132,10 @@ fn pe-transfer(number: Int, fd: Int, address: Int, length: Int) -> Int {
 }
 
 fn pe-console-trap(frame: Int) -> Int {
-  let number = load64(frame)
+  let saved = view64(UserSyscallFrame, frame, 72)
+  let number = saved.rax
   if number == 60 { return console-user-trap(frame) }
-  store64(frame, pe-transfer(number, load64(frame + 8), load64(frame + 16), load64(frame + 24)))
+  saved.rax = pe-transfer(number, saved.arg1, saved.arg2, saved.arg3)
   return 0
 }
 
