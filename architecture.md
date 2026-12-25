@@ -473,9 +473,11 @@ after close. Cross-domain shared-page channels use a separate protocol.
 
 ## Syscall Interface
 
-User programs request kernel services via `int 0x80`. The assembly stub
-saves all 15 GP registers into a frame on the stack and calls
-`syscall_dispatch` with a pointer to that frame. The dispatch function
+Native programs request kernel services via `int 0x80`. The assembly stub
+saves 15 GP registers and passes the 120-byte [SavedRegisters](components/core/syscall.in)
+frame to `syscall-dispatch`. Trusted foreign fixtures use the same register
+layout. CPL3 `SYSCALL` uses a separate 72-byte [UserSyscallFrame](components/core/domain.in).
+The native dispatch function
 reads the syscall number from RAX and arguments from RDI, RSI, RDX,
 then writes the return value back into the RAX slot for `iretq` to
 deliver to the caller. The IDT entry for vector 0x80 has DPL=3, so
