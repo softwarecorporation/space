@@ -450,6 +450,19 @@ for spec in args.specs:
                                          helpers=args.bundle_helper, lsof=args.darwin_lsof,
                                          executable_file=args.bundle_executable_file)
         blob, path_record, file_record, dylib_record = selected
+    elif kind == 67:
+        from inuit_payload import validate_boot_record
+
+        if any(entry[0] == kind for entry in entries):
+            raise SystemExit('duplicate Inuit boot record')
+        with Path(source).open('rb') as stream:
+            blob = stream.read(BOOT_RECORD_LIMIT + 1)
+        try:
+            validate_boot_record(blob)
+        except (ValueError, OSError) as error:
+            raise SystemExit(f'{source}: {error}') from error
+        append_record(out, entries, kind, blob)
+        continue
     else:
         blob = Path(source).read_bytes()
     if kind == 20:

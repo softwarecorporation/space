@@ -86,7 +86,9 @@ The GDT only contains DPL0 segments (boot/multiboot.asm:416-419). Nothing in the
 - **Check**: check-tcp.sh (maintained — asserts handshake + one connect; no RST/close/retransmit coverage).
 
 #### [HIGH] netstack — TCP/UDP connection state is global, so multiple sockets corrupt each other
-`tcp-last-seq`, `tcp-last-ack`, `tcp-local-seq`, `tcp-remote-ack`, `tcp-rx-buf`, `tcp-rx-len`, `tcp-peer-wnd`, `tcp-peer-mss`, `tcp-send-wnd` are all globals (network.in:41-50). `sock-table` allows up to 16 sockets (netstack.in:6-7) but only one connection's seq/ack/buffer state exists. A second connection's ACK data overwrites the first's `tcp-rx-buf` (network.in:476-488), and `tcp-peer-wnd` is overwritten by whichever packet arrived last. Effectively only one TCP connection can be live.
+`sock-table` allows 16 sockets, but TCP sequence numbers, windows and the receive frame still belong to one global connection. Establishing a second connection resets the first connection's unread data.
+
+Within that single connection, short reads retain the unread suffix. `bash scripts/check-tcp-stream.sh` boots a QEMU kernel with RAM-backed NIC descriptors. It checks ordered 512 + 188 byte reads on both receive paths, sequence wrap, truncated and duplicate segments, and retry after draining a full receive frame. `bash scripts/check-tcp.sh` separately exercises the e1000 handshake.
 
 - **Evidence**: network.in:41-50; netstack.in:154-240, 242-300.
 - **Repro**: Open two TCP sockets to two peers; ACK traffic from socket B advances/clobbers socket A's sequence bookkeeping.
@@ -122,19 +124,39 @@ The GDT only contains DPL0 segments (boot/multiboot.asm:416-419). Nothing in the
 - **Repro**: Guest loops `cap-mint` until the table overflows the following allocation.
 - **Check**: NONE — needs check.
 
-#### [MEDIUM] channel — single-waiter wait queues lose wakeups when a second thread blocks
-`chan-send`/`chan-recv` register one waiter in a single slot and overwrite it on the next blocker (components/core/channel.in:62-79, 84-103). With two senders on a full channel, the second overwrites the first's id; when the receiver consumes and wakes the last-registered waiter, the earlier sender stays blocked forever with `wait_send == -1`. The comment "safe because .in has no preemption" (channel.in:55-59) is only true for the cooperative scheduler; with the preemptive scheduler active the register-then-block window is interruptible and the wake can be consumed before the thread actually blocks (lost wakeup).
+#### [Fixed on one CPU] channel waiters overwrote each other
+The original one-slot registration stranded earlier senders and receivers.
+Channels own the ring and supply two opaque queue words. The scheduler's
+`thr-wait-on` and `thr-wake-one` link blocked tasks in separate FIFO queues
+using 16 bytes per scheduler slot. Timer contexts have separate wait IDs.
+The timer skips linked tasks. Close cancels even dequeued waiters before the
+allocator reuses the ring address. This does not protect calls made later
+with a stale raw handle or synchronize multiple CPUs.
 
-- **Evidence**: channel.in:64-67, 85-88, 97-101.
-- **Repro**: Two cooperative threads `chan-send` to a full channel (capacity 1) while one receiver drains; the first sender deadlocks.
-- **Check**: NONE — needs check.
+Run `IN="$IN" bash scripts/check-channel-recovery.sh` with a source-built compiler.
+The disposable QEMU kernel runs three producers and three consumers with each
+start order at capacities 1 and 7. A seventh task checks a separate channel and
+detects stalled reads. Each case checks 12,288 messages, then refills and drains
+the original ring in order. The PIT-driven phase checks 144 transfers at
+capacity 1 and 1,536 at capacity 7 for loss and duplication. It closes full
+and empty rings after waking one of three waiters and reuses the same address
+before any can resume. Workers call the syscall functions directly at CPL0;
+this does not demonstrate blocking through a guest trap.
 
-#### [MEDIUM] sched — thr-switch leaves current-task stale, corrupting channel wait slots and thread state
-`thr-switch` sets `current-task = t` but never restores it when returning to the kernel (components/core/sched.in:92-96). `net-component-step` / `net-chan-recv` call `thr-switch(net-component-tid)` (net.in:49-56), so after the first network RPC `current-task` is the network thread for the rest of the session. Any later `chan-send`/`chan-recv` (which store `current-task` as the waiter, channel.in:65, 86), `thr-yield`/`thr-block`/`thr-exit` (sched.in:98-108) then update the wrong thread's state/stack slot.
+#### [Fixed] metered guest lost its timer after a syscall
+The return gate restored IRQ0 only for workers or explicit timer requests.
+Metered activations now request IRQ0 from entry through every syscall return.
+The channel recovery script also runs a separate CPL3 syscall loop. It checks
+main and worker progress across a three-tick park, then repeats without a
+worker. Each of six 32-tick expirations must return `-2` and allow immediate
+reentry in the same domain. Zero-budget callers keep their existing policy.
+The final unmetered probe sets IF, DF and IOPL in a saved syscall frame and
+checks at the next trap that none survived the return to user mode.
 
-- **Evidence**: sched.in:92-96; net.in:49-56, 119, 131; channel.in:65, 86.
-- **Repro**: Run a channel demo after a `net` shell command; observe wakeups targeting the network thread.
-- **Check**: NONE — needs check.
+#### [Fixed] sched — thr-switch left current-task stale
+`thr-switch` restores the caller's task ID after returning to the kernel.
+The channel recovery check verifies that the root cannot park as the last
+cooperative reader after all three readers return.
 
 #### [MEDIUM] display — compositor backbuffer is a fixed address inside the kernel heap region
 `comp-init` (components/display/display.in:485-491) places the ~8 MB backbuffer at `0x0FFE0000 - size` with no reservation or guard. The kernel heap bump pointer (`heap-next`, memory.in) can reach past the backbuffer start as filesystem, load-arena, memdisk, and RPC allocations accumulate, so the compositor's blits (display.in:1259-1267) silently overwrite kernel heap data. The in-kernel path (shell `desktop`) is the only user; the SCI display component never calls `comp-init`.
@@ -247,7 +269,7 @@ The entire xHCI stack (~300 lines each) exists twice: kernel-linked `components/
 | Memory domains / isolation | — | **MISSING** |
 | Capability enforcement | — | **MISSING** |
 | Syscall layer | — | **MISSING** |
-| Cooperative scheduler / threads | (indirect via check-qemu-boot) | weak |
+| Cooperative scheduler / channels | scripts/check-channel-recovery.sh | QEMU contention, independent progress, drain and reuse |
 | Preemptive scheduler | scripts/check-runtime-components.sh | maintained, but passes despite the post-grace freeze |
 | Cross-domain channel IPC | — | **MISSING** |
 | Timer / PIT / interrupts | scripts/check-time-component.sh | build-only (compiles, doesn't boot) |
@@ -266,7 +288,7 @@ The entire xHCI stack (~300 lines each) exists twice: kernel-linked `components/
 | Shell / redir / stress | scripts/check-shell-stress.sh | maintained |
 | PCI BAR validation | — | **MISSING** |
 
-Subsystems with **no maintained check at all**: memory domains, capability enforcement, syscalls, channel IPC, USB/xHCI keyboard, PCI BAR validation. The preemptive-scheduler check exists but is ineffective (see HIGH finding).
+Subsystems with **no maintained check at all**: memory domains, capability enforcement, syscalls, cross-domain channel IPC, USB/xHCI keyboard, PCI BAR validation. The preemptive-scheduler check exists but is ineffective (see HIGH finding).
 
 ---
 

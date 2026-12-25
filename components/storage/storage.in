@@ -213,8 +213,8 @@ fn nvme-io-submit(opcode: Int, lba: Int, count: Int, buf: Int) -> Int {
   nvme-io-sq-tail = (nvme-io-sq-tail + 1) % NVME-IO-Q
   nvme-w32(nvme-sq-db(1), nvme-io-sq-tail)
 
-  // Poll I/O CQ for completion. Phase tag mismatches at queue wrap-around
-  // are avoided by using a queue depth large enough for the boot workload.
+  // A successful completion can have DW3 == 0 when the 16-bit CID wraps
+  // during phase zero. Match the phase and the single outstanding command.
   let to = 0
   let done = 0
   let status = 0
@@ -222,7 +222,7 @@ fn nvme-io-submit(opcode: Int, lba: Int, count: Int, buf: Int) -> Int {
     let cqe = nvme-iocq + nvme-io-cq-head * 16
     let dw3 = load32(cqe + 12)
     let phase = (dw3 >> 16) & 1
-    if dw3 != 0 && phase == nvme-io-cq-phase {
+    if phase == nvme-io-cq-phase && (dw3 & 0xFFFF) == (nvme-cid & 0xFFFF) {
       status = (dw3 >> 17) & 0x7FFF
       nvme-io-cq-head = (nvme-io-cq-head + 1) % NVME-IO-Q
       if nvme-io-cq-head == 0 {

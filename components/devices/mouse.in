@@ -1,7 +1,7 @@
 package space.kernel
 
 // PS/2 mouse driver for the Space nanokernel.
-// Uses polling (no IRQ) to read 3-byte mouse packets from the PS/2 controller.
+// The packaged desktop takes both IRQs for its session. Other users poll.
 // The PS/2 controller is accessed via ports 0x60 (data) and 0x64 (status/control).
 //
 // Mouse packet format (3 bytes):
@@ -12,7 +12,7 @@ package space.kernel
 // The mouse is initialized by:
 //   1. Disable both PS/2 ports
 //   2. Read controller configuration byte
-//   3. Enable mouse IRQ and second port
+//   3. Enable both IRQ lines at the controller (the PIC masks them until use)
 //   4. Enable mouse port
 //   5. Send "enable data reporting" to mouse
 
@@ -20,6 +20,76 @@ package space.kernel
 const PS2-DATA = 0x60
 const PS2-STATUS = 0x64
 const PS2-CMD = 0x64
+
+// One controller, one ordered stream. Only the device driver touches the
+// ports during a desktop session. The interrupt gate and consumer run with
+// interrupts masked on the boot CPU. Never call a client from interrupt context.
+const PS2-CAPACITY = 256
+var ps2-ring: Int = 0
+var ps2-head: Int = 0
+var ps2-tail: Int = 0
+var ps2-owner: Int = 0
+var ps2-master-mask: Int = 0
+var ps2-slave-mask: Int = 0
+
+fn ps2-capture() -> void {
+  for i in 0..16 {
+    if ps2-head - ps2-tail == PS2-CAPACITY { break }
+    let status = inb(PS2-STATUS)
+    if (status & 1) == 0 { break }
+    store16(ps2-ring + (ps2-head % PS2-CAPACITY) * 2, (status << 8) | inb(PS2-DATA))
+    ps2-head += 1
+  }
+}
+
+fn ps2-interrupt(vector: Int) -> void {
+  if ps2-owner != 0 { ps2-capture() }
+  if vector == 44 { outb(0xA0, 0x20) }
+  outb(0x20, 0x20)
+}
+
+fn ps2-seat-open() -> Int {
+  let caller = domain-get-current()
+  if ps2-ring == 0 || ps2-owner != 0 || desktop-caller(caller) == 0 { return -1 }
+  let flags = irq-save()
+  ps2-head = 0
+  ps2-tail = 0
+  ps2-owner = caller
+  ps2-master-mask = inb(0x21)
+  ps2-slave-mask = inb(0xA1)
+  ps2-capture()
+  outb(0xA1, ps2-slave-mask & 0xEF)
+  outb(0x21, ps2-master-mask & 0xF9)
+  irq-restore(flags)
+  vk-open()
+  return 0
+}
+
+fn ps2-seat-next() -> Int {
+  if ps2-owner == 0 || ps2-owner != domain-get-current() { return -1 }
+  let flags = irq-save()
+  let sample = -1
+  if ps2-tail != ps2-head {
+    let full = ps2-head - ps2-tail == PS2-CAPACITY
+    sample = load16(ps2-ring + (ps2-tail % PS2-CAPACITY) * 2)
+    ps2-tail += 1
+    // A full queue may have left the controller line asserted, without
+    // another rising edge to wake the handler when space becomes available.
+    if full { ps2-capture() }
+  }
+  irq-restore(flags)
+  return sample
+}
+
+fn ps2-seat-close() -> void {
+  if ps2-owner == 0 || ps2-owner != domain-get-current() { return }
+  vk-close()
+  let flags = irq-save()
+  outb(0x21, ps2-master-mask)
+  outb(0xA1, ps2-slave-mask)
+  ps2-owner = 0
+  irq-restore(flags)
+}
 
 // --- mouse state ------------------------------------------------------------
 var mouse-x: Int = 0
@@ -83,8 +153,8 @@ fn mouse-init() -> Int {
   ps2-cmd(0x20)
   let config = ps2-read()
 
-  // Enable mouse IRQ (bit 1) and second port (bit 5), clear disable bits
-  let new-config = (config | 0x02 | 0x20) & -0x21
+  // Enable both controller IRQ lines and clear the second-port disable bit.
+  let new-config = (config | 0x03) & -0x21
   ps2-cmd(0x60)
   mouse-wait-input()
   outb(PS2-DATA, new-config)

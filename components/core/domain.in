@@ -90,22 +90,84 @@ fn domain-enter-user(entry: Int, arg: Int, domain: Int) -> Int {
   if arg != 0 {
     if arg < 0x40000000 || arg >= 0x40010000 {
       let info = frame-alloc()
-      memcpy(info, arg, 64)
+      // The startup record contains two words. Leave the remaining bytes zero.
+      memcpy(info, arg, 16)
       domain-map-user-data(domain, 0x40005000, info)
       user-arg = 0x40005000
     }
   }
-  let args = alloc(32)
-  store64(args + 0, entry)
-  store64(args + 8, user-arg)
-  store64(args + 16, 0x4F003FF8)
-  store64(args + 24, pml4)
+  let args = frame-alloc()
+  let header = view64(UserEntryHeader, args, 64)
+  header.rip = entry
+  header.arg = user-arg
+  header.rsp = 0x4F003FF8
+  header.cr3 = pml4
   domain-current = domain
   current-cap = load64(domain-table + domain * 24 + 16)
   let status = invoke1(enter, args)
   domain-current = 0
   current-cap = load64(domain-table + 16)
+  frame-free(args)
+  // Back on kernel CR3. Only these mappings belong to this invocation.
+  domain-release-entry-page(pml4, 0x40006000)
+  for i in 0..5 {
+    domain-release-entry-page(pml4, 0x4F000000 + i * 4096)
+  }
+  if user-arg != arg { domain-release-entry-page(pml4, user-arg) }
   return status
+}
+
+fn domain-release-entry-page(pml4: Int, virt: Int) -> void {
+  let pte = pt-ensure-pte(pml4, virt)
+  let page = load64(pte) & PAGE-ADDRESS-MASK
+  store64(pte, 0)
+  frame-free(page)
+  return
+}
+
+// A normal identity clone copies directories but borrows already split PTs.
+// Detach these before installing any session mappings or freeing the tree.
+fn domain-own-split-tables(domain: Int) -> void {
+  let root = load64(domain-table + domain * 24)
+  let pdpt = load64(root) & PAGE-ADDRESS-MASK
+  for j in 0..4 {
+    let pd = load64(pdpt + j * 8) & PAGE-ADDRESS-MASK
+    for i in 0..512 {
+      let entry = load64(pd + i * 8)
+      if (entry & 0x81) == 1 {
+        let copy = frame-alloc()
+        mem-copy64(copy, entry & PAGE-ADDRESS-MASK, 512)
+        store64(pd + i * 8, copy | (entry & (-1 ^ PAGE-ADDRESS-MASK)))
+      }
+    }
+  }
+  return
+}
+
+// Only private trees own every intermediate table. Leaves may be borrowed.
+fn domain-free-private-tables(table: Int, level: Int) -> void {
+  if level > 1 {
+    for i in 0..512 {
+      let entry = load64(table + i * 8)
+      if (entry & 0x81) == 1 {
+        domain-free-private-tables(entry & PAGE-ADDRESS-MASK, level - 1)
+      }
+    }
+  }
+  frame-free(table)
+  return
+}
+
+fn domain-release-private(domain: Int) -> void {
+  if domain <= 0 || domain != domain-count - 1 || domain == domain-current { return }
+  let record = domain-table + domain * 24
+  let pml4 = load64(record)
+  store64(record, 0)
+  store64(record + 8, DOMAIN-FREE)
+  store64(record + 16, -1)
+  domain-count = domain
+  domain-free-private-tables(pml4, 4)
+  return
 }
 
 fn create-shared-domain-pml4() -> Int {
@@ -187,59 +249,128 @@ fn domain-map-user-support(domain: Int) -> void {
 
 // A synchronous child gets a separate activation. Workers instead share the
 // domain whose personality validated their entry and stack.
-var domain-syscall-args: Int = 0
-var domain-child-args: Int = 0
-const DOMAIN-FX = 48         // kernel, main, then worker (512 bytes each)
-const DOMAIN-FRAMES = 1584   // two 160-byte GPR + CPL3 IRET frames
-const DOMAIN-CONTEXT = 1904 // current index, runnable, wake token, started
-const DOMAIN-TIMER-IRQ = 1936 // service IRQ0 on return even without a worker
-const DOMAIN-TICK-BUDGET = 1944 // zero leaves the activation unmetered
-const DOMAIN-MAIN-TEXT = 1952 // count followed by kernel PTE addresses
+struct UserActivation {
+  Int machine
+  Int handler
+  Int current
+  Int worker
+  Int ticksLeft
+  Int timerEnabled
+  Int textCount
+}
+var activations: [UserActivation] = [
+  UserActivation {machine: 0, handler: 0, current: 0, worker: 0, ticksLeft: 0, timerEnabled: 0, textCount: 0},
+  UserActivation {machine: 0, handler: 0, current: 0, worker: 0, ticksLeft: 0, timerEnabled: 0, textCount: 0}]
+var activation: Int = 0
+
+// A wake is a single permit. The first park consumes it; the next blocks.
+const WORKER-NEW = 0
+const WORKER-SIGNALED = 1
+const WORKER-RUNNING = 2
+const WORKER-PARKED = 3
+
+// Only the machine record has a fixed byte layout.
+struct UserEntryHeader {
+  Int rip
+  Int arg
+  Int rsp
+  Int cr3
+  Int handler
+  Int reserved
+  Int flags
+  Int activeFx
+}
+
+// IRETQ consumes these five words after the 15 saved general registers.
+struct InterruptReturnFrame {
+  Int rip
+  Int cs
+  Int flags
+  Int rsp
+  Int ss
+}
+
+const DOMAIN-FX = 64         // kernel, main, then worker (512 bytes each)
+const DOMAIN-FRAMES = 1600   // two 160-byte GPR + CPL3 IRET frames
+const DOMAIN-MAIN-TEXT = 1920 // kernel PTE addresses
 const DOMAIN-MAIN-TEXT-LIMIT = 40
 
-fn domain-user-context() -> Int { return load64(domain-syscall-args + DOMAIN-CONTEXT) }
+fn domain-user-context() -> Int { return activations[activation].current }
+
+fn domain-enable-user-timer() -> void { activations[activation].timerEnabled = 1 }
+
+fn domain-init-fx(record: Int) -> void {
+  // The activation is already zeroed. Both contexts start with masked exceptions.
+  store16(record, 0x37f)
+  store32(record + 24, 0x1f80)
+}
+
+// user_syscall_entry saves these words on the supervisor stack. The syscall
+// number and the return value share RAX.
+struct UserSyscallFrame {
+  Int rax
+  Int arg1
+  Int arg2
+  Int arg3
+  Int arg4
+  Int arg5
+  Int arg6
+  Int userRsp
+  Int flags
+}
+
+// Only arithmetic flags survive a syscall;
+// interrupt delivery follows the activation, never the caller's flags.
+fn domain-dispatch-user(frame: Int) -> Int {
+  if invoke1(activations[activation].handler, frame) != 0 { return 1 }
+  let saved = view64(UserSyscallFrame, frame, 72)
+  let flags = (saved.flags & 0x8d5) | 2
+  if activations[activation].timerEnabled != 0 { flags |= 0x200 }
+  saved.flags = flags
+  if domain-user-context() == 1 && activations[activation].worker == WORKER-PARKED { return 2 }
+  return 0
+}
 
 fn domain-wake-user(entry: Int, sp: Int, main-text: Int, count: Int) -> Int {
-  let args = domain-syscall-args
-  let state = args + DOMAIN-CONTEXT
-  if load64(state + 24) == 0 {
+  if activations[activation].worker == WORKER-NEW {
+    let args = activations[activation].machine
     if count < 0 || count > DOMAIN-MAIN-TEXT-LIMIT { return -22 }
     for i in 0..count {
       let va = load64(main-text + i * 8)
       // Only change the NX bit on an existing private 4 KiB user RX mapping.
       if (va & 4095) != 0 || (domain-page-flags(domain-current, va) & (PAGE-NX | 0x187)) != 5 { return -22 }
       let pte = pt-ensure-pte(load64(domain-table + domain-current * 24), va)
-      store64(args + DOMAIN-MAIN-TEXT + 8 + i * 8, pte)
+      store64(args + DOMAIN-MAIN-TEXT + i * 8, pte)
     }
-    store64(args + DOMAIN-MAIN-TEXT, count)
-    let frame = args + DOMAIN-FRAMES + 160
-    store64(frame + 120, entry)
-    store64(frame + 128, 0x1b)
-    store64(frame + 136, 0x202)
-    store64(frame + 144, sp)
-    store64(frame + 152, 0x23)
-    store16(args + DOMAIN-FX + 1024, 0x37f)
-    store32(args + DOMAIN-FX + 1024 + 24, 0x1f80)
-    store64(state + 24, 1)
+    activations[activation].textCount = count
+    let frame = view64(InterruptReturnFrame, args + DOMAIN-FRAMES + 160 + 120, 40)
+    frame.rip = entry
+    frame.cs = 0x1b
+    frame.flags = 0x202
+    frame.rsp = sp
+    frame.ss = 0x23
+    domain-init-fx(args + DOMAIN-FX + 1024)
+    domain-enable-user-timer()
   }
-  store64(state + 8, 1)
-  store64(state + 16, 1)
+  activations[activation].worker = WORKER-SIGNALED
   return 0
 }
 
 fn domain-park-user() -> Int {
-  let state = domain-syscall-args + DOMAIN-CONTEXT
-  if load64(state) != 1 { return -22 }
-  if load64(state + 16) == 0 { store64(state + 8, 0) }
-  store64(state + 16, 0)
+  if domain-user-context() != 1 { return -22 }
+  if activations[activation].worker == WORKER-SIGNALED {
+    activations[activation].worker = WORKER-RUNNING
+  } else {
+    activations[activation].worker = WORKER-PARKED
+  }
   return 0
 }
 
 // Only one context executes in this tree at a time. The trampoline reloads
 // its CR3 after selection, before returning to user mode. No global PTEs.
 fn domain-select-text(args: Int, worker: Int) -> Void {
-  for i in 0..load64(args + DOMAIN-MAIN-TEXT) {
-    let pte = load64(args + DOMAIN-MAIN-TEXT + 8 + i * 8)
+  for i in 0..activations[activation].textCount {
+    let pte = load64(args + DOMAIN-MAIN-TEXT + i * 8)
     if worker != 0 { store64(pte, load64(pte) | PAGE-NX) }
     else { store64(pte, load64(pte) & ~PAGE-NX) }
   }
@@ -248,22 +379,25 @@ fn domain-select-text(args: Int, worker: Int) -> Void {
 // Called with interrupts masked after the CPU gate saved guest SIMD state.
 // Both contexts use the same page table and capabilities. Main stays runnable.
 fn domain-select-user(frame: Int, tick: Int) -> Int {
-  let args = domain-syscall-args
   if tick != 0 {
     isr-dispatch(32)
-    let remaining = load64(args + DOMAIN-TICK-BUDGET)
+    let remaining = activations[activation].ticksLeft
     if remaining == 1 { return 0 }
-    if remaining > 1 { store64(args + DOMAIN-TICK-BUDGET, remaining - 1) }
+    if remaining > 1 { activations[activation].ticksLeft = remaining - 1 }
   }
-  let state = args + DOMAIN-CONTEXT
-  let current = load64(state)
-  let next = (1 - current) * load64(state + 8)
-  if next == current { return frame }
+  let current = domain-user-context()
+  let worker = activations[activation].worker
+  let next = 0
+  if current == 0 && (worker == WORKER-SIGNALED || worker == WORKER-RUNNING) { next = 1 }
+  if next == current { return 1 }
+  let args = activations[activation].machine
   memcpy(args + DOMAIN-FRAMES + current * 160, frame, 160)
-  store64(state, next)
+  activations[activation].current = next
   domain-select-text(args, next)
-  store64(args + 40, args + DOMAIN-FX + 512 + next * 512)
-  return args + DOMAIN-FRAMES + next * 160
+  let header = view64(UserEntryHeader, args, 64)
+  header.activeFx = args + DOMAIN-FX + 512 + next * 512
+  memcpy(frame, args + DOMAIN-FRAMES + next * 160, 160)
+  return 1
 }
 
 fn domain-enter-syscall-user(domain: Int, entry: Int, arg: Int, sp: Int, handler: Int, budget: Int) -> Int {
@@ -272,34 +406,47 @@ fn domain-enter-syscall-user(domain: Int, entry: Int, arg: Int, sp: Int, handler
 }
 
 fn domain-enter-child(domain: Int, entry: Int, sp: Int, handler: Int) -> Int {
-  if domain-current == 0 || domain == domain-current || domain-syscall-args == 0 || domain-syscall-args == domain-child-args { return -1 }
+  if domain-current == 0 || domain == domain-current || activation != 0 || activations[0].handler == 0 { return -1 }
   return domain-run-user(domain, entry, 0, sp, handler, load64(0x4168), 0)
 }
 
 fn domain-run-user(domain: Int, entry: Int, arg: Int, sp: Int, handler: Int, enter: Int, budget: Int) -> Int {
-  if domain <= 0 || domain >= domain-count || enter == 0 { return -1 }
+  if domain <= 0 || domain >= domain-count || enter == 0 || handler == 0 { return -1 }
   let parent = domain-current
-  let saved = domain-syscall-args
-  let args = saved
-  if parent != 0 { args = domain-child-args }
-  if args == 0 { args = (alloc(DOMAIN-MAIN-TEXT + 8 + 8 * DOMAIN-MAIN-TEXT-LIMIT + 15) + 15) & -16 }
-  if parent != 0 { domain-child-args = args }
-  domain-syscall-args = args
-  mem-fill64(args, 0, DOMAIN-MAIN-TEXT / 8 + 1)
-  store64(args + DOMAIN-TICK-BUDGET, budget)
-  store64(args + 40, args + DOMAIN-FX + 512)
+  if parent != 0 { activation = 1 }
+  let args = activations[activation].machine
+  if args == 0 { args = (alloc(DOMAIN-MAIN-TEXT + 8 * DOMAIN-MAIN-TEXT-LIMIT + 15) + 15) & -16 }
+  activations[activation].machine = args
+  activations[activation].handler = handler
+  activations[activation].current = 0
+  activations[activation].worker = WORKER-NEW
+  activations[activation].textCount = 0
+  activations[activation].ticksLeft = budget
+  activations[activation].timerEnabled = 0
+  mem-fill64(args, 0, DOMAIN-MAIN-TEXT / 8)
+  // A metered activation needs IRQ0 after each syscall, even without a worker.
+  let flags = 2
+  if budget != 0 {
+    domain-enable-user-timer()
+    flags |= 0x200
+  }
+  domain-init-fx(args + DOMAIN-FX + 512)
   store64(0x4160, domain-select-user)
-  store64(args, entry)
-  store64(args + 8, arg)
-  store64(args + 16, sp)
-  store64(args + 24, load64(domain-table + domain * 24))
-  store64(args + 32, handler)
+  let header = view64(UserEntryHeader, args, 64)
+  header.rip = entry
+  header.arg = arg
+  header.rsp = sp
+  header.cr3 = load64(domain-table + domain * 24)
+  header.handler = domain-dispatch-user
+  header.flags = flags
+  header.activeFx = args + DOMAIN-FX + 512
   let saved-cap = current-cap
   domain-current = domain
   current-cap = load64(domain-table + domain * 24 + 16)
   let result = invoke1(enter, args)
   if domain-user-context() != 0 { domain-select-text(args, 0) }
-  if parent != 0 { domain-syscall-args = saved }
+  activations[activation].handler = 0
+  activation = 0
   domain-current = parent
   current-cap = saved-cap
   return result
@@ -370,6 +517,24 @@ fn domain-map-user-code(domain: Int, virt: Int, phys: Int) -> void {
 fn domain-map-user-data(domain: Int, virt: Int, phys: Int) -> void {
   domain-map(domain, virt, phys, PAGE-NX | 0x7)
   return
+}
+
+// Reset a retained, initially zero private range while the domain is inactive.
+// Reentry reloads CR3. A supervisor alias write bypasses the guest dirty bit.
+fn domain-reset-private-pages(domain: Int, base: Int, pages: Int, alias-frame: Int) -> void {
+  let pml4 = load64(domain-table + domain * 24)
+  let pte = 0
+  for i in 0..pages {
+    let va = base + i * 4096
+    if i == 0 || (va & 0x1FFFFF) == 0 { pte = pt-ensure-pte(pml4, va) }
+    let entry = load64(pte)
+    let frame = entry & PAGE-ADDRESS-MASK
+    if frame == alias-frame || (entry & 0x40) != 0 {
+      mem-fill64(frame, 0, 512)
+      store64(pte, entry & ~0x40)
+    }
+    pte += 8
+  }
 }
 
 fn domain-map-user-readonly(domain: Int, virt: Int, phys: Int) -> void {

@@ -1,16 +1,24 @@
 package space.kernel
 
-// --- syscall trap (int 0x80) ------------------------------------------------
-// User programs request kernel services via int 0x80. The assembly stub
-// (isr_syscall) saves all 15 GP registers into a frame on the stack and calls
-// syscall_dispatch with a pointer to that frame. The dispatch function reads
-// the syscall number from RAX (frame offset 112) and the arguments from
-// RDI (72), RSI (80), RDX (88), then writes the return value back into the
-// RAX slot so the stub's iretq delivers it to the caller.
-//
-// Frame layout (matches push order in isr_syscall):
-//   rax=112 rbx=104 rcx=96 rdx=88 rsi=80 rdi=72 rbp=64
-//   r8=56 r9=48 r10=40 r11=32 r12=24 r13=16 r14=8 r15=0
+// push_context saves these registers in reverse order for int 0x80 and
+// trusted foreign fixtures. CPL3 SYSCALL uses UserSyscallFrame instead.
+struct SavedRegisters {
+  Int r15
+  Int r14
+  Int r13
+  Int r12
+  Int r11
+  Int r10
+  Int r9
+  Int r8
+  Int rbp
+  Int rdi
+  Int rsi
+  Int rdx
+  Int rcx
+  Int rbx
+  Int rax
+}
 
 fn sys-write(fd: Int, buf: Int, len: Int) -> Int {
   if fd != 1 {
@@ -119,8 +127,7 @@ fn sys-chan-send(ch: Int, msg: Int) -> Int {
   if cap-require(cap-graph()) == 0 {
     return -1
   }
-  chan-send(ch, msg)
-  return 0
+  return chan-send(ch, msg)
 }
 
 // Syscall 7: sys_chan_recv(ch) — receive a message from a channel.
@@ -136,8 +143,7 @@ fn sys-chan-close(ch: Int) -> Int {
   if cap-require(cap-graph()) == 0 {
     return -1
   }
-  chan-heap-free(ch)
-  return 0
+  return chan-close(ch)
 }
 
 fn sys-cap-mint(target-obj: Int, rights: Int) -> Int {
@@ -155,71 +161,39 @@ fn sys-cap-check(idx: Int, target: Int, rights: Int) -> Int {
   return cap-check(idx, target, rights)
 }
 
-// Dispatch a syscall based on the number in the saved RAX slot of the frame.
-// Writes the return value back into the RAX slot (frame offset 112).
 fn syscall-dispatch(frame: Int) -> void {
-  let num = load64(frame + 112)
+  let saved = view64(SavedRegisters, frame, 120)
+  let num = saved.rax
   if num == 0 {
-    let fd = load64(frame + 72)
-    let buf = load64(frame + 80)
-    let len = load64(frame + 88)
-    store64(frame + 112, sys-write(fd, buf, len))
+    saved.rax = sys-write(saved.rdi, saved.rsi, saved.rdx)
   } else if num == 1 {
-    let fd = load64(frame + 72)
-    let buf = load64(frame + 80)
-    let len = load64(frame + 88)
-    store64(frame + 112, sys-read(fd, buf, len))
+    saved.rax = sys-read(saved.rdi, saved.rsi, saved.rdx)
   } else if num == 2 {
-    let code = load64(frame + 72)
-    store64(frame + 112, sys-exit(code))
+    saved.rax = sys-exit(saved.rdi)
   } else if num == 3 {
-    store64(frame + 112, sys-yield())
+    saved.rax = sys-yield()
   } else if num == 4 {
-    store64(frame + 112, sys-getpid())
+    saved.rax = sys-getpid()
   } else if num == 5 {
-    let cap = load64(frame + 72)
-    store64(frame + 112, sys-chan-create(cap))
+    saved.rax = sys-chan-create(saved.rdi)
   } else if num == 6 {
-    let ch = load64(frame + 72)
-    let msg = load64(frame + 80)
-    store64(frame + 112, sys-chan-send(ch, msg))
+    saved.rax = sys-chan-send(saved.rdi, saved.rsi)
   } else if num == 7 {
-    let ch = load64(frame + 72)
-    store64(frame + 112, sys-chan-recv(ch))
+    saved.rax = sys-chan-recv(saved.rdi)
   } else if num == 8 {
-    let ch = load64(frame + 72)
-    store64(frame + 112, sys-chan-close(ch))
+    saved.rax = sys-chan-close(saved.rdi)
   } else if num == 9 {
-    let target-obj = load64(frame + 72)
-    let rights = load64(frame + 80)
-    store64(frame + 112, sys-cap-mint(target-obj, rights))
+    saved.rax = sys-cap-mint(saved.rdi, saved.rsi)
   } else if num == 10 {
-    let idx = load64(frame + 72)
-    store64(frame + 112, sys-cap-revoke(idx))
+    saved.rax = sys-cap-revoke(saved.rdi)
   } else if num == 11 {
-    let idx = load64(frame + 72)
-    let target = load64(frame + 80)
-    let rights = load64(frame + 88)
-    store64(frame + 112, sys-cap-check(idx, target, rights))
+    saved.rax = sys-cap-check(saved.rdi, saved.rsi, saved.rdx)
   } else {
     let port = com1()
     serial-write-cstr(port, "space: unknown syscall 0x")
     serial-write-hex(port, num)
     serial-nl(port)
-    store64(frame + 112, -1)
+    saved.rax = -1
   }
-  return
-}
-
-// Install a 64-bit interrupt gate with DPL=3 so user-mode code can invoke it.
-fn idt-set-user(vec: Int, handler: Int) -> void {
-  let e = idt-base + vec * 16
-  store16(e + 0, handler & 0xFFFF)
-  store16(e + 2, 0x08)
-  store8(e + 4, 0)
-  store8(e + 5, 0xEE)             // present | DPL=3 | interrupt gate
-  store16(e + 6, (handler >> 16) & 0xFFFF)
-  store32(e + 8, (handler >> 32) & 0xFFFFFFFF)
-  store32(e + 12, 0)
   return
 }

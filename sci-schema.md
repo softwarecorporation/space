@@ -76,11 +76,14 @@ table, name strings. Each table entry is 16 bytes:
 
 - **Export**: `[name image offset][code offset]` — the exported symbol's
   absolute address is `entry + code offset`.
-- **Import**: `[name image offset][call site offset]` — the call site is a
-  `call rel32` instruction; its displacement lives at `site + 1`.
+- **Import**: `[name image offset][call site offset]` — the site identifies
+  the `E8` opcode of `call rel32` at image offset `64 + site`. The compiler
+  emits four zero displacement bytes after it. The loader checks the opcode
+  but accepts an already bound displacement when relaunching a packed image.
 
-Names are NUL-terminated in a trailing string block; all offsets are relative
-to the image start.
+Table and name offsets are relative to the image start. Export code and import
+site offsets are relative to the code start. Names end in NUL in the trailing
+string block.
 
 ### Binding contract
 
@@ -105,10 +108,10 @@ The Space loader (`components/runtime/sci-loader.in`) is the binder:
    and is NUL-terminated before `image_size`; each export code offset is below
    `image_size - 64`. An import's entire five-byte call must precede the
    earliest nonempty symbol table or referenced name in the image, as required
-   by the section order above. All import records are validated and resolved
-   before the first patch; no patch can change a binding input, so a denied
-   image is left unmodified
-   (`scripts/check-sci-import-bounds.py`).
+   by the section order above. The binder validates and resolves all import
+   records before mapping providers or patching any displacement. A binding
+   refusal leaves the image unmodified (`scripts/check-sci-import-bounds.py`).
+   Export registration can still fail after successful binding.
 
 v1 images (magic `0x5343490000000001`, 32-byte manifest, no symbol tables)
 keep loading unchanged; they are statically self-contained.
@@ -147,6 +150,12 @@ provider's image pages RX into the importing domain at the provider's fixed
 virtual base before patching call sites; kernel-provider entries carry zero
 provider fields (kernel text is already present in every kernel-clone
 domain).
+
+`scripts/check-sci-negative.py` loads a synchronous component, explicitly
+revokes its capability and checks that resume admission fails. This retires
+the activation logically. It does not reclaim pages, domains or capability
+slots. With the registry full, a distinct provider fails before entry, but
+the original packed image can relaunch using its existing records.
 
 A *dynamic module* is a component that imports most of its behavior and is
 loaded at boot by boot-image kind (e.g. `BOOT-IMAGE-DYN-MOD`, kind 8;
@@ -1208,6 +1217,20 @@ issue `inb`/`outb` and touch kernel-mapped memory. SCI guests loaded through
 table and enter at CPL3 via `domain-enter-user`, with no identity clone.
 Syscall `cap-check` gates serial and channel syscalls; for kernel-linked code
 it is a contract, not a hardware boundary.
+
+`sci-load` owns a one-shot activation. After returning to kernel CR3 it
+releases the entry stack, exit stub, startup data and exclusive page tables.
+It restores the previous realm edge and releases the component record,
+domain and private grant. Binding or export refusal releases the same
+resources acquired so far. Only this synchronous, serial-only path can
+return its unpublished tail grant slot. Object IDs keep increasing. Image
+bytes and provider records outlive the activation so later imports still work.
+
+`scripts/check-user-sci.sh` leaves one domain and one grant available in QEMU.
+It alternates missing imports, denied CPL3 channel requests and linked
+guest returns for 80 rounds, comparing checkpoints, counts and heap space
+after warmup. It then fills both tables and checks refusal. This does not
+reap `sci-load-file` process records or release caller-owned image storage.
 
 Shell `runapp` apps load through `sci-load-runtime-component`, which uses
 `domain-create()`: they run at CPL0 on the cloned identity map, not on the

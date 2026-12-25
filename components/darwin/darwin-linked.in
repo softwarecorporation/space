@@ -912,20 +912,21 @@ fn darwin-app-byte(va: Int) -> Int {
 }
 
 fn darwin-app-trap(frame: Int) -> Int {
-  let number = load64(frame)
+  let saved = view64(UserSyscallFrame, frame, 72)
+  let number = saved.rax
   if (number >> 24) == 1 {
-    store64(frame, darwin-linked-mach-trap(number, frame))
-    store64(frame + 64, load64(frame + 64) & -2)
+    saved.rax = darwin-linked-mach-trap(number, frame)
+    saved.flags = saved.flags & -2
     return 0
   }
   if number == 0x2000001 {
-    store64(frame, load64(frame + 8) & 255)
+    saved.rax = saved.arg1 & 255
     return 1
   }
   let rc = -78
-  let a = load64(frame + 8)
-  let b = load64(frame + 16)
-  let c = load64(frame + 24)
+  let a = saved.arg1
+  let b = saved.arg2
+  let c = saved.arg3
   if number >= 0x3000110 && number <= 0x3000112 {
     rc = darwin-surface-call(number, a, 0)
   }
@@ -977,18 +978,25 @@ fn darwin-app-trap(frame: Int) -> Int {
   if number == 0x2000000 + DARWIN-SYS-GETCWD { rc = darwin-bundle-getcwd(a, b) }
   if number == 0x2000000 + DARWIN-SYS-MKDIR { rc = darwin-tmp-directory(a, b, 0) }
   if number == 0x2000000 + DARWIN-SYS-RMDIR { rc = darwin-tmp-directory(a, 0, 1) }
-  if number == 0x2000000 + DARWIN-SYS-PIPE { rc = darwin-bundle-pipe(frame) }
+  if number == 0x2000000 + DARWIN-SYS-PIPE {
+    // Borrow saved RAX for the descriptor pair. Darwin returns it in EAX and EDX.
+    rc = darwin-bundle-pipe(frame)
+    if rc == 0 {
+      rc = saved.rax & 0xFFFFFFFF
+      saved.arg3 = saved.rax >> 32
+    }
+  }
   if number == 0x2000000 + DARWIN-SYS-FCNTL { rc = darwin-linked-pipe-fcntl(a & 0xffffffff, b & 0xffffffff, c & 0xffffffff) }
   if number == 0x2000000 + DARWIN-SYS-MMAP { rc = darwin-file-map(frame) }
   if number == 0x2000000 + DARWIN-SYS-MUNMAP { rc = darwin-file-unmap(a, b) }
   if number == 0x200008b { rc = darwin-bundle-futimes(a & 0xffffffff, b) }
   if number == 0x2000152 { rc = darwin-bundle-stat64(darwin-bundle-existing(a), b) }
   if number == 0x2000153 { rc = darwin-bundle-stat64(darwin-bundle-fd-entry(a & 0xffffffff), b) }
-  if number == 0x20000ea { rc = darwin-bundle-xattr(a, b, load32(frame + 48), load32(frame + 40), 0) }
+  if number == 0x20000ea { rc = darwin-bundle-xattr(a, b, saved.arg6 & 0xFFFFFFFF, saved.arg5 & 0xFFFFFFFF, 0) }
   if number == 0x20000ee { rc = darwin-bundle-xattr(a, b, c & 0xffffffff, 0, 1) }
   if number == 0x2000000 + DARWIN-SYS-UNLINK { rc = darwin-bundle-unlink(a) }
   if number == 0x2000000 + DARWIN-SYS-CHMOD { rc = darwin-bundle-chmod(a, b & 65535) }
-  if number == 0x2000000 + DARWIN-SYS-FCHOWN { rc = darwin-bundle-fchown(load32(frame + 8), load32(frame + 16), load32(frame + 24)) }
+  if number == 0x2000000 + DARWIN-SYS-FCHOWN { rc = darwin-bundle-fchown(a & 0xFFFFFFFF, b & 0xFFFFFFFF, c & 0xFFFFFFFF) }
   if number == 0x2000000 + DARWIN-SYS-ACCESS { rc = darwin-bundle-access(a, b & 0xffffffff) }
   if number == 0x2000000 + DARWIN-SYS-LSEEK { rc = darwin-bundle-seek(a & 0xffffffff, b, c & 0xffffffff) }
   if number == 0x2000003 || number == 0x2000004 {
@@ -1020,11 +1028,7 @@ fn darwin-app-trap(frame: Int) -> Int {
       }
     }
   }
-  let flags = load64(frame + 64) & -2
-  if rc < 0 { flags = flags | 1; rc = 0 - rc }
-  store64(frame, rc)
-  store64(frame + 64, flags)
-  return 0
+  return darwin-bsd-return(frame, rc)
 }
 
 fn darwin-output-query(bytes: Int, va: Int) -> Int {

@@ -6,6 +6,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import struct
 import sys
 from pathlib import Path
@@ -106,11 +107,23 @@ with (out/'qemu.log').open('w') as log:
                 except socket.timeout: pass
             (out/'serial.log').write_bytes(data)
             assert marker.encode() in data[start:], data[-3000:]
-        wait('space interactive shell')
-        for phase, word, x in [(0, 'left', 40), (1, 'right', 400)]:
+        def command(text):
             start = len(data)
-            serial.sendall(f'dsp sci {word}\n'.encode())
-            wait(f'dsp: SCI frame proof {phase} PASS', start)
+            serial.sendall(text + b'\n')
+            wait('space> ', start)
+            return bytes(data[start:])
+
+        wait('space> ')
+        caps = int(re.search(rb'caps (0x[0-9a-f]+)', command(b'status'))[1], 16)
+        for _ in range(63 - caps):
+            assert b'cap OK' in command(b'cap')
+        for _ in range(63):
+            if b'total 0x000000000000003f' in command(b'domain'):
+                break
+        else:
+            raise AssertionError('expected one free domain')
+        for phase, word, x in [(0, 'left', 40), (1, 'right', 400)]:
+            assert f'dsp: SCI frame proof {phase} PASS'.encode() in command(f'dsp sci {word}'.encode())
             time.sleep(.5)
             path = out/f'{word}.ppm'
             monitor.sendall(f'screendump {path}\n'.encode())
@@ -130,9 +143,7 @@ with (out/'qemu.log').open('w') as log:
             assert pixel(x-1, 80) == bytes((0, 0, 128)) and pixel(x+64, 80) == bytes((0, 0, 128)), 'surface width mismatch'
             print(f'PASS SCI {word}: {4 if phase == 0 else 3} complete frames and exact 64x16 SCI-client pixels (forged cap-info restored)')
         for attempt in range(2):
-            start = len(data)
-            serial.sendall(b'dsp sci destroy\n')
-            wait('dsp: SCI teardown PASS', start)
+            assert b'dsp: SCI teardown PASS' in command(b'dsp sci destroy')
             time.sleep(.5)
             path = out/f'destroy-{attempt}.ppm'
             monitor.sendall(f'screendump {path}\n'.encode())
@@ -151,6 +162,23 @@ with (out/'qemu.log').open('w') as log:
         assert data.count(b'SCI: domain created') == 1, 'proof allocated another domain'
         assert data.count(b'dsp: same SCI instance, allocation counters unchanged') == 3, 'resume identity/allocation proof missing'
         print('PASS one SCI instance: stable domain, ring/pixel pages and allocation counters across three reentries')
+        # Check before snapshot too: its unrelated allocation used to mask
+        # a false successful move on an already destroyed surface.
+        refused = command(b'dsp sci right')
+        assert b'proof failed' in refused and b'PASS' not in refused, refused
+        graph = command(b'snapshot')
+        counts = command(b'status')
+        memory = command(b'mem')
+        for cycle in range(8):
+            refused = command(b'dsp sci right')
+            assert b'proof failed' in refused and b'PASS' not in refused, refused
+            for side in (b'left', b'left', b'right', b'destroy'):
+                result = command(b'dsp sci ' + side)
+                assert b'same SCI instance' in result and b'PASS' in result, (cycle, result)
+            assert command(b'snapshot') == graph and command(b'status') == counts
+            assert command(b'mem') == memory
+        assert data.count(b'SCI: loading spdp-proof') == 1
+        print('PASS eight reopen cycles on the last slot, no post-destroy move or resource growth')
     finally:
         (out/'serial.log').write_bytes(data)
         if serial: serial.close()

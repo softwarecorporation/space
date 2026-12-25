@@ -5,7 +5,8 @@
 # a red/green checker pattern, attached + committed to a surface via the SPDP
 # surface API, and composited once onto the framebuffer. The screenshot is
 # checked for the checker colors (red/green) and the dark-blue composite
-# background.
+# background. A separate probe boots the same compositor with three clipped
+# layers and checks the framebuffer after each teardown.
 #
 # Usage:
 #   bash scripts/check-spdp-composite.sh
@@ -40,65 +41,50 @@ cleanup() {
 mkdir -p "$BUILD_DIR"
 rm -f "$SERIAL_IN" "$SERIAL_OUT" "$SERIAL_LOG" "$MONITOR" "$PPM" "$QEMU_PID_FILE"
 
-echo "[1/4] Building kernel..."
-if [ -n "${KERNEL_BIN:-}" ]; then
-  KERNEL="$KERNEL_BIN"
-else
-  [ -x "$IN" ] || cargo build --release -q --manifest-path "$INAUG_DIR/in-cli/Cargo.toml"
-  NASM="${NASM:-nasm}"
-  "$NASM" -f bin "$SPACE_DIR/boot/multiboot.asm" -o "$BUILD_DIR/trampoline.bin"
-  [ "$(wc -c < "$BUILD_DIR/trampoline.bin")" -eq 4096 ] || { echo "trampoline size error" >&2; exit 1; }
-  "$IN" compile --path "$SPACE_DIR/kernel/kernel-root.in" --entry kernel-entry --emit boot \
+echo "[1/5] Building kernel and overlap probe..."
+[ -x "$IN" ] || cargo build --release -q --manifest-path "$INAUG_DIR/in-cli/Cargo.toml"
+"${NASM:-nasm}" -f bin "$SPACE_DIR/boot/multiboot.asm" -o "$BUILD_DIR/trampoline.bin"
+[ "$(wc -c < "$BUILD_DIR/trampoline.bin")" -eq 4096 ] || { echo "trampoline size error" >&2; exit 1; }
+compile() {
+  "$IN" compile --path "$1" --entry "$2" --emit boot \
     --trampoline "$BUILD_DIR/trampoline.bin" \
     --target native --target-triple x86_64-unknown-none --linkage static-lib \
-    --out "$BUILD_DIR/kernel.bin"
-  KERNEL="$BUILD_DIR/kernel.bin"
-fi
+    --out "$3"
+}
+KERNEL=${KERNEL_BIN:-$BUILD_DIR/kernel.bin}
+if [ -z "${KERNEL_BIN:-}" ]; then compile "$SPACE_DIR/kernel/kernel-root.in" kernel-entry "$KERNEL"; fi
+compile "$SCRIPT_DIR/spdp-overlap-probe.in" overlap-entry "$BUILD_DIR/overlap.bin"
 
-echo "[2/4] Booting to shell..."
+boot() {
+  mkfifo "$SERIAL_IN" "$SERIAL_OUT"
+  qemu-system-x86_64 -kernel "$1" -m 256M -no-reboot \
+    -vga std -display none -serial "pipe:$SERIAL_BASE" \
+    -monitor "unix:$MONITOR,server,nowait" -pidfile "$QEMU_PID_FILE" -daemonize
+  timeout 30 cat "$SERIAL_OUT" > "$SERIAL_LOG" &
+  CATPID=$!
+}
+wait_for() {
+  for _ in $(seq 1 200); do
+    grep -qF "$1" "$SERIAL_LOG" 2>/dev/null && return
+    sleep 0.1
+  done
+  echo "Missing $1 in $SERIAL_LOG" >&2
+  exit 1
+}
+
+echo "[2/5] Booting to shell..."
 trap cleanup EXIT
-mkfifo "$SERIAL_IN" "$SERIAL_OUT"
-qemu-system-x86_64 -kernel "$KERNEL" -m 256M -no-reboot \
-  -vga std -display none -serial "pipe:$SERIAL_BASE" \
-  -monitor "unix:$MONITOR,server,nowait" -pidfile "$QEMU_PID_FILE" -daemonize
-
-timeout 30 cat "$SERIAL_OUT" > "$SERIAL_LOG" &
-CATPID=$!
-for _ in $(seq 1 200); do
-  grep -qF "space interactive shell" "$SERIAL_LOG" 2>/dev/null && break
-  sleep 0.1
-done
-grep -qF "space interactive shell" "$SERIAL_LOG" || { echo "shell did not start" >&2; exit 1; }
-
-echo "[3/4] Running dsp demo..."
+boot "$KERNEL"
+wait_for "space interactive shell"
+echo "[3/5] Running dsp demo..."
 printf 'dsp demo\n' > "$SERIAL_IN"
-for _ in $(seq 1 50); do
-  grep -qF "dsp: demo composited" "$SERIAL_LOG" 2>/dev/null && break
-  sleep 0.1
-done
-grep -qF "dsp: demo composited" "$SERIAL_LOG" || { echo "dsp demo did not composite" >&2; exit 1; }
+wait_for "dsp: demo composited"
+python3 "$SCRIPT_DIR/check-qemu-frame.py" "$MONITOR" "$PPM"
+printf 'halt\n' > "$SERIAL_IN"
+cleanup
 
-python3 - "$MONITOR" "$PPM" <<'PYMONITOR'
-import socket
-import sys
-
-with socket.socket(socket.AF_UNIX) as monitor:
-    monitor.settimeout(5)
-    monitor.connect(sys.argv[1])
-    for command in [None, f"screendump {sys.argv[2]}\n"]:
-        if command is not None:
-            monitor.sendall(command.encode())
-        reply = b""
-        while b"(qemu) " not in reply:
-            chunk = monitor.recv(4096)
-            if not chunk:
-                raise SystemExit("QEMU monitor closed before completing screenshot")
-            reply += chunk
-PYMONITOR
-
-echo "[4/4] Checking composite pixels..."
+echo "[4/5] Checking composite pixels..."
 python3 - "$PPM" <<'PY'
-from collections import Counter
 from pathlib import Path
 import sys
 
@@ -158,7 +144,46 @@ if bg < 5000:
     raise SystemExit(f"composite background missing: {bg} < 5000")
 print("PASS: spdp surface composited (red/green checker on dark-blue bg)")
 PY
-PASS=$?
 
-printf 'halt\n' > "$SERIAL_IN"
-exit "$PASS"
+echo "[5/5] Checking clipped overlap and teardown..."
+SERIAL_LOG="$BUILD_DIR/overlap.log"
+boot "$BUILD_DIR/overlap.bin"
+for stage in stacked 'middle gone' 'foreground gone'; do
+  wait_for "$stage"
+  path="$BUILD_DIR/${stage// /-}.ppm"
+  rm -f "$path"
+  python3 "$SCRIPT_DIR/check-qemu-frame.py" "$MONITOR" "$path"
+  printf x > "$SERIAL_IN"
+done
+python3 - "$BUILD_DIR" <<'PY'
+from pathlib import Path
+import sys
+
+for stage in ('stacked', 'middle-gone', 'foreground-gone'):
+    frame = (Path(sys.argv[1]) / (stage + '.ppm')).read_bytes().split(b'\n', 3)
+    assert frame[:3] == [b'P6', b'1920 1080', b'255']
+    pixels = frame[3]
+    # Compare the whole scanout, including the next row after each clipped edge.
+    expected = bytearray(b'\x00\x00\x80' * (1920 * 1080))
+    def put(x, y, rgb):
+        offset = (y * 1920 + x) * 3
+        expected[offset:offset+3] = bytes(rgb)
+
+    for y in range(1030, 1080):
+        for x in range(1840, 1920):
+            if stage != 'foreground-gone' and x >= 1888 and y >= 1060:
+                put(x, y, (32, 48 + y - 1060, 192 + x - 1888))
+            elif stage == 'stacked' and x >= 1860:
+                put(x, y, (224, 16 + y - 1030, 16 + x - 1860))
+            elif y >= 1042:
+                put(x, y, (0, 160 + y - 1042, 32 + x - 1840))
+    cx, cy = (1888, 1069) if stage == 'stacked' else (40, 40)
+    for delta in range(-8, 9):
+        put(cx + delta, cy, (255, 255, 255))
+        put(cx, cy + delta, (255, 255, 255))
+    assert len(pixels) == len(expected)
+    if pixels != expected:
+        i = next(i for i, value in enumerate(pixels) if value != expected[i]) // 3
+        raise SystemExit(f'{stage}: incorrect pixel at {i % 1920},{i // 1920}')
+    print(f'PASS: {stage} including clipped edges and former cursor footprint')
+PY

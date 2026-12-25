@@ -11,10 +11,11 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--in", dest="compiler", required=True)
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[1]
-text = (root / "components/core/channel.in").read_text()
+channel = (root / "components/core/channel.in").read_text()
+scheduler = (root / "components/core/sched.in").read_text()
 
 
-def function(name):
+def function(text, name):
     start = text.index("fn " + name + "(")
     return text[start:text.index("\n}", start) + 2]
 
@@ -26,11 +27,14 @@ with tempfile.TemporaryDirectory(prefix="space-channel-capacity-") as temporary:
         valid = 1 <= capacity <= 4096
         source = "var heap:[Int]=[" + ",".join(["0"] * 64) + "];\n" + f"""var calls:Int=0;
 var requested:Int=0;
+fn irq-save()->Int{{return 0;}}
+fn irq-restore(enabled:Int)->Void{{return;}}
 fn load64(p:Int)->Int{{return heap[p];}}
 fn store64(p:Int,value:Int)->Void{{heap[p]=value;}}
 fn chan-alloc(size:Int)->Int{{calls=calls+1;requested=size;return 8;}}
-{function('chan-new')}
-{function('chan-valid')}
+{function(scheduler, 'thr-wait-init')}
+{function(channel, 'chan-new')}
+{function(channel, 'chan-valid')}
 fn main()->Int{{
  let channel=chan-new({capacity});
  if calls!={int(valid)}{{return 1;}}

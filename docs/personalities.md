@@ -3453,6 +3453,8 @@ Source review and acceptance checks: [ravynOS Darwin reference](ravynos-darwin-r
 
 ## Darwin user-mode message and filesystem fixture
 
+The x86-64 console, linked application and child `SYSCALL` handlers share the [72-byte supervisor frame](../components/core/domain.in). `view64` checks its layout at compile time. It does not validate guest addresses. Each handler still checks the caller's grants and translates guest buffers before use. The [Mach client](../fixtures/darwin-mach-client.asm) tests the distinction between an unknown BSD call (carry set, errno 78) and an unknown Mach call (carry clear, status 46) with the opposite carry value on entry.
+
 `darwinmach` executes the [x86_64 client](../fixtures/darwin-mach-client.asm) from a boot-supplied 4 KiB Mach-O. The loader validates the single RX segment against guest VA `0x40000000`, not its physical location. The guest has a private RW/NX stack, runs at CPL3 with IOPL 0, and uses `SYSCALL`. Its entry argument is a task-local send name or zero, **not** Apple's process entry stack. The kernel-linked adapter handles four calls:
 
 - `mach_reply_port` allocates one receive name per activation. Legacy `mach_msg_trap` accepts one combined send/receive with a 28-byte inline echo request and a send-once reply disposition. The adapter checks a capability targeting the Space channel, echoes the payload synchronously, and packs the reply and format-0 trailer. This is not separate sender/receiver scheduling, general right transfer, or MIG.
@@ -3500,6 +3502,19 @@ entry returns, even though `darwinrun` reuses the underlying domain.
 The [SDK-compiled client](../fixtures/darwin-mach-ports/client.c) consumes the
 rights and passes its still-live names to the next launch to test revocation.
 Run `bash fixtures/darwin-mach-ports/check.sh MacOSX10.12.sdk kernel.bin libsystem.bin OUT`.
+On macOS, replace `MacOSX10.12.sdk` with `--apple` to use the installed SDK,
+Apple Clang and Apple `ld` with the same x86_64 deployment target. Both routes
+run the binaries inside Space in QEMU.
+
+The [fixup decoder](../components/darwin/darwin-linked-bind.in) requires an explicit
+`DONE` inside each nonempty rebase stream. Apple `ld` 27200 produced a worker with
+eight bytes of rebase operations and no terminator. Space refused it before
+entry. With `-data_const`, that linker separates constant data and emits a
+terminated stream for this worker while retaining lazy imports. LLD 19 also
+includes `DONE`. The fixture varies only the declared
+length: excluding the terminator must fail even with a zero immediately after
+the stream, while including it must let the worker exit 71.
+
 The [XNU trap table](https://github.com/apple-oss-distributions/xnu/blob/2ee652fd67a310799da1581a85d9d5c3bd0978d2/osfmk/kern/syscall_sw.c),
 [host protocol](https://github.com/apple-oss-distributions/xnu/blob/2ee652fd67a310799da1581a85d9d5c3bd0978d2/osfmk/mach/mach_host.defs)
 and [port protocol](https://github.com/apple-oss-distributions/xnu/blob/2ee652fd67a310799da1581a85d9d5c3bd0978d2/osfmk/mach/mach_port.defs)

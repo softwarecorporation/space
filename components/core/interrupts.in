@@ -37,11 +37,15 @@ fn exception-handler(vector: Int, error-code: Int, rip: Int) -> void {
 
 // Install a 64-bit interrupt gate into the IDT.
 fn idt-set(vec: Int, handler: Int) -> void {
+  idt-install(vec, handler, 0x8E)
+}
+
+fn idt-install(vec: Int, handler: Int, attributes: Int) -> void {
   let e = idt-base + vec * 16
   store16(e + 0, handler & 0xFFFF)
   store16(e + 2, 0x08)
   store8(e + 4, 0)
-  store8(e + 5, 0x8E)
+  store8(e + 5, attributes)
   store16(e + 6, (handler >> 16) & 0xFFFF)
   store32(e + 8, (handler >> 32) & 0xFFFFFFFF)
   store32(e + 12, 0)
@@ -90,7 +94,7 @@ fn interrupts-init() -> void {
   idt-set(14, load64(0x4048))
   // Wire the syscall trap (int 0x80) with DPL=3 so user-mode code can invoke it.
   store64(0x4070, syscall-dispatch)
-  idt-set-user(0x80, load64(0x4068))
+  idt-install(0x80, load64(0x4068), 0xEE)
   let idtr = alloc(16)
   store16(idtr + 0, 256 * 16 - 1)
   store64(idtr + 2, idt-base)

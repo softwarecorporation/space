@@ -38,6 +38,45 @@ fn chan-cross-bind(shared-page: Int, local-domain: Int, capacity: Int) -> Int {
 // the counterparty wakes it when space/data becomes available. This replaces
 // the old poll-with-yield approach for zero-CPU-waste IPC.
 var chan0: Int = 0
+var chan-free-list: Int = 0
+
+// Channel heap blocks carry a 16-byte header: [size][next_free].
+fn chan-alloc(n: Int) -> Int {
+  let aligned = (n + 15) & -16
+  let size = aligned + 16
+
+  let prev = 0
+  let curr = chan-free-list
+  while curr != 0 {
+    let block-size = load64(curr)
+    if block-size >= size {
+      let next-block = load64(curr + 8)
+      if prev == 0 {
+        chan-free-list = next-block
+      } else {
+        store64(prev + 8, next-block)
+      }
+      return curr + 16
+    }
+    prev = curr
+    curr = load64(curr + 8)
+  }
+
+  let p = alloc(size)
+  store64(p, size)
+  store64(p + 8, 0)
+  return p + 16
+}
+
+fn chan-heap-free(ptr: Int) -> void {
+  if ptr == 0 {
+    return
+  }
+  let block = ptr - 16
+  store64(block + 8, chan-free-list)
+  chan-free-list = block
+  return
+}
 
 fn chan-new(cap: Int) -> Int {
   // Match chan-valid before sizing or allocating the ring buffer.
@@ -45,13 +84,15 @@ fn chan-new(cap: Int) -> Int {
     return 0
   }
   // layout: [cap(8)][count(8)][rpos(8)][wpos(8)][wait_send(8)][wait_recv(8)] + slots
+  let enabled = irq-save()
   let c = chan-alloc(48 + cap * 8)
   store64(c + 0, cap)
   store64(c + 8, 0)
   store64(c + 16, 0)
   store64(c + 24, 0)
-  store64(c + 32, -1)  // wait_send: no sender blocked
-  store64(c + 40, -1)  // wait_recv: no receiver blocked
+  thr-wait-init(c + 32)
+  thr-wait-init(c + 40)
+  irq-restore(enabled)
   return c
 }
 
@@ -78,64 +119,72 @@ fn chan-valid(c: Int) -> Int {
 }
 
 fn chan-count(c: Int) -> Int {
-  if chan-valid(c) == 0 {
-    return -1
-  }
-  return load64(c + 8)
+  let enabled = irq-save()
+  let count = -1
+  if chan-valid(c) != 0 { count = load64(c + 8) }
+  irq-restore(enabled)
+  return count
 }
 
-// IPC wait queues for channel operations. Each channel has a wait queue slot
-// for a blocked sender and a blocked receiver. When the channel is full/empty,
-// the calling thread stores its ID in the wait slot and blocks; the
-// counterparty wakes it upon consuming/producing data. This is safe because
-// .in has no preemption between the state check and the wait registration.
+// Cancel before reuse, including a waiter already made runnable by a transfer.
+fn chan-close(c: Int) -> Int {
+  let enabled = irq-save()
+  if chan-valid(c) == 0 {
+    irq-restore(enabled)
+    return -1
+  }
+  thr-cancel-waits(c + 32)
+  thr-cancel-waits(c + 40)
+  store64(c, 0)
+  chan-heap-free(c)
+  irq-restore(enabled)
+  return 0
+}
 
 // Send to channel: block until room, then write. Wake a waiting receiver.
-fn chan-send(c: Int, msg: Int) -> void {
+fn chan-send(c: Int, msg: Int) -> Int {
+  let enabled = irq-save()
   if chan-valid(c) == 0 {
-    return
+    irq-restore(enabled)
+    return -1
   }
   let cap = load64(c + 0)
   while load64(c + 8) >= cap {
-    store64(c + 32, current-task)  // register as blocked sender
-    thr-block()
+    if thr-wait-on(c + 32, enabled) != 0 {
+      irq-restore(enabled)
+      return -1
+    }
   }
-  store64(c + 32, -1)  // clear waiter flag
   let wpos = load64(c + 24)
   let buf = c + 48
   buf[wpos] = msg
   store64(c + 24, (wpos + 1) % cap)
   store64(c + 8, load64(c + 8) + 1)
-  // Wake a blocked receiver, if any
-  let rcv = load64(c + 40)
-  if rcv != -1 {
-    store64(c + 40, -1)
-    thr-wake(rcv)
-  }
-  return
+  thr-wake-one(c + 40)
+  irq-restore(enabled)
+  return 0
 }
 
 // Recv from channel: block until data, then read. Wake a waiting sender.
 fn chan-recv(c: Int) -> Int {
+  let enabled = irq-save()
   if chan-valid(c) == 0 {
+    irq-restore(enabled)
     return -1
   }
   while load64(c + 8) == 0 {
-    store64(c + 40, current-task)  // register as blocked receiver
-    thr-block()
+    if thr-wait-on(c + 40, enabled) != 0 {
+      irq-restore(enabled)
+      return -1
+    }
   }
-  store64(c + 40, -1)  // clear waiter flag
   let cap = load64(c + 0)
   let rpos = load64(c + 16)
   let buf = c + 48
   let msg = buf[rpos]
   store64(c + 16, (rpos + 1) % cap)
   store64(c + 8, load64(c + 8) - 1)
-  // Wake a blocked sender, if any
-  let snd = load64(c + 32)
-  if snd != -1 {
-    store64(c + 32, -1)
-    thr-wake(snd)
-  }
+  thr-wake-one(c + 32)
+  irq-restore(enabled)
   return msg
 }

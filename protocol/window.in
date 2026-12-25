@@ -80,6 +80,14 @@ const WINDOW-STATE = 0x40008000
 // Private RW/NX, reset with the window lease. Never part of a surface loan.
 const WINDOW-VIEW-BASE = 0x73000000
 const WINDOW-VIEW-BYTES = 65536
+// Files only. The supervisor refreshes the last state word before DRAW.
+const INUIT-READY = 0x40008FF8
+const INUIT-CODE = 0x74000000
+const INUIT-INFO = 0x74200000
+const INUIT-FONT = 0x74300000
+const INUIT-SCRATCH = 0x75000000
+const INUIT-BYTES = 0x800000
+const INUIT-TILE = 0x75801000 // One unmapped page follows scratch
 // Each file viewer has its own read-only page at this address. OPEN and SET
 // carry inline bytes at +104. Hex adds fixed-width names after the byte area.
 const READER-LIMIT = 4096

@@ -98,13 +98,14 @@ def validate(node, scope='', sized=False):
         hint = node['placeholder']
         require(isinstance(hint, str) and 0 < len(hint.encode()) <= 96 and hint.isprintable(),
                 'expected a printable placeholder of 1 to 96 UTF-8 bytes')
-        s = style(node, 'inputType fontSize foregroundColor')
+        s = style(node, 'inputType fontSize foregroundColor backgroundColor padding cornerRadius')
         require(s.get('inputType', 'text') in ('search', 'text'), 'unsupported input type')
     elif kind == 'button':
         keys(node, 'kind label labelParts onClick style')
         require(node['label'] == '' and node['labelParts'] == [{'kind': 'expr', 'value': 'label'}],
                 'expected a bound label')
-        s = style(node, 'fontSize foregroundColor backgroundColor cornerRadius textAlign')
+        s = style(node, 'fontSize foregroundColor backgroundColor cornerRadius textAlign padding')
+        require(s.get('padding') == 0, 'Files buttons require p-0 to fit the 26px toolbar')
         require(s['textAlign'] == 'center', 'expected centered button text')
     else:
         raise ValueError(f'unsupported node {kind!r}')

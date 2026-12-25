@@ -64,6 +64,7 @@ def run_qemu_checks(image: pathlib.Path, out_dir: pathlib.Path, qemu: str):
     out_dir.mkdir(parents=True, exist_ok=True)
     serial_sock_path = out_dir / "serial.sock"
     mon_sock_path = out_dir / "mon.sock"
+    irq_trace = out_dir / "pic.trace"
     ppm_path = out_dir / "frame.ppm"
     png_path = out_dir / "frame.png"
     for p in (serial_sock_path, mon_sock_path, ppm_path, png_path):
@@ -78,6 +79,7 @@ def run_qemu_checks(image: pathlib.Path, out_dir: pathlib.Path, qemu: str):
         "-vga", "std",
         "-display", "none",
         "-no-reboot",
+        "-trace", "enable=pic_interrupt", "-D", str(irq_trace),
         "-serial", f"unix:{serial_sock_path},server=on,wait=off",
         "-monitor", f"unix:{mon_sock_path},server=on,wait=off",
     ]
@@ -104,6 +106,7 @@ def run_qemu_checks(image: pathlib.Path, out_dir: pathlib.Path, qemu: str):
 
         buf = [""]
         shells.wait_for(serial, buf, "space> ", timeout=35.0)
+        boot_trace_size = irq_trace.stat().st_size
         pointer = [960, 540]
 
         def send_wait(payload: bytes, marker: str = "desktop-sci: frame done"):
@@ -221,6 +224,9 @@ def run_qemu_checks(image: pathlib.Path, out_dir: pathlib.Path, qemu: str):
         key_wait("esc", "ov=0")
         send_wait(b"\x11", "desktop-sci: exited")
         shells.wait_for(serial, buf, "space> ", timeout=10.0)
+        session = irq_trace.read_bytes()[boot_trace_size:]
+        assert b"pic_interrupt irq 1 intno 33" in session, "no PS/2 keyboard IRQ"
+        assert b"pic_interrupt irq 12 intno 44" in session, "no PS/2 mouse IRQ"
         print("PASS: Orbit QEMU interaction checks (Home/End, double-click, Clocks/Calendar/Radix parity, Calc gap-reject, drag, Escape)")
 
         # --- 2. ALPENGLOWED DESKTOP ---
@@ -281,6 +287,58 @@ def run_qemu_checks(image: pathlib.Path, out_dir: pathlib.Path, qemu: str):
                 p.unlink()
 
 
+def check_virtio_keyboard(image, out, qemu):
+    shells = load_shell_helpers()
+    path = out / 'keyboard.sock'
+    path.unlink(missing_ok=True)
+    cmd = [qemu, '-kernel', str(image), '-m', '512M', '-display', 'none', '-no-reboot',
+           '-vga', 'none', '-device', 'virtio-gpu-pci', '-device', 'virtio-tablet-pci',
+           '-device', 'virtio-keyboard-pci', '-qmp', 'stdio',
+           '-serial', f'unix:{path},server=on,wait=on']
+    with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc, \
+            socket.socket(socket.AF_UNIX) as serial:
+        try:
+            deadline = time.monotonic() + 10
+            while not path.exists():
+                assert proc.poll() is None and time.monotonic() < deadline
+                time.sleep(.05)
+            serial.connect(str(path))
+            assert 'QMP' in json.loads(proc.stdout.readline())
+
+            def command(name, **args):
+                proc.stdin.write(json.dumps(dict(execute=name, arguments=args)).encode() + b'\n')
+                proc.stdin.flush()
+                while True:
+                    reply = json.loads(proc.stdout.readline())
+                    if 'event' not in reply:
+                        assert 'return' in reply, reply
+                        return
+
+            def batch(events, marker):
+                command('input-send-event', events=[dict(type='key', data=dict(
+                    down=down, key=dict(type='qcode', data=key))) for key, down in events])
+                shells.wait_for(serial, [''], marker, timeout=10)
+
+            command('qmp_capabilities')
+            shells.wait_for(serial, [''], 'space> ')
+            for mode in ('gnome-overview', 'alpenglowed'):
+                serial.sendall(f'desktop {mode}\n'.encode())
+                log = ['']
+                shells.wait_for(serial, log, 'frame ready')
+                assert 'virtio keyboard ready' in log[0], log[0]
+                # Release Ctrl at event 17. A stuck Ctrl turns the final q into Quit.
+                packet = [('ctrl', True)] + [(k, d) for k in '1234567' for d in (True, False)]
+                packet += [('8', True), ('ctrl', False), ('8', False), ('q', True), ('q', False)]
+                # Cross the 64-slot ring without overflowing Orbit's 44-character field.
+                for n in range(1, 5):
+                    batch(packet, f' q={9*n} ')
+                batch([('ctrl_r', True), ('q', True), ('q', False), ('ctrl_r', False)], 'desktop-sci: exited')
+            print('PASS: VirtIO keyboard burst, wrap, right Ctrl, exit and reopen with VirtIO GPU')
+        finally:
+            proc.terminate()
+            path.unlink(missing_ok=True)
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--in", dest="compiler", required=True, help="Source-built Inauguration binary")
@@ -292,6 +350,53 @@ def main():
     root = pathlib.Path(__file__).resolve().parents[1]
     out = pathlib.Path(args.build_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
+
+    # Hold back the consumer through saturation. The pending release must
+    # survive wraparound even if the controller sends no further IRQ edge.
+    driver = (root / "components/devices/mouse.in").read_text()
+    capture = driver[driver.index("const PS2-CAPACITY"):driver.index("fn ps2-seat-open(")]
+    read = driver[driver.index("fn ps2-seat-next("):driver.index("fn ps2-seat-close(")]
+    burst = out / "ps2-burst.in"
+    burst.write_text("""
+const PS2-STATUS = 100
+const PS2-DATA = 96
+var available: Int = 257
+var consumed: Int = 0
+var caller: Int = 7
+var samples: [Int] = [""" + ",".join(["0"] * 256) + """]
+fn store16(p: Int, v: Int) -> void { samples[p / 2] = v }
+fn load16(p: Int) -> Int { return samples[p / 2] }
+fn domain-get-current() -> Int { return caller }
+fn irq-save() -> Int { return 0 }
+fn irq-restore(flags: Int) -> void { return }
+fn outb(port: Int, value: Int) -> void { return }
+fn inb(port: Int) -> Int {
+  if port == PS2-STATUS {
+    if consumed == available { return 0 }
+    return 1 | ((consumed & 1) << 5)
+  }
+  consumed += 1
+  if consumed == 257 { return 0xAA }
+  return consumed & 255
+}
+""" + capture + read + """
+fn main() -> Int {
+  ps2-owner = 7
+  ps2-interrupt(33)
+  if consumed != 16 { return 1 }
+  for i in 0..16 { ps2-interrupt(44) }
+  if consumed != 256 { return 2 }
+  caller = 8
+  if ps2-seat-next() != -1 { return 3 }
+  caller = 7
+  for i in 0..256 {
+    if (ps2-seat-next() & 0x20ff) != (((i + 1) & 255) | ((i & 1) << 13)) { return 4 }
+  }
+  if ps2-seat-next() != 0x01AA || ps2-seat-next() != -1 { return 5 }
+  return 42
+}
+""")
+    run_jit(args.compiler, burst, out / "ps2-burst", 42)
 
     interaction_src = strip_package_and_imports(
         (root / "components/desktop/window-interaction.in").read_text()
@@ -396,11 +501,11 @@ fn desk-topbar-h() -> Int { return 32 }
 fn desk-cstr-ptr(s: Int) -> Int { return 0 }
 fn desk-app-name(role: Int) -> Int { return 0 }
 fn window-kind(role: Int) -> Int { return 1 }
-fn window-event(role: Int, op: Int, arg: Int, text: Int) -> void {
+fn window-event(role: Int, op: Int, arg: Int, text: Int) -> Int {
   if op == WINDOW-FOCUS { focus-state[role] = 1 }
   if op == WINDOW-BLUR { focus-state[role] = 0 }
   if op == WINDOW-CLOSE { focus-state[role] = -1 }
-  return
+  return 0
 }
 """ + interaction_src + "\n" + wm_src + """
 fn main() -> Int {
@@ -623,6 +728,7 @@ fn main() -> Int {
 
     if args.image:
         run_qemu_checks(pathlib.Path(args.image), out / "qemu", args.qemu)
+        check_virtio_keyboard(args.image, out, args.qemu)
 
 
 if __name__ == "__main__":

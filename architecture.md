@@ -198,7 +198,13 @@ nanokernel:
 - **Virtual memory** — 4 KiB page table walking and mapping
 - **Object graph** — arena-allocated objects with checkpoint/restore
 - **Capability table** — mint and track authority per realm
-- **Interrupts** — IDT, 8259 PIC, PIT timer, exception handlers
+- **Interrupts** — IDT, 8259 PIC, PIT timer, exception handlers.
+  In the standard shell, `divcheck` verifies that scalar division by zero
+  returns 1 from the compiled function and the prompt resumes. `divzero`
+  executes an unchecked x86 `DIV` in the trampoline. It must report vector 0
+  and halt the VM. `fault` reads the first address beyond the 4 GiB identity
+  map and must report vector 14 with CR2 set to `0x100000000`. Run each
+  fatal probe in a separate disposable guest.
 - **Component supervisor** — validates and activates components
 - **Cooperative scheduler** — M:N threading with ctxsw, blocking, yield
 - **Preemptive scheduler** — timer-driven context switching during boot only:
@@ -217,7 +223,8 @@ nanokernel:
 - **Linux personality** — POSIX syscall translation layer (Phase 5)
 - **USB xHCI** — host controller + HID keyboard driver
 - **VBE framebuffer** — Bochs VBE graphics mode, drawing primitives, bitmap font
-- **PS/2 mouse** — polling-based mouse driver with packet parsing
+- **PS/2 input** — the packaged desktop takes IRQ1 and IRQ12 for its session;
+  the shell and standalone input proofs poll outside it
 - **Compositor** — Wayland-style window manager with desktop rendering
 
 ---
@@ -264,6 +271,14 @@ Domains are separate page-table trees. Two regimes exist today:
   values across those contexts without granting accessibility access.
   Both contexts share the activation's page table, grants and teardown. IRQ0
   can switch between guest contexts; it never runs a Block in the kernel.
+  [Domain code](components/core/domain.in) initializes both floating-point
+  records, filters syscall return flags and decides whether to resume, finish
+  or park. It replaces the saved trap frame only when switching contexts.
+  The [trampoline](boot/multiboot.asm) consumes the 64-byte activation header
+  and handles register, stack and page-table transitions. It does not read
+  the scheduler's private state. Each `UserActivation` keeps its own timer
+  budget and worker state outside that header. Repeated wakes coalesce into
+  one permit. The first park consumes it; the next waits for another wake.
   A synchronous helper instead suspends the caller inside its syscall. The
   gate saves one outer continuation on the supervisor stack and enters a
   separate user domain with its own register state and no inherited cap.
@@ -448,17 +463,33 @@ Run `bash scripts/check-qemu-shell.sh` to exercise restore and refusal paths.
 
 ## Channels
 
-In-address-space channels are ring buffers with poll-with-yield
-blocking. Cross-domain channels use shared physical pages mapped into
-both domains' page tables.
+In-address-space channels are bounded FIFO rings. Cooperative and timer-driven
+kernel tasks block on full sends and empty receives. Each transfer wakes the
+oldest opposite waiter. A wakeup does not reserve a slot. On one CPU the
+scheduler and channel protect registration and ring updates by saving and
+masking interrupts. The trampoline publishes `irq_save` at `0x4170`.
+
+Close discards the ring and cancels pending operations, including tasks woken
+but not resumed. Send returns 0 on success. Cancellation and attempts to block
+without a schedulable task or with interrupts already masked return -1. For
+receive, -1 is also a possible payload. Raw handles must not be used again
+after close. Cross-domain shared-page channels use a separate protocol.
 
 ---
 
 ## Syscall Interface
 
-User programs request kernel services via `int 0x80`. The assembly stub
-saves all 15 GP registers into a frame on the stack and calls
-`syscall_dispatch` with a pointer to that frame. The dispatch function
+Native programs request kernel services via `int 0x80`. The assembly stub
+saves 15 GP registers and passes the 120-byte [SavedRegisters](components/core/syscall.in)
+frame to `syscall-dispatch`. Trusted foreign fixtures use the same register
+layout. CPL3 `SYSCALL` uses a separate 72-byte [UserSyscallFrame](components/core/domain.in).
+Native SCI entry uses the first four words of the 64-byte `UserEntryHeader`.
+The syscall trampoline also reads the handler, flags and active SIMD state.
+Timer-switched kernel tasks and user workers share `SavedRegisters` followed
+by a 40-byte `InterruptReturnFrame` with different segment selectors.
+Cooperative threads use a separate `ThreadStartFrame`: six callee-saved
+registers, the entry address and the return address for `thr-exit`.
+The native dispatch function
 reads the syscall number from RAX and arguments from RDI, RSI, RDX,
 then writes the return value back into the RAX slot for `iretq` to
 deliver to the caller. The IDT entry for vector 0x80 has DPL=3, so
@@ -683,13 +714,17 @@ designed in `docs/compositor-client-split.md`.
 ### Component Transition
 - Storage, network, and POSIX source has moved into `components/`, with
   kernel-side transition wrappers.
-- Storage starts and creates SQ1/CQ1 under QEMU, but its first real I/O command
-  times out; the successful Linux demo uses the memory-backed SpaciousFS fallback.
+- Volume SCI mounts a 256-block SpaciousFS image at NVMe LBA 65536 under QEMU.
+  The loader writes newly allocated blocks before publishing their inode pointers.
+  The [interruption check](scripts/check-volume-interrupt.py) kills QEMU during
+  inline-to-block promotion. Restart returns the old bytes before the inode write
+  and the complete new bytes afterward. Mount [checks block ownership](docs/spaciousfs.md#volume-recovery)
+  and reclaims stranded allocations. This does not guarantee atomic multi-block
+  overwrites or durability through device cache loss.
 - Network has a passing component RPC/pcap check. POSIX dispatch runs through a
   component service thread.
 - Display/compositor/fb are kernel-linked via `components/display/display.in`.
   Optional SCI display/input still load on full runtime images.
-  Volume SCI completes init/write/read RPCs under QEMU.
 - SCI allow and deny paths are proven with per-image grants.
 - The full SpaciousFS Volume source remains separate from the memory-backed SCI
   component and is not yet routed through POSIX.

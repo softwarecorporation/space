@@ -142,6 +142,45 @@ Each journal entry is 64 bytes:
 The formatter reserves journal space. The current mount path does not
 replay records, so a clean remount does not establish crash recovery.
 
+### Volume recovery
+
+For the 256-block SCI backing, Volume rebuilds the bitmap in memory from
+reserved metadata and every inode, even those without a directory entry.
+It counts direct blocks, indirect tables and their data blocks. It refuses
+ambiguous ownership, missing allocation bits and nonzero journal sequences
+before publishing any repair. The normal startup flush persists the rebuilt
+map without changing the v1 layout.
+
+Deletion clears the inode and directory entry before releasing the allocation
+bit. If QEMU stops before the inode write, the file survives. After that write,
+mount clears any remaining name for the free inode before another file can
+reuse its number. Volume validates directory entries after checking block
+ownership and refuses invalid references before flushing changes.
+
+For rename, Volume returns the source directory block in the shared page's
+argument 2 on success. The loader checks its range and writes it last. A
+single-block rename changes both names together. Across blocks, a stop can
+leave both names, but cannot remove the source before publishing the target.
+Volume refuses a move into the source subtree.
+
+Volume serializes moves and creates no hard links. If two entries reference
+one single-link inode, mount keeps the first in parent inode and slot order.
+Either name can therefore survive an unacknowledged move. Both parents must
+reach root independently of that inode. Mount refuses multiple duplicates,
+other link counts on duplicates and ambiguous ancestry without writing.
+This rule cannot distinguish a stray second name from an interrupted move.
+
+The [QEMU interruption check](../scripts/check-volume-interrupt.py) stops
+five promotions on one disposable image after the bitmap write but before
+the inode write. Each restart must restore the exact pre-write bitmap and
+acknowledged bytes. A subsequent write must reuse the stranded block. The
+check also interrupts deletion at the inode, directory and bitmap writes
+and checks that the removed name cannot read a replacement file. Move cases
+cover both parent block orders, a new destination block and a shared block.
+They verify the nested payload and exact allocation map after restart, then
+reuse the source name and verify both files after a second restart.
+This check does not simulate torn sectors or device cache loss.
+
 ## Runtime state
 
 The [layout module](../components/storage/fs2-layout.in) defines the
@@ -171,8 +210,20 @@ Direct `spaciousfs-write` replaces the entire file, including an empty file,
 and releases obsolete data and indirect blocks. `spaciousfs-pwrite` preserves
 the suffix on a short overwrite and zero-fills gaps. Direct growth checks free
 space before modifying existing bytes. Writes still happen in place, so an I/O
-failure can leave a partial update. Volume RPC still uses positional chunks
-and does not provide the same replacement semantics.
+failure can leave a partial update.
+
+Volume RPC uses positional writes. A short overwrite preserves the suffix
+even when the file occupies a data block and the new bytes fit inline.
+The loader sends the remaining byte count in argument 2 alongside each
+chunk. Before writing, Volume checks space for the pending range, including
+the first indirect table. A nonempty first write creates the name only if
+the parent can grow without consuming space needed for the file. Explicit
+create-on-open still creates an empty file. These capacity checks do not
+make a sequence of writes atomic across a device failure or restart.
+
+Run `bash scripts/check-volume-deep-soak.sh` to fill a disposable NVMe
+image, check failed first writes and overwrites after restart, then reclaim
+two blocks and verify both retries and all surviving payloads on a third boot.
 
 Run `bash scripts/check-spaciousfs-init.sh` for media preservation and
 `bash scripts/check-spaciousfs-ops.sh` for file operations and remounts.

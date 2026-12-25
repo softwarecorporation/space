@@ -40,7 +40,7 @@ const VOL-OFF-OPCODE = 16
 const VOL-OFF-STATUS = 24
 const VOL-OFF-ARG0 = 32   // flags / offset / handle
 const VOL-OFF-ARG1 = 40   // count / whence / result
-const VOL-OFF-ARG2 = 48   // fd / size
+const VOL-OFF-ARG2 = 48   // fd / remaining write bytes / rename source block on success
 const VOL-OFF-RESULT = 56
 const VOL-OFF-PATH0 = 256
 const VOL-OFF-PATH1 = 512
@@ -366,6 +366,17 @@ fn vol-sf-block-used(bno: Int) -> Int {
   return 0
 }
 
+fn vol-sf-has-space(needed: Int) -> Int {
+  let bno = load64(vol-sf-super + SF-SB-DATA-START)
+  let total = load64(vol-sf-super + SF-SB-TOTAL-BLOCKS)
+  while needed > 0 && bno < total {
+    if vol-sf-block-used(bno) == 0 { needed = needed - 1 }
+    bno = bno + 1
+  }
+  if needed > 0 { return 0 }
+  return 1
+}
+
 // Allocate a data block. Returns block number or -1.
 fn vol-sf-alloc-block() -> Int {
   let total = load64(vol-sf-super + SF-SB-TOTAL-BLOCKS)
@@ -556,7 +567,7 @@ fn vol-sf-dir-find(dir-ino: Int, name: Int, out-ino: Int) -> Int {
 }
 
 // Add an entry to directory `dir_ino`. Returns 0 on success.
-fn vol-sf-dir-add(dir-ino: Int, name: Int, entry-ino: Int, entry-type: Int) -> Int {
+fn vol-sf-dir-add(dir-ino: Int, name: Int, entry-ino: Int, entry-type: Int, reserved: Int) -> Int {
   let new-len = vol-sf-dir-name-len(name)
   if vol-sf-valid-entry(entry-ino, new-len) == 0 || vol-sf-is-dir(dir-ino) == 0 {
     return -1
@@ -570,6 +581,8 @@ fn vol-sf-dir-add(dir-ino: Int, name: Int, entry-ino: Int, entry-type: Int) -> I
       bno = vol-sf-inode-block(dir-ino, fbn)
     }
     if bno == 0 {
+      // The parent must not consume a block needed for the first write.
+      if vol-sf-has-space(reserved + 1) == 0 { return -1 }
       bno = vol-sf-alloc-block()
       if bno < 0 {
         return -1
@@ -614,7 +627,7 @@ fn vol-sf-dir-add(dir-ino: Int, name: Int, entry-ino: Int, entry-type: Int) -> I
   return -1
 }
 
-// Remove an entry from directory `dir_ino`. Returns 0 on success.
+// Return the changed block so rename can persist the removal last.
 fn vol-sf-dir-remove(dir-ino: Int, name: Int) -> Int {
   let tmp = vol-tmp4
   let off = vol-sf-dir-find(dir-ino, name, tmp)
@@ -633,7 +646,7 @@ fn vol-sf-dir-remove(dir-ino: Int, name: Int) -> Int {
   }
   vol-sf-write-block(bno, vol-sf-block-buf)
   vol-sf-write-inode(dir-ino)
-  return 0
+  return bno
 }
 
 // SpaciousFS path resolution helpers.
@@ -642,7 +655,7 @@ fn vol-sf-dir-remove(dir-ino: Int, name: Int) -> Int {
 
 // Use the caller's buffer throughout: rename keeps its destination in B
 // while resolving the source in A. Never scan into the next RPC field.
-fn vol-sf-walk(path: Int, name: Int, want-parent: Int) -> Int {
+fn vol-sf-walk(path: Int, name: Int, want-parent: Int, excluded: Int) -> Int {
   let ino = load32(vol-sf-super + SF-SB-ROOT-INODE)
   if vol-sf-is-dir(ino) == 0 {
     return -1
@@ -664,6 +677,7 @@ fn vol-sf-walk(path: Int, name: Int, want-parent: Int) -> Int {
           return -1
         }
         ino = load32(vol-tmp4)
+        if ino == excluded { return -1 }
         len = 0
       }
       if c == 0 {
@@ -682,15 +696,131 @@ fn vol-sf-walk(path: Int, name: Int, want-parent: Int) -> Int {
 }
 
 fn vol-sf-lookup-path(path: Int) -> Int {
-  return vol-sf-walk(path, vol-name-a, 0)
+  return vol-sf-walk(path, vol-name-a, 0, -1)
 }
 
 // Resolve parent directory and final name. Returns parent inode, or -1.
 fn vol-sf-lookup-parent(path: Int, name-out: Int) -> Int {
-  return vol-sf-walk(path, name-out, 1)
+  return vol-sf-walk(path, name-out, 1, -1)
 }
 
 // SpaciousFS high-level file operations: init, format, create, read, write, delete, list.
+
+// Reconstruct the allocation map in RAM. Never assume a missing bitmap bit
+// or a second owner is an interrupted promotion. Refuse the mount instead.
+fn vol-sf-claim-block(bno: Int) -> Int {
+  if bno < 0 || bno >= SF-MEM-DISK-BLOCKS {
+    return -1
+  }
+  if vol-sf-block-used(bno) != 0 { return -1 }
+  let original = vol-sf-mem-disk + SF-BLOCK-SIZE
+  if (load8(original + (bno >> 3)) & (1 << (bno & 7))) == 0 {
+    return -1
+  }
+  vol-sf-mark-used(bno)
+  return 0
+}
+
+fn vol-sf-claim-slots(slots: Int, count: Int, required: Int) -> Int {
+  let i = 0
+  while i < count {
+    let bno = load64(slots + i * 8)
+    if i < required {
+      if vol-sf-claim-block(bno) != 0 { return -1 }
+    } else if bno != 0 {
+      return -1
+    }
+    i = i + 1
+  }
+  return 0
+}
+
+// Scan every inode, including files not reachable from the current directory tree.
+fn vol-sf-claim-inode(addr: Int) -> Int {
+  let kind = load32(addr + SF-IN-TYPE)
+  let size = load64(addr + SF-IN-SIZE)
+  let indirect = load64(addr + SF-IN-INDIRECT)
+  let inline-data = load32(addr + SF-IN-INLINE)
+  if kind != SF-TYPE-FILE && kind != SF-TYPE-DIR && kind != SF-TYPE-FREE { return -1 }
+  if size < 0 || size > SF-MEM-DISK-SIZE || load64(addr + SF-IN-DINDIRECT) != 0 { return -1 }
+  if kind == SF-TYPE-FREE && size != 0 { return -1 }
+  if inline-data != 0 {
+    if inline-data != 1 || kind != SF-TYPE-FILE || size > SF-INLINE-MAX || indirect != 0 { return -1 }
+    return 0
+  }
+  let blocks = (size + SF-BLOCK-SIZE - 1) / SF-BLOCK-SIZE
+  if vol-sf-claim-slots(addr + SF-IN-DIRECT, SF-INODE-DIRECT, blocks) != 0 { return -1 }
+  if blocks <= SF-INODE-DIRECT {
+    if indirect != 0 { return -1 }
+    return 0
+  }
+  if vol-sf-claim-block(indirect) != 0 { return -1 }
+  return vol-sf-claim-slots(vol-sf-mem-disk + indirect * SF-BLOCK-SIZE, SF-INODE-INDIRECT-COUNT, blocks - SF-INODE-DIRECT)
+}
+
+// Both parents of an interrupted move must reach root without the moved inode.
+fn vol-sf-rooted(parents: Int, parent: Int, moved: Int) -> Int {
+  let steps = 0
+  while parent != 0 {
+    if parent == moved || steps >= SF-DEFAULT-INODE-COUNT { return 0 }
+    let link = load32(parents + parent * 4)
+    if link == 0 { return 0 }
+    parent = link - 1
+    steps = steps + 1
+  }
+  return 1
+}
+
+// An interrupted unlink can leave a name pointing to a cleared inode. Remove
+// it before that number can be reused. Only walk blocks after ownership checks.
+fn vol-sf-recover-names(ino-count: Int) -> Int {
+  let parents = alloc(ino-count * 4)
+  mem-fill64(parents, 0, ino-count / 2)
+  let extra = 0
+  let second-parent = 0
+  let ino = 0
+  while ino < ino-count {
+    let addr = vol-sf-inode-addr(ino)
+    if load32(addr + SF-IN-TYPE) == SF-TYPE-DIR {
+      let fbn = 0
+      while fbn * SF-BLOCK-SIZE < load64(addr + SF-IN-SIZE) {
+        let block = vol-sf-mem-disk + vol-sf-inode-block(ino, fbn) * SF-BLOCK-SIZE
+        let off = 0
+        while off < SF-BLOCK-SIZE {
+          let entry = block + off
+          let child = load32(entry)
+          if child != 0 {
+            if vol-sf-valid-entry(child, load8(entry + 4)) == 0 { return -1 }
+            let kind = load32(vol-sf-inode-addr(child) + SF-IN-TYPE)
+            if kind == SF-TYPE-FREE {
+              mem-fill64(entry, 0, SF-DIR-ENTRY-SIZE / 8)
+            } else if kind != load8(entry + 5) {
+              return -1
+            } else if load32(parents + child * 4) == 0 {
+              store32(parents + child * 4, ino + 1)
+            } else {
+              // One serialized rename can leave two names for a single-link
+              // inode. Do not guess at hard links or multiple pending moves.
+              if extra != 0 || load32(vol-sf-inode-addr(child) + SF-IN-NLINK) != 1 { return -1 }
+              extra = entry
+              second-parent = ino
+            }
+          }
+          off = off + SF-DIR-ENTRY-SIZE
+        }
+        fbn = fbn + 1
+      }
+    }
+    ino = ino + 1
+  }
+  if extra != 0 {
+    let moved = load32(extra)
+    let first-parent = load32(parents + moved * 4) - 1
+    if vol-sf-rooted(parents, first-parent, moved) == 0 || vol-sf-rooted(parents, second-parent, moved) == 0 { return -1 }
+    mem-fill64(extra, 0, SF-DIR-ENTRY-SIZE / 8)
+  }
+  return 0
+}
 
 fn vol-spaciousfs-init() -> void {
   if vol-sf-initialized != 0 {
@@ -723,21 +853,25 @@ fn vol-spaciousfs-init() -> void {
     if load64(vol-sf-super + SF-SB-DATA-START) != table + ino-count * SF-INODE-SIZE / SF-BLOCK-SIZE || load32(vol-sf-super + SF-SB-ROOT-INODE) != 0 {
       return
     }
+    if load32(vol-sf-super + SF-SB-JOURNAL-SEQ) != 0 { return }
     vol-sf-bitmap = alloc(bitmap-bytes)
+    mem-fill64(vol-sf-bitmap, 0, bitmap-bytes / 8)
     let i = 0
-    while i < bitmap-bytes {
-      store8(vol-sf-bitmap + i, load8(vol-sf-mem-disk + bitmap-start * SF-BLOCK-SIZE + i))
+    while i < load64(vol-sf-super + SF-SB-DATA-START) {
+      if vol-sf-claim-block(i) != 0 { return }
       i = i + 1
     }
     vol-sf-inodes = alloc(ino-count * SF-INODE-SIZE)
     let ino = 0
     while ino < ino-count {
       vol-sf-read-inode(ino)
+      if vol-sf-claim-inode(vol-sf-inode-addr(ino)) != 0 { return }
       ino = ino + 1
     }
     if vol-sf-is-dir(0) == 0 {
       return
     }
+    if vol-sf-recover-names(ino-count) != 0 { return }
     vol-sf-disk-ready = 1
     vol-vfs-init()
     return
@@ -833,7 +967,7 @@ fn vol-spaciousfs-format-mem-disk() -> void {
   return
 }
 
-fn vol-spaciousfs-create(path: Int, is-dir: Int) -> Int {
+fn vol-spaciousfs-create(path: Int, is-dir: Int, reserved: Int) -> Int {
   if vol-sf-disk-ready == 0 {
     return -1
   }
@@ -864,7 +998,7 @@ fn vol-spaciousfs-create(path: Int, is-dir: Int) -> Int {
       store64(addr + SF-IN-ATIME, ticks)
       store32(addr + SF-IN-INLINE, 0)
       vol-sf-write-inode(ino)
-      if vol-sf-dir-add(parent, name, ino, is-dir) != 0 {
+      if vol-sf-dir-add(parent, name, ino, is-dir, reserved) != 0 {
         mem-fill64(addr, 0, SF-INODE-SIZE / 8)
         vol-sf-write-inode(ino)
         return -1
@@ -984,14 +1118,31 @@ fn vol-spaciousfs-pread(path: Int, buf: Int, max: Int, offset: Int) -> Int {
   return to-read
 }
 
-// Write `count` bytes from `buf` at `offset`. Grows file if needed. Returns count or -1.
-fn vol-spaciousfs-pwrite(path: Int, buf: Int, count: Int, offset: Int) -> Int {
-  if vol-sf-disk-ready == 0 {
+// Dense files need an indirect table starting with the thirteenth block.
+fn vol-sf-file-blocks(size: Int) -> Int {
+  let blocks = (size + SF-BLOCK-SIZE - 1) / SF-BLOCK-SIZE
+  if blocks > SF-INODE-DIRECT { return blocks + 1 }
+  return blocks
+}
+
+// Check the entire pending range before a chunk can overwrite existing bytes.
+fn vol-spaciousfs-pwrite(path: Int, buf: Int, count: Int, offset: Int, remaining: Int) -> Int {
+  if vol-sf-disk-ready == 0 || offset < 0 || offset > SF-MEM-DISK-SIZE || count < 0 {
     return -1
   }
+  if remaining < count { remaining = count }
+  if remaining > SF-MEM-DISK-SIZE - offset { return -1 }
   let ino = vol-sf-lookup-path(path)
+  let needed = 0
+  if offset + remaining > SF-INLINE-MAX {
+    needed = vol-sf-file-blocks(offset + remaining)
+    if ino >= 0 && vol-sf-inode-is-inline(ino) == 0 {
+      needed = needed - vol-sf-file-blocks(load64(vol-sf-inode-addr(ino) + SF-IN-SIZE))
+    }
+    if vol-sf-has-space(needed) == 0 { return -1 }
+  }
   if ino < 0 {
-    ino = vol-spaciousfs-create(path, SF-TYPE-FILE)
+    ino = vol-spaciousfs-create(path, SF-TYPE-FILE, needed)
     if ino < 0 {
       return -1
     }
@@ -1001,9 +1152,15 @@ fn vol-spaciousfs-pwrite(path: Int, buf: Int, count: Int, offset: Int) -> Int {
     return -1
   }
   let old-size = load64(addr + SF-IN-SIZE)
+  if old-size < 0 || (load32(addr + SF-IN-INLINE) != 0 && old-size > SF-INLINE-MAX) {
+    return -1
+  }
   let end = offset + count
-  if end > old-size {
+  if offset > old-size {
     let hole-buf = alloc(SF-BLOCK-SIZE)
+    if hole-buf == 0 {
+      return -1
+    }
     vol-sf-zero-block(hole-buf)
     let pos = old-size
     while pos < offset {
@@ -1011,7 +1168,7 @@ fn vol-spaciousfs-pwrite(path: Int, buf: Int, count: Int, offset: Int) -> Int {
       if chunk > SF-BLOCK-SIZE {
         chunk = SF-BLOCK-SIZE
       }
-      let rc = vol-spaciousfs-pwrite(path, hole-buf, chunk, pos)
+      let rc = vol-spaciousfs-pwrite(path, hole-buf, chunk, pos, chunk)
       if rc < 0 {
         return -1
       }
@@ -1019,7 +1176,8 @@ fn vol-spaciousfs-pwrite(path: Int, buf: Int, count: Int, offset: Int) -> Int {
     }
     old-size = load64(addr + SF-IN-SIZE)
   }
-  if end <= SF-INLINE-MAX && load32(addr + SF-IN-INLINE) != 0 {
+  if end <= SF-INLINE-MAX && (old-size == 0 || load32(addr + SF-IN-INLINE) != 0) {
+    store32(addr + SF-IN-INLINE, 1)
     let i = 0
     while i < count {
       store8(addr + SF-IN-DIRECT + offset + i, load8(buf + i))
@@ -1032,31 +1190,32 @@ fn vol-spaciousfs-pwrite(path: Int, buf: Int, count: Int, offset: Int) -> Int {
     vol-sf-write-inode(ino)
     return count
   }
-  if end <= SF-INLINE-MAX && offset == 0 && count <= SF-INLINE-MAX {
-    let i = 0
-    while i < count {
-      store8(addr + SF-IN-DIRECT + i, load8(buf + i))
-      i = i + 1
-    }
-    store64(addr + SF-IN-SIZE, count)
-    store32(addr + SF-IN-INLINE, 1)
-    store64(addr + SF-IN-MTIME, ticks)
-    vol-sf-write-inode(ino)
-    return count
-  }
   let n = 0
   while n < count {
     let pos = offset + n
     let fbn = pos / SF-BLOCK-SIZE
     let bno = vol-sf-inode-block(ino, fbn)
-    if bno < 0 {
+    // A zero slot is unallocated. Block zero holds the superblock.
+    if bno <= 0 {
       bno = vol-sf-alloc-block()
       if bno < 0 {
         return -1
       }
-      vol-sf-set-inode-block(ino, fbn, bno)
-      vol-sf-zero-block(vol-sf-block-buf)
-      vol-sf-write-block(bno, vol-sf-block-buf)
+      if load32(addr + SF-IN-INLINE) != 0 {
+        // Promote only after allocation succeeds; inline bytes share the pointer slots.
+        let i = 0
+        while i < old-size {
+          store8(vol-sf-block-buf + i, load8(addr + SF-IN-DIRECT + i))
+          i = i + 1
+        }
+        vol-sf-write-block(bno, vol-sf-block-buf)
+        mem-fill64(addr + SF-IN-DIRECT, 0, SF-INODE-DIRECT)
+        store32(addr + SF-IN-INLINE, 0)
+      }
+      if vol-sf-set-inode-block(ino, fbn, bno) != 0 {
+        vol-sf-free-block(bno)
+        return -1
+      }
     }
     vol-sf-read-block(bno, vol-sf-block-buf)
     let off = pos & (SF-BLOCK-SIZE - 1)
@@ -1088,7 +1247,7 @@ fn vol-spaciousfs-write(path: Int, buf: Int, size: Int) -> Int {
   }
   let ino = vol-sf-lookup-path(path)
   if ino < 0 {
-    ino = vol-spaciousfs-create(path, SF-TYPE-FILE)
+    ino = vol-spaciousfs-create(path, SF-TYPE-FILE, 0)
     if ino < 0 {
       return -1
     }
@@ -1134,12 +1293,15 @@ fn vol-spaciousfs-write(path: Int, buf: Int, size: Int) -> Int {
   while n < size {
     let fbn = n / SF-BLOCK-SIZE
     let bno = vol-sf-inode-block(ino, fbn)
-    if bno < 0 {
+    if bno <= 0 {
       bno = vol-sf-alloc-block()
       if bno < 0 {
         return -1
       }
-      vol-sf-set-inode-block(ino, fbn, bno)
+      if vol-sf-set-inode-block(ino, fbn, bno) != 0 {
+        vol-sf-free-block(bno)
+        return -1
+      }
     }
     vol-sf-read-block(bno, vol-sf-block-buf)
     let off = n & (SF-BLOCK-SIZE - 1)
@@ -1207,7 +1369,7 @@ fn vol-spaciousfs-delete(path: Int) -> Int {
 }
 
 fn vol-spaciousfs-mkdir(path: Int) -> Int {
-  return vol-spaciousfs-create(path, SF-TYPE-DIR)
+  return vol-spaciousfs-create(path, SF-TYPE-DIR, 0)
 }
 
 fn vol-spaciousfs-rmdir(path: Int) -> Int {
@@ -1236,7 +1398,8 @@ fn vol-spaciousfs-rename(old-path: Int, new-path: Int) -> Int {
     return -1
   }
   let new-name = vol-name-b
-  let new-parent = vol-sf-lookup-parent(new-path, new-name)
+  // A destination below the source would detach the entire subtree.
+  let new-parent = vol-sf-walk(new-path, new-name, 1, old-ino)
   if new-parent < 0 {
     return -1
   }
@@ -1249,13 +1412,13 @@ fn vol-spaciousfs-rename(old-path: Int, new-path: Int) -> Int {
   if old-parent < 0 {
     return -1
   }
-  if vol-sf-dir-add(new-parent, new-name, old-ino, old-type) != 0 {
+  if vol-sf-dir-add(new-parent, new-name, old-ino, old-type, 0) != 0 {
     return -1
   }
-  vol-sf-dir-remove(old-parent, old-name)
+  let source = vol-sf-dir-remove(old-parent, old-name)
   store64(old-addr + SF-IN-MTIME, ticks)
   vol-sf-write-inode(old-ino)
-  return 0
+  return source
 }
 
 fn vol-spaciousfs-stat(path: Int, stat-buf: Int) -> Int {
@@ -1538,7 +1701,7 @@ fn vol-vfs-write(fd: Int, buf: Int, count: Int) -> Int {
   let base = vol-vfs-fd-table + fd * 32
   let path = load64(base + 0)
   let offset = load64(base + 8)
-  let n = vol-spaciousfs-pwrite(path, buf, count, offset)
+  let n = vol-spaciousfs-pwrite(path, buf, count, offset, count)
   if n < 0 {
     return -5
   }
@@ -1634,7 +1797,7 @@ fn volume-dispatch-once(page: Int) -> void {
     let ino = vol-sf-lookup-path(path0)
     if ino < 0 && (arg0 & 64) != 0 {
       // Create empty file if O_CREAT requested.
-      ino = vol-spaciousfs-create(path0, SF-TYPE-FILE)
+      ino = vol-spaciousfs-create(path0, SF-TYPE-FILE, 0)
     }
     if ino < 0 {
       store64(page + VOL-OFF-STATUS, 2)
@@ -1650,7 +1813,7 @@ fn volume-dispatch-once(page: Int) -> void {
     return
   }
   if op == VOLUME-OP-WRITE {
-    let n = vol-spaciousfs-pwrite(path0, data, arg1, arg0)
+    let n = vol-spaciousfs-pwrite(path0, data, arg1, arg0, arg2)
     store64(page + VOL-OFF-RESULT, n)
     if n < 0 { store64(page + VOL-OFF-STATUS, 5) }
     return
@@ -1674,7 +1837,13 @@ fn volume-dispatch-once(page: Int) -> void {
     return
   }
   if op == VOLUME-OP-RENAME {
-    store64(page + VOL-OFF-RESULT, vol-spaciousfs-rename(path0, path1))
+    let source = vol-spaciousfs-rename(path0, path1)
+    if source < 0 {
+      store64(page + VOL-OFF-RESULT, -1)
+    } else {
+      store64(page + VOL-OFF-ARG2, source)
+      store64(page + VOL-OFF-RESULT, 0)
+    }
     return
   }
   if op == VOLUME-OP-LIST {

@@ -55,11 +55,12 @@ fn foreign-file-close(fd: Int) -> Int {
 }
 
 fn foreign-win32-createfilea(frame: Int) -> Int {
-  let path = load64(frame + 72)
-  let desired-access = load64(frame + 80) & 0xFFFFFFFF
-  let share-mode = load64(frame + 56) & 0xFFFFFFFF
-  let sec-attrs = load64(frame + 48)
-  let call-rsp = load64(frame + 40)
+  let saved = view64(SavedRegisters, frame, 120)
+  let path = saved.rdi
+  let desired-access = saved.rsi & 0xFFFFFFFF
+  let share-mode = saved.r8 & 0xFFFFFFFF
+  let sec-attrs = saved.r9
+  let call-rsp = saved.r10
   // Win32 CreateFileA policy moved from assembly to .in:
   // GENERIC_READ (0x80000000), FILE_SHARE_READ (1), null lpSecurityAttributes,
   // OPEN_EXISTING (3), FILE_ATTRIBUTE_NORMAL (0x80), null hTemplateFile.
@@ -108,53 +109,53 @@ fn foreign-exec(entry: Int, image: Int, size: Int, mode: Int, storage-cap: Int) 
 }
 
 fn foreign-syscall-dispatch(frame: Int) -> Int {
-  let num = load64(frame + 112)
-  let fd = load64(frame + 72)
-  let buf = load64(frame + 80)
-  let len = load64(frame + 88)
+  let saved = view64(SavedRegisters, frame, 120)
+  let num = saved.rax
+  let fd = saved.rdi
+  let buf = saved.rsi
+  let len = saved.rdx
   let rc = -38
   if foreign-mode == 2 {
     rc = -78
   }
   if (foreign-mode == 2 && num == 0x2000001) || (foreign-mode != 2 && num == 60) {
     if foreign-mode == 3 {
-      store64(frame + 112, fd & 0xFFFFFFFF)
+      saved.rax = fd & 0xFFFFFFFF
     } else {
-      store64(frame + 112, fd & 255)
+      saved.rax = fd & 255
     }
     return 1
   }
   if foreign-mode == 1 && num == 53 {
-    let result = load64(frame + 40)
+    let result = saved.r10
     if foreign-buffer-valid(result, 8) == 0 { rc = -14 } else {
       rc = vfs-stream-pair(fd, buf, len, result)
       if rc == 0 { foreign-fds = foreign-fds | (1 << load32(result)) | (1 << load32(result + 4)) }
     }
-    store64(frame + 112, rc)
+    saved.rax = rc
     return 0
   }
   if foreign-mode == 1 && (num == 0 || num == 1) && foreign-fd-owned(fd) != 0 && vfs-stream-valid(fd) != 0 {
     if foreign-buffer-valid(buf, len) == 0 { rc = -14 } else {
       if num == 0 { rc = vfs-read(fd, buf, len) } else { rc = vfs-write(fd, buf, len) }
     }
-    store64(frame + 112, rc)
+    saved.rax = rc
     return 0
   }
   if foreign-mode == 3 && num == 2 {
-    rc = foreign-win32-createfilea(frame)
-    store64(frame + 112, rc)
+    saved.rax = foreign-win32-createfilea(frame)
     return 0
   }
   if foreign-mode == 3 && num == 3 {
     rc = foreign-file-close(fd)
     if rc == 0 { rc = 1 } else { rc = 0 }
-    store64(frame + 112, rc)
+    saved.rax = rc
     return 0
   }
   if foreign-mode == 3 && num == 0 {
-    let written = load64(frame + 48)
-    if foreign-buffer-valid(written, 4) == 0 || load64(frame + 40) != 0 {
-      store64(frame + 112, 0)
+    let written = saved.r9
+    if foreign-buffer-valid(written, 4) == 0 || saved.r10 != 0 {
+      saved.rax = 0
       return 0
     }
     store32(written, 0)
@@ -163,9 +164,9 @@ fn foreign-syscall-dispatch(frame: Int) -> Int {
   if (foreign-mode == 2 && num == 0x2000004) || (foreign-mode != 2 && num == 1) {
     // PE imports use BOOL plus a bounded bytes-written pointer, not Unix errno.
     if foreign-mode == 3 {
-      let written = load64(frame + 48)
-      if written < foreign-image || written > foreign-image + foreign-size - 4 || load64(frame + 40) != 0 {
-        store64(frame + 112, 0)
+      let written = saved.r9
+      if written < foreign-image || written > foreign-image + foreign-size - 4 || saved.r10 != 0 {
+        saved.rax = 0
         return 0
       }
       store32(written, 0)
@@ -217,7 +218,7 @@ fn foreign-syscall-dispatch(frame: Int) -> Int {
     } else {
       // Local guard: only write the bytes-written count through a pointer
       // inside the image, like the read/write paths above.
-      let written = load64(frame + 48)
+      let written = saved.r9
       if foreign-buffer-valid(written, 4) == 0 {
         rc = 0
       } else {
@@ -229,14 +230,14 @@ fn foreign-syscall-dispatch(frame: Int) -> Int {
   if foreign-mode == 2 {
     if rc == -38 { rc = -78 }
     if rc == -36 { rc = -63 }
-    let flags = load64(frame + 32) & -2
+    let flags = saved.r11 & -2
     if rc < 0 {
       flags = flags | 1
       rc = 0 - rc
     }
-    store64(frame + 32, flags)
+    saved.r11 = flags
   }
-  store64(frame + 112, rc)
+  saved.rax = rc
   return 0
 }
 

@@ -63,9 +63,101 @@ with Crepus 0.16.5, then `python3 scripts/check-inuit-views.py ../inuit/target/d
 with Pillow and a separately built Inuit CLI (tested at `3052984`). The
 [host check](../scripts/check-inuit-views.py) renders the embedded v7 bytes
 with SpaceGeist in two binding states. It checks text, search placeholders,
-Files actions, repeated rows and keycap colors. Space still paints in the
-guest with its Inauguration driver. This check does not run Inuit in an SCI
-domain or dispatch input to a client.
+Files actions, repeated rows, open and completed task labels and colors,
+and both the 64×24 Esc and 44×20 Enter keycaps. It checks the embedded
+inventory against registered `.crepus` sources before rendering each owner.
+Files leaves four pixels between the label and shortcut. The check renders
+Open and Edit at 48×26 and Read at 38×26, verifies the text fits and checks
+that Read still exports `open`. The Classic search field uses its own dark
+surface and zero padding. At 643×16, replacing the placeholder with `Clock`
+and editing `Cloc` to `Clock` must each change pixels. At widths 34 and 35,
+the check compares each frame to its wide crop. The final `k` starts at
+column 34 (zero-based), so only the wider crop shows the edit.
+
+To test the freestanding renderer too, build a trusted Inuit checkout with
+`INUIT_INAUGURATION=required sh scripts/inuit-payload.sh` from its root.
+Keep the manifest, binary and fixups together. From Space, with NASM and
+`qemu-system-x86_64` on PATH, run:
+
+```sh
+python3 scripts/check-inuit-payload.py ../inuit/tools/inuit-payload/inuit-render-x86_64.json
+python3 scripts/check-inuit-views.py ../inuit/target/debug/inuit \
+  --payload ../inuit/tools/inuit-payload/inuit-render-x86_64.json
+```
+
+The [payload check](../scripts/check-inuit-payload.py) compares the relocated
+image with the expected bytes and rejects malformed copies in a temporary
+directory. It recomputes the digest for invalid relocation records so they
+reach the bounds and duplicate checks.
+
+The [loader](../scripts/inuit_payload.py) verifies both file hashes and
+relocates a private copy to 2 MiB. The hashes check consistency with the
+manifest, not authorship. The [standalone guest](../scripts/inuit-guest.asm)
+boots once per template and size. Each marker means every BGRA byte matched the CLI:
+direct draw (`D`), exported scene replay (`P`), retained draw (`R`) and
+unchanged reuse with zero repaint (`U`). The second `DPRU` uses new bindings
+with the same cache and retained pixels. The probe then overwrites the 8 MiB
+scratch arena and restores the original bindings without clearing the cache
+or surface. `A` means the retained draw matched the first CLI frame again.
+Inuit `5180671` passed all 16
+templates in both states at CPL3. The supervisor keeps the reference frames
+private, enters user mode for each renderer call and compares pixels after
+`syscall`. Four separate boots check the exact page fault address and error
+for reading supervisor memory, writing code, executing scratch and crossing
+the stack guard. For Files and launcher search the probe also asks Inuit for
+the first focusable control. Its ID must match the visible, focused record.
+The Files buttons must export `open` and `edit` respectively, while search
+must export an input without a button action.
+
+The standalone probe does not exercise the SCI loader or dispatch client input.
+To run Inuit inside the real Files client, use a separate build directory and
+the same trusted payload and CLI:
+
+```sh
+export BUILD_DIR="$PWD/build/inuit-files"
+export INUIT_PAYLOAD=../inuit/tools/inuit-payload/inuit-render-x86_64.json
+bash scripts/build-images.sh
+bash scripts/check-window-isolation.sh
+python3 scripts/check-inuit-isolation.py
+python3 scripts/check-inuit-files.py --image "$BUILD_DIR/standard.bin" \
+  --inuit ../inuit/target/debug/inuit --out-dir "$BUILD_DIR/files-screens"
+```
+
+With `INUIT_PAYLOAD` set, the window isolation probe checks the renderer
+against the build's `inuit.bin` before packing boot record 67. Without it,
+the probe ignores leftover renderer files. The minimal image omits Inuit.
+The supervisor maps
+the renderer RX and its descriptor and SpaceGeist font read-only and NX in
+Files. It clears the private 8 MiB scratch arena and tile page on revocation.
+The renderer runs at CPL3 with Files' existing memory and display grants and
+no imports. It has the same authority as Files, not a separate domain.
+
+The [Files client](../components/desktop/window-files-inuit.in) renders Read
+(38×26), Edit and Open (48×26) from the embedded button views. Read and Open
+share a template but retain separate labels and tiles. Enter (44×20), Ctrl
+(32×20) and R (20×20) share the keycap view. Each tile persists until its
+own highlight changes. Enter shares the request page. The last 32 KiB of
+the private 8 MiB allocation holds one page per smaller key and two per
+button, excluded from the scratch length passed to Inuit. No additional
+mapping is required. The Files client still routes clicks through `view-hit`.
+The Inauguration driver paints the remaining controls and handles
+the entire view when the record is absent. A malformed descriptor refuses
+Files activation. A renderer error fails the draw instead of switching drivers.
+
+In QEMU, [the live check](../scripts/check-inuit-files.py) compares all 1,920
+keycap pixels against Inuit `5180671` at rest, while Ctrl is held, on release,
+over Read, over Edit, after leaving Edit and on return. Holding Ctrl lights
+only that key. Read highlights both Ctrl and R; Edit highlights only Enter.
+For rounded corners the check estimates coverage from the red channel of the white-backed CLI
+image and composites the fill over the sampled toolbar color. This checks
+the current opaque entry, not native alpha output.
+In Orbit and Alpenglowed, clicking Edit opens `README.md` in Text Editor
+with 89 unmodified bytes. Read and Ctrl+R open the same 89 bytes in Reader.
+The check switches to `test.sci`, compares Open, switches back to verify
+Read and Edit return, and checks that Open loads 40 bytes in Hex Inspector.
+The [lease check](../scripts/check-inuit-isolation.py)
+verifies code and font write protection, the scratch guard, zeroed scratch on
+reopen and denial of Calculator access in both shells.
 
 Files receives up to 16 names, sizes and types, plus at most 512 bytes of
 preview in a private read-only page. Each draw clears the page and copies
@@ -167,6 +259,14 @@ DRAW with a validated commit can satisfy a later PRESENT. Revocation wipes the
 cached request with the loan. The guest still receives DRAW and uses the same
 SPDP batch. This skips client rendering, not the shell's composition pass.
 
+The desktop publishes and focuses a window only after OPEN succeeds. If the
+domain table is full, the loader returns the unpublished grant and component
+record. A previously loaded kind can still reopen in its retained boot slot.
+`scripts/check-window-isolation.sh` compares one and five Base Converter leases
+with all domains occupied. Each reopen starts at zero, a refused Clocks launch
+leaves input with Base Converter, and both runs end with the same object and
+grant counts, checkpoint and unallocated heap.
+
 Each synchronous window call gets 50 user-mode timer interrupts, about half a
 second at 100 Hz. The supervisor enables IRQ0 before the first user instruction
 and counts ticks in the activation record. On expiry it discards the interrupted
@@ -174,12 +274,29 @@ frame, returns `-2` and revokes the window just as it would on a fault. This
 budget covers client execution only. It assumes a functioning guest timer and
 does not bound kernel work or schedule other windows during the call.
 
+Each call starts with a clean 112-page stack and a supervisor-supplied return
+address. After return, fault or timeout, the domain manager clears pages the
+guest wrote and always clears the return frame, which the supervisor wrote
+through a separate mapping. The isolation probe checks three disjoint stack
+pages on each Calculator entry, including one above the initial stack pointer.
+
 `scripts/check-window-isolation.sh` builds probe copies of the clients.
 Calculator stamps its private DRAW count into two by two pixels. In Orbit
 and Alpenglowed, typing X then Y changes the Editor text twice while the
 stamp and Calculator keypad pixels stay identical. Clicking Calculator and
 entering `42` advance the count and change its display. After close, a
 preview read at `0x70001000` faults at CPL3 in each shell.
+
+With all domain slots occupied in Orbit, Base Converter covers parts of Files
+and Calculator. Its probe commits a magenta buffer during DRAW, then reads
+Calculator at `0x6D000040` or spins without returning. QEMU records the CPL3
+page fault or 50 timer interrupts in Base Converter. Both frames show
+“Unavailable” instead of magenta. System Monitor advances its frame count
+while it still lists the failed window. Closing restores the same 500 × 115
+pixels across both underlying clients. Calculator accepts new input and
+advances its DRAW count, and Base Converter reopens at zero after each failure.
+These checks exercise recovery after the activation ends, not simultaneous
+execution of the clients.
 
 In both shells the editor deletes `é` from `aébc`, saves `abc` by pointer,
 and fails to save on an unrelated key, an embedded NUL or an oversized reply.
@@ -310,8 +427,8 @@ and grant/adoption refusals under all compiler profiles.
 
 ### Bounded synchronous instance reuse
 
-The proof loads one SCI v2 instance on `dsp sci left`. Subsequent `right` and
-`destroy` commands reenter that same retained entry/domain with fresh trusted
+The proof loads one SCI v2 instance on `dsp sci left`. Subsequent `left`, `right`
+and `destroy` commands reenter that same retained entry/domain with fresh trusted
 argument strings; they do not reload code, mint another capability, or allocate
 another heap/ring/pixel page. Before reentry the kernel validates the active
 domain/PML4, original capability target and exact rights, retained image entry
@@ -322,12 +439,17 @@ current-instance record; this is not a multi-client registry.
 All 96 writable cap-info bytes are reconstructed from private loader state before
 entry, including fresh args and the original heap/ring/pixel mappings. The fixture
 forges descriptors and its args pointer between entries; its persistent heap word
-proves subsequent calls reuse state rather than creating another surface. Existing
+lets `right` move the existing surface without creating another one. Existing
 ring head/tail positions are preserved. The kernel checks successful domain entry
 and restores the previous domain after return. Resume itself performs no allocation.
-The QEMU check asserts one loader/domain creation and stable domain/capability/
-heap/free-list counters plus the same ring and pixel physical pages through three
-reentries. `check-sci-resume.py` covers descriptor reconstruction and invalid
+
+`destroy` retires the surface, not the producer. A repeated destroy is harmless;
+`right` requires a live surface with its original pixel loan. `left` creates a
+fresh surface even after teardown. The QEMU check reserves all but the final
+domain and grant, then checks eight reopen cycles with one load, unchanged
+ring and pixel pages, checkpoint, grant count and heap. Allocation counters
+bracket each reentry so a shell checkpoint between commands is independent.
+`check-sci-resume.py` covers descriptor reconstruction and invalid
 domain/cap/entry/header/pending-frame/switch controls under all profiles.
 
 This remains explicit kernel-driven synchronous reentry, not scheduled execution,
@@ -350,6 +472,13 @@ QEMU proof checks colored pixels before destruction and blue background after,
 including a repeated destroy request. `check-spdp-lifetime.py` executes actual
 handler/state functions under all profiles with dead-slot, invalid-ID,
 other-surface and reattachment controls.
+
+The full SPDP repaint draws surviving surfaces in creation order, then draws
+the cursor once. Erasing the previous cursor after this pass would overwrite
+live pixels. `check-spdp-composite.sh` also boots a test entry with three
+independent pools clipped at the right and bottom edges. It compares the full
+QEMU scanout before and after removing the middle surface and then detaching
+the foreground pool. This checks stacking, not isolation between clients.
 
 ### Checked presentation of one client-owned backing
 
@@ -624,6 +753,30 @@ fixture tests the loan, not rendering of AppKit controls or Spectacle startup.
   driven poll instead of `hlt()`)? Prefer the SCI component, which also
   removes the preempt-stop freeze.
 
+### Packaged desktop input
+
+The standard image installs IRQ1 and IRQ12 gates. Only the running packaged
+desktop can open the seat. The PS/2 driver saves the PIC masks, enables both
+lines and their cascade, and queues keyboard and mouse bytes in one private
+256-entry ring. The standard desktop hub allocates it once. No client maps a
+new page or receives a pointer. The boot CPU serializes capture and dequeue
+with interrupts masked. When the ring fills, the driver leaves unread bytes
+on the device and retries after dequeue without waiting for another edge.
+
+The desktop decodes samples and applies focus on its next input pass. It
+restores the masks on exit through the driver, which discards the old queue
+on reopening. The shell and the separate Input SCI proofs still poll. This
+does not schedule the Input SCI or grant windows global input access.
+
+When a modern VirtIO input device advertises both Enter and A, the seat
+owner can also read its 64-entry event queue. The driver uses the same PCI
+transport as the GPU with separate mappings and DMA storage. It validates
+completion lengths and descriptor bounds before reading an event. Each pass
+consumes at most 64 records, including synchronization events. The desktop
+decodes extended keys without consuming an unfinished PS/2 prefix. Closing
+the seat resets the device before queue reuse. A reset timeout disables bus
+mastering and prevents reopening that device until reboot.
+
 ### Retained input service prerequisite
 
 `python3 scripts/check-input-sci.py --in /path/to/in` builds the existing Input
@@ -657,8 +810,8 @@ one input domain/word ring and one client domain/frame ring/pixel grant. Named
 kernel operations capture those known roles; every helper checks domain zero
 before snapshot selection/access. The ordinary current-record API remains and
 ordinary SPDP resume still rejects pending frames. Replacement and failures
-that return to the kernel domain retire the relevant snapshot; this does not
-reclaim domains or frames.
+that return to the kernel domain retire the relevant snapshot. Its pages
+remain live until the shell leaves the poll loop.
 
 The existing keyboard SEAT opcode now specifies four words:
 `[SPDP-OBJ-SEAT, SPDP-SEAT-KEYBOARD-KEY, kernel ticks, key | (state << 32)]`.
@@ -689,12 +842,40 @@ polls/key releases do not trigger another delivery. Actual Escape is delivered
 as one seat key: the client sends the existing surface/pool destroy messages.
 After validating both replies, the kernel verifies dead surface/detached pool,
 composites blue, retires its app snapshot in domain zero and checks a later
-delivery refuses without changing the drained ring or counters. Only then does
-it return to the shell. This is logical teardown, not domain/frame reclamation.
-Two distinct domain/ring identities, the trusted pixel grant and allocation
-counters remain unchanged after setup. The three-profile `check-sci-seat.py`
+delivery refuses without changing the drained ring or counters. Two distinct
+domain/ring identities, the trusted pixel grant and allocation counters stay
+fixed from setup through this check. The three-profile `check-sci-seat.py`
 gate exercises the actual snapshot/delivery code with guest-domain, stale-cap,
 dead-domain, pending/malformed-ring, no-consume, overconsume and no-replay controls.
 The old pixel proof and one-service input proof remain separate regressions.
 This is one fixed client recipient, not a focus manager, app isolation boundary,
 scheduler, authenticated multi-client seat or complete desktop environment.
+
+### The poll loop owns the retained endpoints
+
+For `input app` and `input sci`, returning from an entry suspends the endpoint.
+When the loop ends in domain zero, the shell detaches the borrowed pixel pool
+and releases the client before the input service. A refused second launch also
+unwinds the first. The loader clears resume authority, restores the realm link,
+revokes the private tail grant and returns the descriptor, heap, ring, optional
+pixel frame and page tables. The compositor reuses its fixed tables. The
+loader keeps the [SCI images](../sci-schema.md) and provider registry intact.
+
+These CPL0 clones copy already split page tables before mapping their own
+frames. The kernel uses physical ring and pixel addresses, so neither endpoint
+changes the root's shared-page mapping. This ownership rule does not apply to
+ordinary `runapp` history, asynchronous services or the separate `dsp sci`
+instance that accepts repeated destroy requests.
+
+`check-spdp-input.py` leaves two grants and two domains available in QEMU.
+It interleaves five complete sessions with four aborts. A duplicate `a`
+terminates the producer with damage queued. An initial `b` leaves the seat
+key unread. Early Escape cancels the session with an empty client ring.
+The shell discards pending frames without dispatch, detaches the loan and
+repaints before returning its backing. The gate checks every pixel of the
+cleared rectangle and the fresh gray surface on each relaunch.
+
+With one domain left, the client launch fails twice. The gate then runs
+`input sci` in that slot and verifies a preexisting root mapping.
+It compares the shell checkpoint, object and grant counts, and unallocated
+heap bytes after warmup.

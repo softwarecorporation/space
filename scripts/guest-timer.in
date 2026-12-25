@@ -1,0 +1,86 @@
+// A disposable CPL3 loop issues SYSCALL continuously. Count distinct IRQ0
+// slices with observed guest progress, not the speed of the host emulator.
+var probe-mode: Int = 0
+var probe-last-tick: Int = 0
+var probe-main-slices: Int = 0
+var probe-worker-slices: Int = 0
+var probe-worker-calls: Int = 0
+var probe-parked: Int = 0
+var probe-calls: Int = 0
+
+fn probe-trap(frame: Int) -> Int {
+  let worker = domain-user-context()
+  probe-calls += 1
+  if probe-mode == 3 {
+    // The loop's XOR leaves IF, DF and IOPL unchanged. The second trap
+    // observes the flags the guest actually received from the first return.
+    if probe-calls == 1 {
+      store64(frame + 64, 0x3602)
+      return 0
+    }
+    store64(frame, load64(frame + 64) & 0x3600)
+    return 1
+  }
+  if probe-mode == 0 {
+    store64(frame, 73)
+    return 1
+  }
+  if probe-last-tick != ticks {
+    probe-last-tick = ticks
+    if worker == 0 { probe-main-slices += 1 }
+    else { probe-worker-slices += 1 }
+  }
+  if probe-mode == 1 { return worker }
+  if probe-calls == 1 || (probe-parked > 0 && ticks - probe-parked >= 3) {
+    if worker != 0 || domain-wake-user(0x40000000, 0x40003000, 0, 0) != 0 { return 1 }
+    // Two wakes before the worker runs must still permit only one park.
+    if probe-calls == 1 && domain-wake-user(0x40000000, 0x40003000, 0, 0) != 0 { return 1 }
+    if probe-parked > 0 { probe-parked = -1 }
+  } else if worker != 0 && probe-worker-calls < 2 {
+    // Consume the initial token, then park until main signals again.
+    probe-worker-calls += 1
+    if domain-park-user() != 0 { return 1 }
+    if probe-worker-calls == 2 { probe-parked = ticks }
+  } else if worker != 0 && probe-parked > 0 { return 1 }
+  return 0
+}
+
+fn probe-guest(port: Int) -> void {
+  let domain = domain-create-user()
+  domain-map-user-support(domain)
+  let code = frame-alloc()
+  // xor eax,eax; syscall; jmp short -6
+  store64(code, 0xfaeb050fc031)
+  domain-map-user-code(domain, 0x40000000, code)
+  domain-map-user-data(domain, 0x40001000, frame-alloc())
+  domain-map-user-data(domain, 0x40002000, frame-alloc())
+  let parent-cap = current-cap
+  for i in 0..6 {
+    probe-mode = 2 - i % 2
+    probe-calls = 0
+    probe-main-slices = 0
+    probe-worker-slices = 0
+    probe-worker-calls = 0
+    probe-parked = 0
+    probe-last-tick = -1
+    let start = ticks
+    let rc = domain-enter-syscall-user(domain, 0x40000000, 0, 0x40002000, probe-trap, 32)
+    if rc != -2 || ticks - start < 32 || probe-calls < 32 { race-fail(31) }
+    if domain-current != 0 || current-cap != parent-cap { race-fail(32) }
+    serial-write-cstr(port, "guest calls=")
+    serial-write-dec-wide(port, probe-calls)
+    serial-write-cstr(port, " main/worker slices=")
+    serial-write-dec-wide(port, probe-main-slices)
+    serial-write-cstr(port, "/")
+    serial-write-dec-wide(port, probe-worker-slices)
+    serial-nl(port)
+    if probe-mode == 2 && (probe-parked != -1 || probe-main-slices < 14 || probe-worker-slices < 12) { race-fail(33) }
+    probe-mode = 0
+    probe-calls = 0
+    if domain-enter-syscall-user(domain, 0x40000000, 0, 0x40002000, probe-trap, 32) != 73 || probe-calls != 1 { race-fail(34) }
+  }
+  probe-mode = 3
+  probe-calls = 0
+  if domain-enter-syscall-user(domain, 0x40000000, 0, 0x40002000, probe-trap, 0) != 0 || probe-calls != 2 { race-fail(35) }
+  serial-line(port, "guest timer: PASS")
+}

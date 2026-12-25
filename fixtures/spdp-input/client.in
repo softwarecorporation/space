@@ -26,6 +26,11 @@ fn client-entry(info: Int) -> Int {
     store64(heap, 0)
     if chan-page-send-frame(page, SPDP-OBJ-COMPOSITOR, SPDP-COMPOSITOR-CREATE-SURFACE, 0, 0) != 1 { return 3 }
   } else {
+    // B before A: exit with the seat frame still queued, without replying.
+    let head = load64(page)
+    if load64(heap) == 0 && head >= 0 && head <= 504 && head != load64(page + 8) {
+      if load64(page + 32 + head * 8 + 24) == spdp-seat-key(98, 1) { return 7 }
+    }
     let message = heap + 8
     if chan-page-recv-frame(page, message) != 1 { return 4 }
     if load64(message) != SPDP-OBJ-SEAT || load64(message + 8) != SPDP-SEAT-KEYBOARD-KEY || load64(message + 16) < 0 { return 5 }
@@ -42,7 +47,11 @@ fn client-entry(info: Int) -> Int {
     }
     if code == 97 && load64(heap) == 0 { phase = 1 }
     else if code == 98 && load64(heap) == 1 { phase = 2 }
-    else { return 7 }
+    else if code == 97 && load64(heap) == 1 {
+      // Duplicate A: terminate mid-batch with the previous surface still live.
+      if chan-page-send-frame(page, SPDP-OBJ-SURFACE, SPDP-SURFACE-DAMAGE, 0, (40 << 48) | (80 << 32) | (64 << 16) | 16) != 1 { return 10 }
+      return 7
+    } else { return 7 }
     store64(heap, phase)
   }
   let y = 0

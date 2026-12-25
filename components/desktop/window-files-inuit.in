@@ -1,0 +1,99 @@
+package space.app
+
+// Enter shares the request page. Reserve one page per smaller key and two
+// per button (48×26 BGRA exceeds a page) outside the renderer's scratch.
+const FILES-ARENA = INUIT-BYTES - 32768
+const FILES-READ-LABEL = 3
+const FILES-EDIT-LABEL = 4
+const FILES-OPEN-LABEL = 5
+
+fn files-control(ir: Int, x: Int, y: Int, key: Int, selected: Int) -> Int {
+  let tile = INUIT-TILE + 128
+  let w = 44
+  let h = 20
+  let bits = 0x42300000 // 44.0f
+  let height-bits = 0x41A00000 // 20.0f
+  let label = desk-cstr-ptr("Enter")
+  let binding = desk-cstr-ptr("{\"title\":\"")
+  if key == 1 {
+    tile = INUIT-SCRATCH + FILES-ARENA
+    w = 32
+    bits = 0x42000000
+    label = desk-cstr-ptr("Ctrl")
+  } else if key == 2 {
+    tile = INUIT-SCRATCH + FILES-ARENA + 4096
+    w = 20
+    bits = 0x41A00000
+    label = desk-cstr-ptr("R")
+  } else if key >= FILES-READ-LABEL {
+    tile = INUIT-SCRATCH + FILES-ARENA + 8192 + (key - FILES-READ-LABEL) * 8192
+    binding = desk-cstr-ptr("{\"label\":\"")
+    h = 26
+    height-bits = 0x41D00000
+    w = 48
+    bits = 0x42400000
+    if key == FILES-READ-LABEL {
+      label = desk-cstr-ptr("Read")
+      w = 38
+      bits = 0x42180000
+    } else if key == FILES-EDIT-LABEL { label = desk-cstr-ptr("Edit") }
+    else { label = desk-cstr-ptr("Open") }
+  }
+  if load64(INUIT-READY) == 0 {
+    if key >= FILES-READ-LABEL { view-paint(ir, x, y, w, h, label, 0, 0) }
+    else { view-paint-at(ir, key, x, y, w, h, label, 0, selected) }
+    return 0
+  }
+  let req = INUIT-TILE
+  let report = req + 88
+  let tag = req + 112 + key
+  if load8(tag) != selected + 1 {
+    store8(tag, 0)
+    let context = req + 128 + 44 * 20 * 4
+    let n = desk-cstr-copy(context, binding, 16)
+    n += desk-cstr-copy(context + n, label, 8)
+    if selected == 0 { n += desk-cstr-copy(context + n, desk-cstr-ptr("\",\"selected\":false}"), 24) }
+    else { n += desk-cstr-copy(context + n, desk-cstr-ptr("\",\"selected\":true}"), 24) }
+    store64(req, ir)
+    store64(req + 8, desk-cstr-len(ir, 4096))
+    store64(req + 16, context)
+    store32(req + 24, n)
+    store32(req + 28, bits)
+    store32(req + 32, height-bits)
+    store32(req + 36, 0x3F800000) // 1.0f
+    store64(req + 40, INUIT-FONT)
+    store64(req + 48, load64(INUIT-INFO + 48))
+    store64(req + 56, INUIT-SCRATCH)
+    store64(req + 64, FILES-ARENA)
+    store64(req + 72, tile)
+    store64(req + 80, w * 4)
+    let rc = invoke-native2(INUIT-CODE + load64(INUIT-INFO + 32), req, report)
+    if rc != 0 || load32(report) != 0 || load32(report + 12) == 0 || load32(report + 16) != 0 { return -1 }
+    store8(tag, selected + 1)
+  }
+  let width = load64(WINDOW-MAIL + 16)
+  let height = load64(WINDOW-MAIL + 24)
+  let fill = load32(tile + 20) & 0xFFFFFF
+  for row in 0..h {
+    if row + y >= height { return 0 }
+    let dst = WINDOW-PIXELS + ((row + y) * width + x) * 4
+    for col in 0..w {
+      let color = load32(tile + (row * w + col) * 4) & 0xFFFFFF
+      // Inuit flattens the rounded corners against white. Recover coverage
+      // from the solid top edge and blend onto the actual breadcrumb bar.
+      if (row < 4 || row >= h - 4) && (col < 4 || col >= w - 4) && color != fill && (fill >> 16) < 255 {
+        let scale = 255 - (fill >> 16)
+        let coverage = 255 - (color >> 16)
+        let bg = load32(dst + col * 4)
+        color = 0
+        for channel in 0..3 {
+          let shift = channel * 8
+          let mix = ((fill >> shift) & 255) * coverage + ((bg >> shift) & 255) * (scale - coverage)
+          color = color | (((mix + scale / 2) / scale) << shift)
+        }
+      }
+      store32(dst + col * 4, color)
+    }
+  }
+  return 0
+}

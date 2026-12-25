@@ -1,0 +1,109 @@
+fn probe-all(port: Int) -> void {
+  scheduler-init(32)
+  probe-control = chan-new(1)
+  probe-run(1, 0)
+  probe-run(1, 1)
+  probe-run(7, 0)
+  probe-run(7, 1)
+  if probe-errors == 0 { serial-line(port, "channel recovery: PASS") }
+  if probe-errors != 0 { outb(0xf4, 1) }
+  return
+}
+
+const PROBE-ROUNDS = 4096
+var probe-errors: Int = 0
+var probe-sent: Int = 0
+var probe-read: Int = 0
+var probe-progress: Int = 0
+var probe-next: Int = 0
+var probe-control: Int = 0
+
+fn probe-send() -> Int {
+  for i in 0..PROBE-ROUNDS {
+    chan-send(chan0, i * 8 + current-task)
+    probe-sent += 1
+  }
+  return 0
+}
+
+fn probe-recv() -> Int {
+  for i in 0..PROBE-ROUNDS {
+    let value = chan-recv(chan0)
+    let slot = probe-next + (value & 7) * 8
+    if value != load64(slot) { probe-errors += 1 }
+    store64(slot, load64(slot) + 8)
+    probe-read += 1
+  }
+  return 0
+}
+
+// A separate runnable task detects a stranded waiter even if thr-run would idle forever.
+fn probe-watch() -> Int {
+  let last = 0
+  let idle = 0
+  while probe-read < PROBE-ROUNDS * 3 && idle < 32 {
+    chan-send(probe-control, probe-read)
+    if chan-recv(probe-control) != probe-read { probe-errors += 1 }
+    if probe-read == last { idle += 1 } else {
+      probe-progress += 1
+      last = probe-read
+      idle = 0
+    }
+    thr-yield()
+  }
+  if idle == 32 {
+    serial-write-cstr(com1(), "channel stalled after reads=")
+    serial-write-dec-wide(com1(), probe-read)
+    serial-line(com1(), "")
+    outb(0xf4, 1)
+  }
+  return 0
+}
+
+fn probe-run(capacity: Int, receivers-first: Int) -> void {
+  let port = com1()
+  serial-write-cstr(port, "capacity=")
+  serial-write-dec-wide(port, capacity)
+  if receivers-first != 0 {
+    serial-write-cstr(port, " receivers first: ")
+  } else {
+    serial-write-cstr(port, " senders first: ")
+  }
+  thr-reset()
+  chan0 = chan-new(capacity)
+  probe-next = alloc(64)
+  for i in 0..8 { store64(probe-next + i * 8, i) }
+  probe-sent = 0
+  probe-read = 0
+  probe-progress = 0
+  let first = probe-send
+  let second = probe-recv
+  if receivers-first != 0 {
+    first = probe-recv
+    second = probe-send
+  }
+  for i in 0..3 { thr-create(first) }
+  for i in 0..3 { thr-create(second) }
+  thr-create(probe-watch)
+  let before = heap-next
+  thr-run()
+  if heap-next != before { probe-errors += 1 }
+  for i in 1..4 {
+    let sender = i + receivers-first * 3
+    if load64(probe-next + sender * 8) != sender + PROBE-ROUNDS * 8 { probe-errors += 1 }
+  }
+  serial-write-cstr(port, "channel reads=")
+  serial-write-dec-wide(port, probe-read)
+  serial-write-cstr(port, " progress=")
+  serial-write-dec-wide(port, probe-progress)
+  serial-nl(port)
+  if probe-progress < 2 || probe-sent != PROBE-ROUNDS * 3 || probe-read != probe-sent { probe-errors += 1 }
+  if chan-count(chan0) != 0 { probe-errors += 1 }
+  for i in 0..capacity { chan-send(chan0, 9000 + i) }
+  if chan-count(chan0) != capacity { probe-errors += 1 }
+  for i in 0..capacity {
+    if chan-recv(chan0) != 9000 + i { probe-errors += 1 }
+  }
+  if chan-count(chan0) != 0 { probe-errors += 1 }
+  return
+}

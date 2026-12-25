@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# QEMU shell-command smoke: check reports and object checkpoint history, then halt.
+# QEMU shell-command smoke: reports, checkpoints and fatal CPU exceptions.
 # Reuses KERNEL_BIN when CI already compiled the image.
 set -euo pipefail
 
@@ -33,18 +33,45 @@ fi
 [ -f "$KERNEL" ] || { echo "missing kernel image" >&2; exit 1; }
 
 echo "[2/2] Booting..."
-rm -f "$SERIAL" "$FIFO"
-mkfifo "$FIFO"
-qemu-system-x86_64 -kernel "$KERNEL" -m 256M \
-  -device isa-debug-exit,iobase=0xf4 \
-  -vga std -serial stdio -display none -no-reboot <"$FIFO" >"$SERIAL" 2>/dev/null &
-QPID=$!
-exec 3>"$FIFO"
-for _ in $(seq 1 200); do
-  grep -qF "space>" "$SERIAL" 2>/dev/null && break
-  kill -0 "$QPID" 2>/dev/null || break
-  sleep 0.1
-done
+boot_shell() {
+  rm -f "$SERIAL" "$FIFO"
+  mkfifo "$FIFO"
+  qemu-system-x86_64 -kernel "$KERNEL" -m 256M \
+    -device isa-debug-exit,iobase=0xf4 \
+    -vga std -serial stdio -display none -no-reboot <"$FIFO" >"$SERIAL" 2>/dev/null &
+  QPID=$!
+  trap stop_shell EXIT
+  exec 3>"$FIFO"
+  for _ in $(seq 1 200); do
+    grep -qF "space> " "$SERIAL" 2>/dev/null && return 0
+    kill -0 "$QPID" 2>/dev/null || break
+    sleep 0.1
+  done
+  echo "Missing shell prompt: $SERIAL" >&2
+  return 1
+}
+
+stop_shell() {
+  trap - EXIT
+  exec 3>&-
+  kill "$QPID" 2>/dev/null || true
+  wait "$QPID" 2>/dev/null || true
+  rm -f "$FIFO"
+}
+
+check_trap() {
+  local cmd=$1 vector=$2 offset reply
+  offset=$(wc -c <"$SERIAL")
+  echo "$cmd" >&3
+  for _ in $(seq 1 80); do
+    grep -qF 'space: nanokernel fault handler halting' "$SERIAL" && break
+    kill -0 "$QPID" 2>/dev/null || break
+    sleep 0.1
+  done
+  reply=$(tail -c +$((offset + 1)) "$SERIAL" | tr -d '\r')
+  grep -Eq "^space: \\*\\*\\* CPU EXCEPTION vector 0x0{15}${vector} error 0x0{16} rip 0x[[:xdigit:]]{16}$" <<<"$reply" &&
+    [[ $reply == *'space: nanokernel fault handler halting' ]]
+}
 
 send_cmd() {
   local cmd="$1"
@@ -101,7 +128,9 @@ check_history() {
 }
 
 fail=0
+boot_shell
 send_cmd help "halt up/down=hist" || true
+send_cmd divcheck 'divcheck: zero divisor returned 1' || fail=1
 send_cmd ps "total processes:" || true
 send_cmd mem "heap used:" || true
 send_cmd ticks "timer ticks" || true
@@ -112,12 +141,11 @@ else
   echo "  FAIL: checkpoint history" >&2
   fail=1
 fi
-echo "halt" >&3
-exec 3>&-
-sleep 0.5
-kill "$QPID" 2>/dev/null || true
-wait "$QPID" 2>/dev/null || true
-rm -f "$FIFO"
+if ! check_trap divzero 0; then
+  echo '  FAIL: missing CPU divide error and fault halt' >&2
+  fail=1
+fi
+stop_shell
 
 for m in "kernel root entered" "space>" "halt up/down=hist" "total processes:" "heap used:" "realm object id" "timer ticks 0x" " ticks)"; do
   if grep -qF "$m" "$SERIAL" 2>/dev/null; then
@@ -133,10 +161,16 @@ else
   echo "  MISSING: help lists ps/mem/halt" >&2
   fail=1
 fi
+SERIAL="$BUILD_DIR/page-fault.log"
+boot_shell
+if ! check_trap fault e || ! grep -qF 'page fault address CR2 0x0000000100000000' "$SERIAL"; then
+  echo '  FAIL: missing page fault at the identity map boundary' >&2
+  fail=1
+fi
 if [ "$fail" -eq 0 ]; then
   echo "PASS: QEMU shell smoke"
   exit 0
 fi
 echo "FAIL: QEMU shell smoke" >&2
-tail -60 "$SERIAL" >&2 || true
+tail -60 "$BUILD_DIR/serial.log" "$SERIAL" >&2 || true
 exit 1

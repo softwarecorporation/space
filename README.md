@@ -230,6 +230,11 @@ hardware-isolated; their declared grants are checked at load and by `int 0x80`
 syscalls, not by the kernel exports apps call directly. Timer
 preemption runs only during boot; `kernel-entry` stops it before the shell.
 
+Both boot prompts accept up to 254 printable ASCII bytes per command. On
+overflow they discard the whole line through Enter without executing it or
+adding it to history. Pipes and redirection share one 16 KiB capture buffer
+per prompt session. A pipe to a file reports success only after the write succeeds.
+
 Subsystem status is tracked in [`architecture.md`](architecture.md).
 The [capability architecture roadmap](docs/plans/2026-11-05-capability-architecture-roadmap.md)
 distinguishes current enforcement from proposed capability, service-graph and
@@ -307,7 +312,8 @@ bash scripts/check-spdp-composite.sh  # SPDP surface-pipeline proof
 bash scripts/check-spdp-protocol.sh    # SPDP wire-format / parser contract
 bash scripts/check-audit-fixes.sh     # kernel-audit hardening assertions
 bash scripts/check-linux-elf.sh       # Linux ELF personality
-bash scripts/check-volume-deep-soak.sh # NVMe volume deep soak
+bash scripts/check-volume-deep-soak.sh # Volume RPC: fill NVMe backing, retry, reclaim and verify across two remounts
+python3 scripts/check-volume-interrupt.py # Interrupt promotion and deletion; verify restart and block reuse
 bash scripts/check-fs-dirs.sh         # mkdir/rmdir/mv/rm full coverage
 bash scripts/check-personalities.sh   # Linux/Windows/Darwin personalities
 bash scripts/check-darwin-macho.sh    # trusted in-place Mach-O fixture

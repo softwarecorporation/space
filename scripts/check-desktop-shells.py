@@ -4,6 +4,7 @@
 """
 import argparse
 import os
+import re
 import socket
 import struct
 import subprocess
@@ -145,7 +146,7 @@ def capture(mon_sock, ppm_path, png_path):
     raise RuntimeError(f"screendump did not finish {ppm_path}")
 
 
-def check_shells(args, short_tiles):
+def check_shells(args, short_tiles, pressure=0):
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     serial_sock_path = out_dir / "serial.sock"
@@ -236,6 +237,83 @@ def check_shells(args, short_tiles):
 
         selected = (228, 228, 231)
         accent = (132, 197, 255)
+        if pressure:
+            def command(text):
+                send_and_wait_frame(text + b"\n", "space> ")
+                return buf[0]
+
+            # Desktop, four initial clients and Base Converter fill the domains.
+            # Leave one spare grant to detect a leak on refused Clocks opens.
+            caps = int(re.search(r"caps (0x[0-9a-f]+)", command(b"status"))[1], 16)
+            for _ in range(57 - caps):
+                assert "cap OK" in command(b"cap")
+            for _ in range(58):
+                if "total 0x000000000000003a" in command(b"domain"):
+                    break
+            else:
+                raise AssertionError("expected six free domains")
+            send_and_wait_frame(b"desktop gnome-apps\n", "desktop-sci: frame ready")
+            for cycle in range(pressure):
+                send_and_wait_frame(b"\x0fbase converter\r", "focus=Base Converter ws=0 placement=0 base=10 value=0")
+                reset = shot(f"reset-{cycle}").region(885, 498, 230, 40)
+                if cycle == 0:
+                    initial = reset
+                assert reset == initial
+                send_and_wait_frame(b"165", "base=10 value=165 ")
+                shot(f"changed-{cycle}", lambda f: f.region(885, 498, 230, 40) != initial)
+                send_and_wait_frame(b"\x0fclocks\r", "focus=Base Converter ws=0 placement=0 base=10 value=165 ")
+                send_and_wait_frame(b"2", "base=10 value=1652 ")
+                click(1122, 356, "focus=Settings")
+            # A committed buffer still belongs to the client until DRAW returns.
+            # Cover Files and Calculator; Monitor lists the fifth window outside it.
+            overlap = (610, 380, 500, 115)
+            row = (1035, 795, 225, 25)
+            frames = (1590, 584, 120, 28)
+            stamp = (1321, 103)
+            display = (1190, 175, 116, 36)
+            trace = out_dir / "interrupts.log"
+            for key, failure, digits, previous in ((b"%", "aborted", b"42", "Settings"),
+                                                   (b"#", "timed out", b"83", "Calculator")):
+                before = shot(f"before-{failure}")
+                send_and_wait_frame(b"\x0fbase converter\r", "focus=Base Converter ws=0 placement=0 base=10 value=0")
+                opened = shot(f"open-{failure}")
+                assert opened.region(885, 498, 230, 40) == initial
+                assert opened.region(*row) != before.region(*row)
+                offset = trace.stat().st_size
+                send_and_wait_frame(key, f"window: CPL3 activation {failure}")
+                wait_for(serial, buf, "focus=Base Converter", timeout=10)
+                failed = shot(f"failed-{failure}")
+                with trace.open() as log:
+                    log.seek(offset)
+                    events = [line for line in log if "cpl=3 IP=001b:000000006e" in line]
+                if failure == "aborted":
+                    assert any("v=0e e=0004" in line and "CR2=000000006d000040" in line for line in events)
+                    unavailable = failed.region(*overlap)
+                else:
+                    assert sum("v=20 e=0000 i=0" in line for line in events) >= 50
+                    assert failed.region(*overlap) == unavailable
+                assert failed.region(*frames) != opened.region(*frames), "System Monitor stalled"
+                assert failed.region(*row) == opened.region(*row)
+                assert failed.region(*overlap) != opened.region(*overlap)
+                assert b"\xff\x00\xff" * 8 not in failed.region(*overlap)
+                assert failed.region(*display) == before.region(*display)
+                click(1122, 356, f"focus={previous}")
+                restored = shot(f"restored-{failure}")
+                assert restored.region(*overlap) == before.region(*overlap)
+                assert restored.region(*row) == before.region(*row)
+                click(1100, 80, "focus=Calculator")
+                focused = shot(f"focused-{failure}")
+                send_and_wait_frame(b"c" + digits + b"\r", "focus=Calculator")
+                result = shot(f"result-{failure}", lambda f: f.region(*display) != focused.region(*display))
+                assert focused.getpixel(stamp)[0] == result.getpixel(stamp)[0] == 0xAC
+                assert result.getpixel(stamp) > focused.getpixel(stamp)
+            send_and_wait_frame(b"\x0fbase converter\r", "focus=Base Converter ws=0 placement=0 base=10 value=0")
+            assert shot("after-timeout").region(885, 498, 230, 40) == initial
+            print("PASS: CPL3 DRAW fault and timeout, live Monitor, restored overlap and Calculator input")
+            send_and_wait_frame(b"\x11", "space> ")
+            status = command(b"status")
+            assert "caps 0x000000000000003f" in status, status
+            return status, command(b"snapshot"), command(b"mem")
         if args.window_probe:
             # The probe Calculator stamps its private DRAW count at (w-8, 8).
             # Compare actual content too: omitting the blit would erase it.
@@ -402,13 +480,13 @@ def check_shells(args, short_tiles):
             pointer = (960, 540)
             send_and_wait_frame(b"tasks\r", "focus=Tasks")
             send_and_wait_frame(b"@#" + b"a" * 48 + b"\r", "focus=Tasks")
-            saved = shot("tasks-saved").region(1000, 840, 660, 24)
-            assert max(saved) > 180, "saved task text missing"
+            task_row = (1000, 840, 660, 24)
+            saved = shot("tasks-saved", lambda f: max(f.region(*task_row)) > 180).region(*task_row)
             send_and_wait_frame(b"!", "window: CPL3 activation aborted")
             wait_for(serial, buf, "focus=Tasks", timeout=10)
             click(1888, 750, "focus=System Monitor")
             send_and_wait_frame(b"\t\r", "focus=Tasks")
-            shot("tasks-restored", lambda f: f.region(1000, 840, 660, 24) == saved)
+            shot("tasks-restored", lambda f: f.region(*task_row) == saved)
             send_and_wait_frame(b"\r", "focus=Tasks")
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
             wait_for(serial, buf, "space> ", timeout=10)
@@ -694,8 +772,8 @@ def check_shells(args, short_tiles):
         buf[0] = ""
         mon_cmd(mon, "sendkey down")
         wait_for(serial, buf, "ov=1 qs=0 cal=0 bar=1 q=2", timeout=5.0)
-        results = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-selected.png")
-        assert results.getpixel((960, 212)) == (66, 66, 72), "second result not selected"
+        # Both results share the same query marker. Wait for the Down frame.
+        shot("gnome-selected", lambda f: f.getpixel((960, 212)) == (66, 66, 72))
         send_and_wait_frame(b"\r", "ov=0 qs=0 cal=0 bar=1 q=0 focus=Text Editor")
         move(860, 400)
         new = shot("editor-new")
@@ -1110,4 +1188,9 @@ if __name__ == "__main__":
     args = parse_args()
     if not args.window_probe:
         check_shells(args, short_tiles=True)
+    else:
+        warm = check_shells(args, short_tiles=False, pressure=1)
+        repeated = check_shells(args, short_tiles=False, pressure=5)
+        assert repeated == warm, (warm, repeated)
+        print('PASS five clean leases with full domains, refused sibling and stable resources')
     check_shells(args, short_tiles=False)

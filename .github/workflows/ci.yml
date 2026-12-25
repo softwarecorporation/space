@@ -11,11 +11,8 @@ jobs:
     uses: softwarecorporation/ci-recipes/.github/workflows/inauguration-ci.yml@40a181a4b2ed35f57d6352b92262931217b77894
     with:
       inauguration-path: inauguration
-      # Inauguration ab0c520: x86_64 CPU control, MSR, CPUID/RDRAND, rep-string
-      # intrinsics (cr3-read/write, ltr, rdmsr, wrmsr, wrmsr64, cpuid, rdrand64,
-      # mem-fill8/64, mem-copy8/64) and dynamic 4 KiB-aligned boot-data relocation.
-      # Pinned to a commit; main moves quickly.
-      inauguration-ref: ab0c520cf1343722ce9e1121a6a9567049363000
+      # Both kernel builds need view64 for the shared syscall frame.
+      inauguration-ref: 7c8e909373df76eff56a8fb81ef44d019cbb8941
       install-deps: "nasm qemu-system-x86 llvm libxkbcommon-x11-0"
       build-command: bash scripts/select-kernel.sh /tmp/space-boot
       test-command: |
@@ -125,7 +122,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: softwarecorporation/inauguration
-          ref: ab0c520cf1343722ce9e1121a6a9567049363000
+          ref: 7c8e909373df76eff56a8fb81ef44d019cbb8941
           path: inauguration
           persist-credentials: false
       - name: Select stable Rust

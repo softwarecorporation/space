@@ -735,6 +735,11 @@ fn sci-bind-imports(port: Int, load-addr: Int, domain: Int, entry: Int) -> Int {
       serial-line(port, "  SCI: DENIED malformed import record")
       return -1
     }
+    // A packed image may already have a bound displacement on relaunch.
+    if load8(load-addr + SCI-V2-HEADER + site) != 0xE8 {
+      serial-line(port, "  SCI: DENIED invalid import opcode")
+      return -1
+    }
     let name = load-addr + load64(rec)
     if dyn-resolve-idx(name) < 0 {
       serial-write-cstr(port, "  SCI: DENIED unresolved import ")
@@ -750,11 +755,7 @@ fn sci-bind-imports(port: Int, load-addr: Int, domain: Int, entry: Int) -> Int {
     let site = load64(rec + 8)
     let idx = dyn-resolve-idx(name)
     dyn-map-provider(domain, idx)
-    // rel32 displacement relative to the next instruction (site + 5).
-    // Site offsets are manifest-relative (the 64-byte SCI v2 header precedes
-    // the code), and `entry` is the linked code start (base + 64), so
-    // entry + site is the call's virtual address — the same byte the store
-    // below patches through the kernel's identity map of `load-addr`.
+    // The site is code-relative. rel32 counts from the end of the call.
     let site-virt = entry + site
     store32(load-addr + SCI-V2-HEADER + site + 1, load64(dyn-fn-tab + idx * 8) - site-virt - 5)
     i = i + 1
@@ -765,7 +766,11 @@ fn sci-bind-imports(port: Int, load-addr: Int, domain: Int, entry: Int) -> Int {
   return 0
 }
 
-fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int, sync: Int, args: Int) -> Int {
+// The input session owns its endpoints until the outer poll loop returns.
+// Unlike runapp history, these records never escape to another shell command.
+const SCI-SESSION = 2
+
+fn sci-sync-clear() -> void {
   sci-sync-ring-unit = 4
   sci-sync-page = 0
   sci-sync-domain = 0
@@ -779,6 +784,47 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
   sci-sync-info = 0
   sci-sync-cap = -1
   sci-sync-object = 0
+  return
+}
+
+fn sci-runtime-page(domain: Int, virt: Int, sync: Int) -> Int {
+  if sync != SCI-SESSION { return domain-create-shared-page(0, domain, virt, virt) }
+  // The poll loop uses the physical address. Do not replace a root alias
+  // that would survive this session or overwrite the other endpoint's ring.
+  let page = frame-alloc()
+  domain-map-user-data(domain, virt, page)
+  return page
+}
+
+fn sci-session-release(domain: Int, info: Int, previous: Int) -> Int {
+  if domain-get-current() != 0 || domain <= 0 || domain != domain-count - 1 { return 0 }
+  let record = domain-table + domain * 24
+  let cap = load64(record + 16)
+  if cap < 0 || cap != cap-count - 1 { return 0 }
+  let component = load64(cap-table-base + cap * 16)
+  if component == 0 || component + 64 != obj-arena-next || load64(component + 40) != domain { return 0 }
+  if load64(component + 56) != 3 || load64(root-realm + 24) != component { return 0 }
+  // Never use client-writable descriptor fields to decide which pages to free.
+  sci-sync-clear()
+  obj-link(root-realm, previous)
+  cap-revoke(cap)
+  cap-count = cap
+  let root = load64(record)
+  for i in 0..(COMP-HEAP-SIZE / 4096) {
+    domain-release-entry-page(root, COMP-HEAP-VIRT + i * 4096)
+  }
+  domain-release-entry-page(root, COMP-SHARED-VIRT)
+  if (load64(component + 24) & (cap-memory() | cap-display())) == (cap-memory() | cap-display()) {
+    domain-release-entry-page(root, COMP-PIXEL-VIRT)
+  }
+  frame-free(info)
+  domain-release-private(domain)
+  component-unregister(component)
+  return 1
+}
+
+fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int, sync: Int, args: Int) -> Int {
+  sci-sync-clear()
   serial-write-cstr(port, "  SCI: loading ")
   serial-line(port, name)
   if load-addr == 0 {
@@ -825,9 +871,11 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
   if domain <= 0 {
     serial-line(port, "  SCI: domain_create failed")
     cap-revoke(cap-idx)
+    if sync == SCI-SESSION { cap-count = cap-idx }
     component-unregister(component)
     return -1
   }
+  if sync == SCI-SESSION { domain-own-split-tables(domain) }
   domain-set-cap(domain, cap-idx)
   serial-line(port, "  SCI: domain created")
   let virt-load = entry - header
@@ -840,14 +888,17 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
   serial-line(port, "  SCI: image mapped")
 
   // Bind imports before the component ever runs (SCI v2 dynamic linking).
-  if sci-bind-imports(port, load-addr, domain, entry) != 0 {
-    cap-revoke(cap-idx)
-    component-unregister(component)
-    return -1
-  }
+  let bound = sci-bind-imports(port, load-addr, domain, entry)
   // Chained dynamic modules: this component's exports become importable.
-  if magic == SCI-MAGIC-V2 && dyn-register-image-exports(port, load-addr, entry, image-size) != 0 {
+  if bound == 0 && magic == SCI-MAGIC-V2 {
+    bound = dyn-register-image-exports(port, load-addr, entry, image-size)
+  }
+  if bound != 0 {
     cap-revoke(cap-idx)
+    if sync == SCI-SESSION {
+      domain-release-private(domain)
+      cap-count = cap-idx
+    }
     component-unregister(component)
     return -1
   }
@@ -863,7 +914,7 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
   serial-line(port, "  SCI: heap mapped")
 
   // Create a cross-domain shared page and initialize it as a ring channel.
-  let shared = domain-create-shared-page(0, domain, COMP-SHARED-VIRT, COMP-SHARED-VIRT)
+  let shared = sci-runtime-page(domain, COMP-SHARED-VIRT, sync)
   store64(shared + 0, 0)   // head
   store64(shared + 8, 0)   // tail
   store64(shared + 16, 508)  // capacity
@@ -873,7 +924,7 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
 
   let pixel = 0
   if (required & (cap-memory() | cap-display())) == (cap-memory() | cap-display()) {
-    pixel = domain-create-shared-page(0, domain, COMP-PIXEL-VIRT, COMP-PIXEL-VIRT)
+    pixel = sci-runtime-page(domain, COMP-PIXEL-VIRT, sync)
     if pixel == 0 { return -1 }
   }
 
@@ -881,7 +932,8 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
   // shared page@32, domain@40, console size@48/56, args string@64. The
   // args pointer targets memory owned by the caller (empty string when
   // the launcher passes none).
-  let cap-info = alloc(96)
+  let cap-info = 0
+  if sync == SCI-SESSION { cap-info = frame-alloc() } else { cap-info = alloc(96) }
   store64(cap-info + 0, required)
   store64(cap-info + 8, 0)
   store64(cap-info + 16, COMP-HEAP-VIRT)
@@ -893,7 +945,10 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
   store64(cap-info + 64, args)
   sci-display-cap-info(cap-info, pixel)
 
-  component-publish(component, domain)
+  if sync == SCI-SESSION {
+    // Session names are static literals, never the shell's mutable buffer.
+    store64(component + 40, domain)
+  } else { component-publish(component, domain) }
   obj-link(root-realm, component)
   serial-write-cstr(port, "  SCI: starting ")
   serial-line(port, name)
@@ -959,18 +1014,57 @@ fn sci-volume-nvme-load(heap-frames: Int) -> Int {
     mem-copy64(load64(heap-frames + (i + 2) * 8), storage-data-page, 512)
     i = i + 1
   }
+  // Keep the mounted allocation map outside the component's mutable heap.
+  mem-copy64(heap-frames + COMP-HEAP-SIZE / 4096 * 8, load64(heap-frames + 24), 4)
   return 0
 }
 
-fn sci-volume-nvme-flush(heap-frames: Int) -> Int {
-  let i = 0
-  while i < 256 {
-    mem-copy64(storage-data-page, load64(heap-frames + (i + 2) * 8), 512)
-    if nvme-write(VOLUME-NVME-LBA + i * 8, 8, storage-data-page) != 0 {
-      return -1
+fn sci-volume-nvme-flush(heap-frames: Int, source: Int) -> Int {
+  // Write newly allocated blocks before publishing pointers to them. Otherwise
+  // an interrupted inline promotion replaces acknowledged bytes with stale data.
+  let previous = heap-frames + COMP-HEAP-SIZE / 4096 * 8
+  let bitmap = load64(heap-frames + 24)
+  let releasing = 0
+  let first = 1
+  while first >= 0 {
+    let i = 0
+    while i < 256 {
+      let byte = i >> 3
+      let added = load8(bitmap + byte) & (255 ^ load8(previous + byte))
+      if i != source && ((added >> (i & 7)) & 1) == first {
+        mem-copy64(storage-data-page, load64(heap-frames + (i + 2) * 8), 512)
+        // Reserve new blocks now, but keep old ones allocated until the inode
+        // and directory no longer reference them. A crash can only leak a bit.
+        if i == 1 {
+          let j = 0
+          while j < 32 {
+            let bits = load8(bitmap + j)
+            let reserved = bits | load8(previous + j)
+            if reserved != bits {
+              store8(storage-data-page + j, reserved)
+              releasing = 1
+            }
+            j = j + 1
+          }
+        }
+        if nvme-write(VOLUME-NVME-LBA + i * 8, 8, storage-data-page) != 0 {
+          return -1
+        }
+      }
+      i = i + 1
     }
-    i = i + 1
+    first = first - 1
   }
+  // Publish the destination and its parent before dropping the old name.
+  if source >= 0 {
+    mem-copy64(storage-data-page, load64(heap-frames + (source + 2) * 8), 512)
+    if nvme-write(VOLUME-NVME-LBA + source * 8, 8, storage-data-page) != 0 { return -1 }
+  }
+  if releasing != 0 {
+    mem-copy64(storage-data-page, bitmap, 512)
+    if nvme-write(VOLUME-NVME-LBA + 8, 8, storage-data-page) != 0 { return -1 }
+  }
+  mem-copy64(previous, bitmap, 4)
   return 0
 }
 
@@ -1001,7 +1095,8 @@ fn sci-volume-rpc(port: Int, load-addr: Int) -> Int {
     return -1
   }
   let heap = COMP-HEAP-VIRT
-  let heap-frames = alloc(COMP-HEAP-SIZE / 4096 * 8)
+  // The frame table is followed by one bit per block of the 256-block backing.
+  let heap-frames = alloc(COMP-HEAP-SIZE / 4096 * 8 + 32)
   let j = 0
   while j < COMP-HEAP-SIZE / 4096 {
     let frame = frame-alloc()
@@ -1068,6 +1163,7 @@ fn sci-volume-rpc(port: Int, load-addr: Int) -> Int {
   store8(COMP-SHARED-VIRT + 773, 101)
   store64(COMP-SHARED-VIRT + 32, 0)
   store64(COMP-SHARED-VIRT + 40, 6)
+  store64(COMP-SHARED-VIRT + 48, 6)
   store64(COMP-SHARED-VIRT + 0, 1)
   store64(COMP-SHARED-VIRT + 8, 0)
   store64(COMP-SHARED-VIRT + 16, 5)
@@ -1076,7 +1172,7 @@ fn sci-volume-rpc(port: Int, load-addr: Int) -> Int {
   domain-switch(0)
   if write-rc != 0 || load64(COMP-SHARED-VIRT + 56) != 6 { return -1 }
   if nvme-ready != 0 {
-    if sci-volume-nvme-flush(heap-frames) != 0 { return -1 }
+    if sci-volume-nvme-flush(heap-frames, -1) != 0 { return -1 }
     serial-line(port, "volume: NVMe backing flushed")
   }
 
@@ -1130,7 +1226,12 @@ fn volume-rpc-call(op: Int, flush: Int) -> Int {
     return -1
   }
   if flush != 0 && nvme-ready != 0 && volume-heap-frames != 0 {
-    if sci-volume-nvme-flush(volume-heap-frames) != 0 {
+    let source = -1
+    if op == 12 && load64(volume-shared + 24) == 0 && load64(volume-shared + 56) == 0 {
+      source = load64(volume-shared + 48)
+      if source < 20 || source >= 256 { return -1 }
+    }
+    if sci-volume-nvme-flush(volume-heap-frames, source) != 0 {
       return -1
     }
   }
@@ -1213,7 +1314,7 @@ fn volume-rpc-pwrite(path: Int, buf: Int, count: Int, offset: Int) -> Int {
       n = 3328
     }
     store64(volume-shared + 40, n)
-    store64(volume-shared + 48, 0)
+    store64(volume-shared + 48, remaining)
     let i = 0
     while i < n {
       store8(volume-shared + 768 + i, load8(buf + total + i))
@@ -1299,9 +1400,10 @@ fn volume-rpc-read-file(path: Int, buf: Int, max: Int) -> Int {
 }
 
 fn volume-rpc-write-file(path: Int, buf: Int, size: Int) -> Int {
-  let open-rc = volume-rpc-open(path, 64)
-  if open-rc < 0 {
-    return -1
+  // A nonempty first write creates the name only after checking capacity.
+  if size == 0 {
+    if volume-rpc-open(path, 64) < 0 { return -1 }
+    return 0
   }
   let wrote = volume-rpc-pwrite(path, buf, size, 0)
   if wrote < size {
@@ -1354,13 +1456,25 @@ fn sci-load(port: Int, load-addr: Int) -> Int {
     return -1
   }
   let domain = domain-create-user()
+  let status = -1
   if domain <= 0 {
     serial-line(port, "  SCI: domain_create failed")
-    cap-revoke(cap-idx)
-    component-unregister(component)
-    return -1
+  } else {
+    domain-set-cap(domain, cap-idx)
+    status = sci-run-guest(port, load-addr, component, domain, header)
+    domain-release-private(domain)
   }
-  domain-set-cap(domain, cap-idx)
+  // Synchronous, serial-only entry cannot mint grants or publish a handle.
+  // Retire only this private tail slot, never a general revoked capability.
+  cap-revoke(cap-idx)
+  if cap-idx == cap-count - 1 { cap-count = cap-idx }
+  component-unregister(component)
+  return status
+}
+
+fn sci-run-guest(port: Int, load-addr: Int, component: Int, domain: Int, header: Int) -> Int {
+  let entry = load64(load-addr + 16)
+  let image-size = load64(load-addr + 24)
   let virt-load = entry - header
   let image-pages = (image-size + 4095) / 4096
   let i = 0
@@ -1368,7 +1482,6 @@ fn sci-load(port: Int, load-addr: Int) -> Int {
     domain-map-user-code(domain, virt-load + i * 4096, load-addr + i * 4096)
     i = i + 1
   }
-  // Keep the rest of the 2 MiB guest window executable after any 4 KiB split.
   serial-write-cstr(port, "  SCI: domain 0x")
   serial-write-hex(port, domain)
   serial-write-cstr(port, ", mapped 0x")
@@ -1376,27 +1489,24 @@ fn sci-load(port: Int, load-addr: Int) -> Int {
   serial-line(port, " pages, cap check passed")
   // Bind imports before the component ever runs (SCI v2 dynamic linking).
   if sci-bind-imports(port, load-addr, domain, entry) != 0 {
-    cap-revoke(cap-idx)
-    component-unregister(component)
     return -1
   }
-  if magic == SCI-MAGIC-V2 && dyn-register-image-exports(port, load-addr, entry, image-size) != 0 {
-    cap-revoke(cap-idx)
-    component-unregister(component)
+  if header == SCI-V2-HEADER && dyn-register-image-exports(port, load-addr, entry, image-size) != 0 {
     return -1
   }
-  component-publish(component, domain)
+  // The guest name is a literal, not the shell's reusable name buffer.
+  store64(component + 40, domain)
+  let previous = load64(root-realm + 24)
   obj-link(root-realm, component)
   serial-write-cstr(port, "  SCI: registered component object id 0x")
   serial-write-hex(port, obj-id(component))
   serial-nl(port)
-  let cap-info = alloc(16)
-  store64(cap-info + 0, required)
-  store64(cap-info + 8, 0)
+  let cap-info = frame-alloc()
+  store64(cap-info, load64(load-addr + 8))
   store64(component + 56, 2)
   let status = domain-enter-user(entry, cap-info, domain)
-  store64(component + 56, 3)
-  store64(component + 48, status)
+  frame-free(cap-info)
+  obj-link(root-realm, previous)
   serial-write-cstr(port, "  SCI: component returned status 0x")
   serial-write-hex(port, status)
   serial-nl(port)

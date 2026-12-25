@@ -1,0 +1,89 @@
+package space.kernel
+
+// Modern PCI transport, bus 0 function 0. Each driver retains its own mappings.
+const VIRTIO-COMMON = 0
+const VIRTIO-NOTIFY = 8
+const VIRTIO-NOTIFY-SIZE = 16
+const VIRTIO-MULTIPLIER = 24
+const VIRTIO-CONFIG = 32
+const VIRTIO-PCI-SIZE = 40
+
+fn virtio-capabilities(dev: Int, pci: Int, config-size: Int) -> Int {
+  mem-fill8(pci, 0, VIRTIO-PCI-SIZE)
+  let cap = pci-read32(0, dev, 0, 0x34) & 255
+  let left = 48
+  while cap != 0 && left > 0 {
+    if cap < 64 || (cap & 3) != 0 { return 0 }
+    let header = pci-read32(0, dev, 0, cap)
+    let kind = (header >> 24) & 255
+    if (header & 255) == 9 && (kind == 1 || kind == 2 || (kind == 4 && config-size > 0)) {
+      let size = (header >> 16) & 255
+      if size < 16 || cap + size > 256 { return 0 }
+      let bar = pci-read32(0, dev, 0, cap + 4) & 255
+      let offset = pci-read32(0, dev, 0, cap + 8)
+      let length = pci-read32(0, dev, 0, cap + 12)
+      if bar > 5 || offset + length > 0x100000000 { return 0 }
+      let base = pci-bar-mmio(0, dev, 0, 16 + bar * 4, offset + length)
+      if base <= 0 || base > 0x100000000 - offset - length { return 0 }
+      if kind == 1 {
+        if length < 56 || (offset & 3) != 0 { return 0 }
+        store64(pci + VIRTIO-COMMON, base + offset)
+      } else if kind == 2 {
+        if size < 20 || length < 2 || (offset & 1) != 0 { return 0 }
+        store64(pci + VIRTIO-NOTIFY, base + offset)
+        store64(pci + VIRTIO-NOTIFY-SIZE, length)
+        store64(pci + VIRTIO-MULTIPLIER, pci-read32(0, dev, 0, cap + 16))
+      } else {
+        if length < config-size { return 0 }
+        store64(pci + VIRTIO-CONFIG, base + offset)
+      }
+    }
+    cap = (header >> 8) & 255
+    left -= 1
+  }
+  if cap != 0 || load64(pci + VIRTIO-COMMON) == 0 || load64(pci + VIRTIO-NOTIFY) == 0 { return 0 }
+  if config-size > 0 && load64(pci + VIRTIO-CONFIG) == 0 { return 0 }
+  return 1
+}
+
+fn virtio-reset(pci: Int) -> Int {
+  let c = load64(pci + VIRTIO-COMMON)
+  store8(c + 20, 0)
+  let spins = 100000
+  while load8(c + 20) != 0 {
+    spins -= 1
+    if spins == 0 { return 0 }
+  }
+  return 1
+}
+
+// Negotiate only VERSION_1 and publish the driver's prepared split queue 0.
+fn virtio-start-queue(pci: Int, count: Int, q: Int, avail: Int, used: Int) -> Int {
+  if virtio-reset(pci) == 0 { return 0 }
+  let c = load64(pci + VIRTIO-COMMON)
+  store8(c + 20, 1) // ACKNOWLEDGE
+  store8(c + 20, 3) // DRIVER
+  store32(c, 1)
+  if (load32(c + 4) & 1) == 0 { return 0 }
+  store32(c + 8, 0)
+  store32(c + 12, 0)
+  store32(c + 8, 1)
+  store32(c + 12, 1)
+  store8(c + 20, 11) // FEATURES_OK
+  if load8(c + 20) != 11 { return 0 }
+  store16(c + 22, 0)
+  if load16(c + 24) < count || load16(c + 28) != 0 { return 0 }
+  let delta = load16(c + 30) * load64(pci + VIRTIO-MULTIPLIER)
+  if delta + 2 > load64(pci + VIRTIO-NOTIFY-SIZE) || (delta & 1) != 0 { return 0 }
+  store16(c + 24, count)
+  store32(c + 32, q)
+  store32(c + 36, 0)
+  store32(c + 40, avail)
+  store32(c + 44, 0)
+  store32(c + 48, used)
+  store32(c + 52, 0)
+  store16(c + 28, 1)
+  store8(c + 20, 15) // DRIVER_OK
+  if load8(c + 20) != 15 { return 0 }
+  return load64(pci + VIRTIO-NOTIFY) + delta
+}

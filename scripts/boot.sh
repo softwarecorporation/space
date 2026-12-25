@@ -22,8 +22,9 @@
 #   linux       run the Linux personality demo (POSIX syscall layer)
 #   desktop     launch the graphical desktop environment (Wayland-style compositor)
 #   fb          show framebuffer info
-#   fault       trigger a page fault (tests exception handler)
-#   divzero     trigger divide-by-zero (tests exception handler)
+#   fault       read beyond the identity map (page fault, halts the kernel)
+#   divcheck    check Inauguration's scalar failure return, then resume the shell
+#   divzero     trigger CPU divide error (vector 0, halts the kernel)
 #   echo <x>    echo a string
 #   peek <addr> read 8 bytes at a hex address
 #   poke <addr> <val>  write 8 bytes at a hex address
