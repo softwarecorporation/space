@@ -16,6 +16,16 @@ import "display/display.in"
 import "devices/mouse.in"
 import "devices/virtio-keyboard.in"
 
+// Seat and window requests must come from the running packaged desktop.
+fn desktop-caller(parent: Int) -> Int {
+  if parent <= 0 || cap-has-rights(current-cap, 0) == 0 { return 0 }
+  let caller = load64(cap-table-base + current-cap * 16)
+  let desktop = boot-image-find(BOOT-IMAGE-APP-DESKTOP)
+  if desktop == 0 || load64(caller + 8) != 5 || load64(caller + 40) != parent { return 0 }
+  if load64(caller + 56) != 2 || load64(caller + 16) != load64(desktop + 16) { return 0 }
+  return 1
+}
+
 fn desktop-hub-usb-init(port: Int) -> Int {
   let usb-rc = xhci-init()
   if boot-quiet == 0 {
