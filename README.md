@@ -1,6 +1,16 @@
 # Space
 
-Space is a component-based operating system built on a five-layer architecture:
+Space is a component-based operating system written in Inauguration. Switch between Orbit and Alpenglowed in **Settings → Desktop Shell**.
+
+| Orbit | Alpenglowed |
+| --- | --- |
+| [![Orbit with Terminal, Files, and Calculator](docs/screenshots/orbit.png)](docs/screenshots/orbit.png) | [![Alpenglowed with Terminal, Files, and System Monitor](docs/screenshots/alpenglowed.png)](docs/screenshots/alpenglowed.png) |
+
+These are x86_64 QEMU captures from the [optional guest renderer build](https://github.com/softwarecorporation/space/pull/111). Select either image for the full 1920 × 1080 frame.
+
+## Architecture
+
+Space has five layers:
 
 ```
        .in          ← native language
