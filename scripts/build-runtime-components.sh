@@ -3,6 +3,8 @@ set -euo pipefail
 
 # Compile the display, input and volume components and package their SCI
 # images with the selected kernel using the boot image table.
+# The optional selftest is an explicit read-only SCI artifact; it never needs a
+# persistent filesystem diagnostic file to be created or overwritten.
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SPACE_DIR="$(dirname "$SCRIPT_DIR")"
@@ -35,9 +37,13 @@ KERNEL_BIN="$(IN="$IN" bash "$SCRIPT_DIR/select-kernel.sh" "$BUILD_DIR")"
   --target native --target-triple x86_64-unknown-none --emit sci \
   --base "$VOLUME_BASE" --out "$BUILD_DIR/volume.sci"
 
+"$IN" compile --path "$SPACE_DIR/fixtures/runtime-components/selftest.in" --entry runtime-selftest-entry \
+  --target native --target-triple x86_64-unknown-none --emit sci \
+  --base 0x63000000 --out "$BUILD_DIR/selftest.sci"
+
 echo "[3/3] Assembling combined boot image..."
 python3 "$SCRIPT_DIR/pack-sci-image.py" "$KERNEL_BIN" "$BUILD_DIR/combined.bin" \
-  "2:$BUILD_DIR/display.sci" "3:$BUILD_DIR/input.sci" "4:$BUILD_DIR/volume.sci"
+  "2:$BUILD_DIR/display.sci" "3:$BUILD_DIR/input.sci" "4:$BUILD_DIR/volume.sci" "73:$BUILD_DIR/selftest.sci"
 
 echo "Done. Boot with:"
 echo "  qemu-system-x86_64 -kernel $BUILD_DIR/combined.bin -m 512M -rtc base=utc -vga std -serial stdio -display none"

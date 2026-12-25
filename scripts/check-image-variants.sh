@@ -16,7 +16,7 @@ BUILD_DIR="${BUILD_DIR:-/tmp/space-variants-check}"
 SERIAL_STD="$BUILD_DIR/standard.log"
 SERIAL_MIN="$BUILD_DIR/minimal.log"
 
-BUILD_DIR="$BUILD_DIR" "$SCRIPT_DIR/build-images.sh" >/dev/null
+GUI_PROFILE="${GUI_PROFILE:-window}" BUILD_DIR="$BUILD_DIR" "$SCRIPT_DIR/build-images.sh" >/dev/null
 
 # Static SCI v2 manifest & import-resolution gate across all packed modules.
 # Catches missing runtime/compiler symbols (such as abort or malloc) or
@@ -291,6 +291,8 @@ expect_apps "$SERIAL_MIN" "$common"
 for marker in \
   "SCI: library registered at 0x000000003f000040" \
   "SCI: library registered at 0x000000003e000040" \
+  "calc: integer REPL" \
+  "SCI: app-calc exited 0x0000000000000000" \
   "calc: 2+3*4 = 14" \
   "calc: (18-6)/4 = 3" \
   "calc: divide by zero" \

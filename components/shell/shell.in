@@ -23,7 +23,7 @@ fn shell(port: Int) -> void {
     if shell-try-pipe(port) != 0 {
     } else if shell-try-redir(port) != 0 {
     } else if line-eq("help") != 0 {
-      serial-line(port, "help verbose quiet selftest status mem ticks ps kill test det domain chan cap pci net netstat nvme udpsend tcp dhcp dns snapshot spawn restore map sci hello uecho apps runapp exec load_sci run fault divzero echo echo>file echo|cat peek poke proc format ls cd pwd mkdir rmdir rm cat write read mv stat edit libc vfs usb linux linuxelf linuxsyscall linuxfileio darwin darwinmacho darwinmach darwinsyscall darwinfileio windows windowspe windowsfileio fetch syscall uptime time fb fb test font desktop bench display dsp test comp halt up/down=hist")
+      serial-line(port, "help verbose quiet selftest status mem ticks ps kill test det domain chan cap pci net netstat nvme udpsend tcp dhcp dns snapshot spawn restore map sci hello uecho apps runapp exec load_sci run fault divzero echo echo>file echo|cat peek poke proc format ls cd pwd mkdir rmdir rm cat write read mv stat edit libc vfs usb linux linuxelf linuxsyscall linuxfileio darwin darwinmacho darwinmach darwinsyscall darwinfileio windows windowspe windowsfileio fetch syscall uptime time fb fb test font desktop gui apps bench display dsp test comp halt up/down=hist")
     } else if line-eq("verbose") != 0 {
       boot-quiet = 0
       serial-line(port, "  verbose mode enabled")
@@ -618,6 +618,8 @@ fn shell(port: Int) -> void {
       } else {
         serial-line(port, "  hardening FAIL")
       }
+    } else if line-eq("gui apps") != 0 {
+      if gui-desktop-run(port) == 0 { serial-line(port, "  gui: native session unavailable or failed") }
     } else if line-eq("input app") != 0 {
       if input-app-proof(port) == 0 { serial-write-cstr(port, "  seat: SCI proof failed"); serial-nl(port) }
     } else if line-eq("input sci") != 0 {
@@ -886,7 +888,7 @@ var dsp-proof-free-list: Int = 0
 
 fn dsp-sci-demo(port: Int, phase: Int) -> Int {
   if fb-ready == 0 { return 0 }
-  let image = 0x280000
+  let image = 0x2f0000
   if load64(image) != SCI-MAGIC-V2 { return 0 }
   if phase != 0 {
     if dsp-surfaces == 0 || dsp-surface-count == 0 || dsp-proof-domain == 0 { return 0 }
@@ -895,7 +897,7 @@ fn dsp-sci-demo(port: Int, phase: Int) -> Int {
   if phase == 1 { args = "right" }
   if phase == 2 { args = "destroy" }
   if phase == 0 {
-    if sci-load-runtime-component(port, image, "spdp-proof", cap-memory() | cap-display(), 1, args) != 42 { return 0 }
+    if sci-load-retained-component(port, image, "spdp-proof", cap-memory() | cap-display(), args) != 42 { return 0 }
     dsp-proof-domain = sci-sync-domain
     dsp-proof-pixel = sci-sync-pixel-phys
     dsp-proof-page = sci-sync-page
@@ -933,9 +935,9 @@ fn dsp-sci-demo(port: Int, phase: Int) -> Int {
 
 // Dedicated single-service proof. No app endpoint or seat-event delivery.
 fn input-sci-proof(port: Int) -> Int {
-  let image = 0x280000
+  let image = 0x2f0000
   if load64(image) != SCI-MAGIC-V2 { return 0 }
-  if sci-load-runtime-component(port, image, "input-poll-proof", SCI-INPUT-GRANTS, 1, 0) != 0 { return 0 }
+  if sci-load-retained-component(port, image, "input-poll-proof", SCI-INPUT-GRANTS, 0) != 0 { return 0 }
   let domain = sci-sync-domain
   let page = sci-sync-page
   if sci-admit-input-sync(domain) == 0 { return 0 }
@@ -983,16 +985,16 @@ fn input-sci-proof(port: Int) -> Int {
 // Two fixed proof endpoints, synchronous ownership handoff; no seat/focus manager.
 fn input-app-proof(port: Int) -> Int {
   if fb-ready == 0 || domain-get-current() != 0 { return 0 }
-  if load64(0x280000) != SCI-MAGIC-V2 || load64(0x290000) != SCI-MAGIC-V2 { return 0 }
+  if load64(0x2d0000) != SCI-MAGIC-V2 || load64(0x2e0000) != SCI-MAGIC-V2 { return 0 }
   sci-proof-input.unit = 0
   sci-proof-app.unit = 0
   dsp-init()
   let original-domains = domain-count
-  if sci-load-runtime-component(port, 0x280000, "seat-input", SCI-INPUT-GRANTS, 1, 0) != 0 { return 0 }
+  if sci-load-retained-component(port, 0x2d0000, "seat-input", SCI-INPUT-GRANTS, 0) != 0 { return 0 }
   if sci-admit-input-sync(sci-sync-domain) == 0 || sci-proof-capture-input() == 0 { return 0 }
   let input-domain = sci-sync-domain
   let input-page = sci-sync-page
-  if sci-load-runtime-component(port, 0x290000, "seat-client", cap-memory() | cap-display(), 1, "init") != 42 { return 0 }
+  if sci-load-retained-component(port, 0x2e0000, "seat-client", cap-memory() | cap-display(), "init") != 42 { return 0 }
   let app-domain = sci-sync-domain
   let app-page = sci-sync-page
   let pixel = sci-sync-pixel-phys

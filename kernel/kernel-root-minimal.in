@@ -10,6 +10,7 @@ import "../components/storage/nvme-unavailable.in"
 import "../protocol/display.in"
 import "../components/devices/serial.in"
 import "../components/core/memory.in"
+import "../components/counter.in"
 import "../components/core/object.in"
 import "../components/core/interrupts.in"
 import "../components/core/domain.in"
@@ -31,7 +32,7 @@ import "../components/shell/shell-minimal.in"
 
 // Minimal nanokernel root: the same dynamic nanokernel as kernel-root.in,
 // but without network, storage drivers, personalities, or display/input.
-// Core services (serial, VM, domains, interrupts, dynamic linking) plus the
+// Core services (serial, VM, domains, interrupts, optional native counter, dynamic linking) plus the
 // filesystem-backed shell. Apps ship in the boot image and load on demand
 // via the shell's `runapp` command (see components/apps/app-*.in).
 
@@ -99,6 +100,7 @@ fn minimal-init(mb-info: Int) -> void {
   boot-quiet = 1
 
   discover-memory(mb-info)
+  counter-init(mb-info)
   obj-arena-init(65536)
   cap-table-init(64)
   let cap-table-obj = obj-alloc(2)
@@ -127,6 +129,8 @@ fn minimal-init(mb-info: Int) -> void {
   load-arena-init(4 * 1024 * 1024)
 
   fs-init()
+  vfs-init()
+  proc-init(16)
   time-init()
 }
 

@@ -106,7 +106,7 @@ entry32:
     mov cr3, eax
 
     mov eax, cr4
-    or eax, 1 << 5                    ; CR4.PAE
+    or eax, (1 << 5) | (1 << 9) | (1 << 10) ; PAE, OSFXSR, OSXMMEXCPT
     mov cr4, eax
 
     mov ecx, 0xC0000080              ; IA32_EFER
@@ -116,7 +116,8 @@ entry32:
     wrmsr
 
     mov eax, cr0
-    or eax, 0x80000001              ; CR0.PG | CR0.PE
+    and eax, ~((1 << 2) | (1 << 3))  ; clear EM/TS for baseline x87/SSE
+    or eax, 0x80000023              ; PG | NE (native x87 faults) | MP | PE
     mov cr0, eax
 
     lgdt [gdt_desc]
@@ -132,6 +133,9 @@ long_mode:
     mov fs, ax
     mov gs, ax
     mov rsp, 0x90000
+    fninit
+    ldmxcsr [initial_mxcsr]
+    fxsave64 [kernel_fx_state]       ; initialize architectural MXCSR_MASK before .in
 
     ; Foreign-fixture stubs live at 0x4110+: 0x40E0..0x4108 and 0x4118 are the
     ; native user-mode publications. SYSCALL MSRs (STAR/LSTAR/FMASK) are
@@ -143,8 +147,21 @@ long_mode:
     mov qword [0x4138], foreign_createfilea
     mov qword [0x4140], foreign_readfile
     mov qword [0x4148], foreign_closehandle
-    mov qword [0x4150], enter_syscall_user
-    mov qword [0x4168], enter_nested_user
+    mov qword [0x4150], runtime_invoke
+    mov qword [0x4158], runtime_abort
+    mov qword [0x4160], enter_user_strict
+    mov qword [0x4168], user_syscall_continue
+    mov qword [0x4178], exc_3
+    mov qword [0x4180], exc_16
+    mov qword [0x4188], exc_19
+    mov qword [0x4190], enter_user_interruptible
+    mov qword [0x4198], runtime_rflags
+    mov qword [0x41A8], enter_user_context
+    mov qword [0x41B8], 0             ; scoped kernel user-context observer
+    mov qword [0x41C0], gdt          ; native descriptor relocation inputs
+    mov qword [0x41C8], gdt_end - gdt - 1
+    mov qword [0x41D0], enter_syscall_user
+    mov qword [0x41D8], enter_nested_user
 
     ; Publish the ISR stub addresses so the `.in` kernel can install them in
     ; its IDT. The kernel publishes its dispatcher at [0x4000]; the stubs read
@@ -164,6 +181,7 @@ long_mode:
     mov rax, [boot_image_table]
     mov [0x40D0], rax
     mov qword [0x40E0], enter_user
+    mov qword [0x40E8], leave_user
     mov qword [0x40F8], kernel_cr3
     mov qword [0x4100], tss
     mov qword [0x4118], guest_active
@@ -183,13 +201,14 @@ isr_default:
     iretq
 
 ; Timer gate (IRQ0 -> vector 32). Saves caller-clobbered registers, calls the
-; `.in` dispatcher published at [0x4000] with the vector in rdi, then returns.
+; `.in` dispatcher with aligned parameter scratch and DF clear, then restores
+; GP/FPU/CR3/flags state. The separate CPL3 path performs scoped cancellation.
 isr_timer:
-    test byte [rsp + 8], 3
-    jz .ordinary
-    cmp qword [user_syscall_handler], 0
-    jne user_timer_tick
-.ordinary:
+    cmp qword [rel guest_active], 0
+    je .kernel
+    test byte [rsp + 8], 3          ; CPU-saved CS, before register changes
+    jnz isr_user_timer
+.kernel:
     push rax
     push rcx
     push rdx
@@ -200,16 +219,24 @@ isr_timer:
     push r10
     push r11
     mov rax, cr3
-    mov [timer_saved_cr3], rax
-    mov rax, [kernel_cr3]
+    mov r11, rsp
+    and rsp, -16
+    sub rsp, 592                    ; native parameter scratch, metadata, FPU image
+    mov [rsp + 64], rax
+    mov [rsp + 72], r11
+    fxsave64 [rsp + 80]
+    mov rax, [rel kernel_cr3]
     test rax, rax
     jz .dispatch
     mov cr3, rax
 .dispatch:
     mov rdi, 32
     mov rax, [0x4000]
+    cld                            ; interrupted kernel code may have DF set
     call rax
-    mov rax, [timer_saved_cr3]
+    fxrstor64 [rsp + 80]
+    mov rax, [rsp + 64]
+    mov rsp, [rsp + 72]
     mov cr3, rax
     pop r11
     pop r10
@@ -225,10 +252,15 @@ isr_timer:
 ; --- CPU exception stubs ---------------------------------------------------
 ; Each stub normalizes the stack to [vector][error_code][RIP][CS][RFLAGS]...
 ; then calls the `.in` handler published at [0x4050] with
-; (vector, error_code, faulting_rip). The handler reports and halts.
+; (vector, error_code, faulting_rip, saved_cs). Only an active CPL3 fault may
+; return an instance status; the capsule independently verifies its origin.
 exc_0:
     push 0          ; no CPU error code; push a placeholder
     push 0          ; vector 0 (divide error)
+    jmp exc_common
+exc_3:
+    push 0
+    push 3          ; breakpoint (INT3 advances RIP)
     jmp exc_common
 exc_6:
     push 0
@@ -240,22 +272,76 @@ exc_13:
 exc_14:
     push 14         ; #PF: CPU already pushed an error code
     jmp exc_common
+exc_16:
+    push 0
+    push 16         ; native x87 floating-point exception
+    jmp exc_common
+exc_19:
+    push 0
+    push 19         ; SIMD floating-point exception
+    jmp exc_common
 exc_common:
-    cmp qword [user_syscall_handler], 0
+    cmp qword [rel user_syscall_handler], 0
     je .kernel
     test byte [rsp + 24], 3        ; contain only faults originating at CPL3
     jnz abort_syscall_user
 .kernel:
-    mov rax, [kernel_cr3]
+    push rax
+    push rbx
+    push rcx
+    push rdx
+    push rsi
+    push rdi
+    push rbp
+    push r8
+    push r9
+    push r10
+    push r11
+    push r12
+    push r13
+    push r14
+    push r15
+    mov rax, cr3
+    mov r11, rsp
+    and rsp, -16
+    sub rsp, 592
+    mov [rsp + 64], rax
+    mov [rsp + 72], r11
+    fxsave64 [rsp + 80]
+    mov rax, [rel kernel_cr3]
     test rax, rax
     jz .handler
     mov cr3, rax
 .handler:
-    mov rdi, [rsp]       ; vector
-    mov rsi, [rsp + 8]   ; error code
-    mov rdx, [rsp + 16]  ; faulting RIP
+    mov rdi, [r11 + 120]
+    mov rsi, [r11 + 128]
+    mov rdx, [r11 + 136]
+    mov rcx, [r11 + 144]
+    cmp qword [rel guest_active], 0
+    je .policy
+    test cl, 3
+    jz .policy
+    fxrstor64 [kernel_fx_state]
+.policy:
     mov rax, [0x4050]
+    cld
     call rax
+    mov r11, [rsp + 72]
+    mov rcx, [r11 + 144]
+    and ecx, 3
+    cmp ecx, 3
+    jne .hang
+    cmp qword [rel guest_active], 0
+    je .hang
+    mov rdi, r11
+    lea rsi, [rsp + 80]
+    mov edx, 2
+    mov rcx, [r11 + 120]
+    mov r8, [r11 + 128]
+    mov r9, rax
+    call user_context_capture
+    mov rdi, rax
+    jmp leave_user
 .hang:
     cli
     hlt
@@ -286,10 +372,9 @@ exc_common:
 ; User IRQ0 arrives on TSS.RSP0. No guest pointers or callbacks run at CPL0.
 ; Copy the selected frame back to that stack before restoring the user CR3.
 user_timer_tick:
-    push_context
     mov esi, 1                     ; IRQ0 must be acknowledged once
 user_select_context:
-    mov rax, [kernel_cr3]
+    mov rax, [rel kernel_cr3]
     mov cr3, rax
     mov rax, [active_fx]
     mov rcx, [rax - 8]
@@ -301,7 +386,7 @@ user_select_context:
     push rdi
     sub rsp, 72
     cld
-    call [0x4160]
+    call [0x41E0]
     test rax, rax
     jz .expired
     add rsp, 72
@@ -315,34 +400,57 @@ user_select_context:
     fxrstor64 [rcx]
     mov rax, [user_cr3]
     mov cr3, rax
-    jmp restore_context
+    jmp user_pop_frame
 .expired:
     mov rdi, -2
     jmp leave_user
 
 isr_timer_preempt:
+    test byte [rsp + 8], 3
+    jnz isr_user_timer
     push_context
     mov rdi, rsp                 ; arg0 = pointer to the saved context
     mov rax, [0x4028]            ; schedule_tick, published by the .in kernel
     call rax
     mov rsp, rax                 ; switch to the selected task's saved context
-restore_context:
-    pop r15
-    pop r14
-    pop r13
-    pop r12
-    pop r11
-    pop r10
-    pop r9
-    pop r8
-    pop rbp
-    pop rdi
-    pop rsi
-    pop rdx
-    pop rcx
-    pop rbx
-    pop rax
-    iretq
+    jmp user_pop_frame
+
+; Synchronous CPL3 timer cancellation. No task/scheduler selection occurs here.
+isr_user_timer:
+    push_context
+    cmp qword [rel user_syscall_handler], 0
+    jne user_timer_tick
+    mov rax, cr3
+    mov r11, rsp
+    and rsp, -16
+    sub rsp, 592
+    mov [rsp + 64], rax
+    mov [rsp + 72], r11
+    fxsave64 [rsp + 80]
+    mov rax, [rel kernel_cr3]
+    mov cr3, rax
+    fxrstor64 [kernel_fx_state]
+    mov rdi, [rsp + 72]
+    mov rax, [0x41A0]              ; .in IRQ accounting and scoped budget policy
+    cld
+    call rax
+    test rax, rax
+    jz .resume
+    mov rdi, [rsp + 72]
+    lea rsi, [rsp + 80]
+    mov edx, 3
+    xor ecx, ecx
+    xor r8d, r8d
+    mov r9, rax
+    call user_context_capture
+    mov rdi, rax
+    jmp leave_user
+.resume:
+    fxrstor64 [rsp + 80]
+    mov rax, [rsp + 64]
+    mov rsp, [rsp + 72]
+    mov cr3, rax
+    jmp user_pop_frame
 
 ; --- syscall gate (int 0x80) -------------------------------------------------
 ; Saves all GP registers into a frame on the stack, passes a pointer to that
@@ -352,7 +460,7 @@ restore_context:
 ; RDI (72), RSI (80), RDX (88), then writes the return value back into the RAX
 ; slot so iretq delivers it to the caller.
 isr_syscall:
-    cmp qword [user_syscall_handler], 0
+    cmp qword [rel user_syscall_handler], 0
     jne abort_syscall_user         ; no native int 80 services in a foreign task
     push rax
     push rbx
@@ -369,35 +477,59 @@ isr_syscall:
     push r13
     push r14
     push r15
-    mov rax, [kernel_cr3]
+    mov rax, cr3
+    mov r11, rsp
+    and rsp, -16
+    sub rsp, 592                    ; 64-byte .in scratch, metadata, 512-byte FPU image
+    mov [rsp + 64], rax
+    mov [rsp + 72], r11
+    fxsave64 [rsp + 80]
+    mov qword [rel user_syscall_continue], 0
+    mov rax, [rel kernel_cr3]
     test rax, rax
     jz .dispatch
     mov cr3, rax
 .dispatch:
-    mov rdi, rsp                 ; arg0 = pointer to saved register frame
-    mov rax, [0x4070]            ; syscall_dispatch, published by the .in kernel
+    cmp qword [rel guest_active], 0
+    je .policy
+    mov rcx, [rsp + 72]
+    test byte [rcx + 128], 3
+    jz .policy
+    fxrstor64 [kernel_fx_state]     ; policy executes with kernel x87/SSE state
+.policy:
+    mov rdi, [rsp + 72]             ; unmodified 15-GP-register frame
+    mov rax, [0x4070]
+    cld
     call rax
-    cmp qword [guest_active], 0
+    cmp qword [rel guest_active], 0
     je .restore
-    mov rdi, [rsp + 112]
+    mov rcx, [rsp + 72]
+    mov rcx, [rcx + 128]            ; CPU/synthetic saved CS
+    and ecx, 3
+    cmp ecx, 3
+    jne .restore
+    cmp qword [rel user_syscall_continue], 1
+    je .restore
+    mov rdi, [rsp + 72]
+    lea rsi, [rsp + 80]
+    mov edx, 1
+    cmp qword [rel user_syscall_continue], 2
+    jne .stop_kind
+    mov edx, 4
+.stop_kind:
+    xor ecx, ecx
+    xor r8d, r8d
+    mov r9, [rdi + 112]
+    call user_context_capture
+    mov rdi, [rsp + 72]
+    mov rdi, [rdi + 112]
     jmp leave_user
 .restore:
-    pop r15
-    pop r14
-    pop r13
-    pop r12
-    pop r11
-    pop r10
-    pop r9
-    pop r8
-    pop rbp
-    pop rdi
-    pop rsi
-    pop rdx
-    pop rcx
-    pop rbx
-    pop rax                      ; picks up return value written by dispatch
-    iretq
+    fxrstor64 [rsp + 80]
+    mov rax, [rsp + 64]
+    mov rsp, [rsp + 72]
+    mov cr3, rax
+    jmp user_pop_frame
 
 ; syscall_write_demo(buf, len) -> Int
 ; rdi = buf address, rsi = length (passed via invoke2 from .in code).
@@ -444,7 +576,7 @@ foreign_run_busy:
     ret
 
 foreign_syscall_entry:
-    cmp qword [guest_active], 0
+    cmp qword [rel guest_active], 0
     jne user_syscall_entry
     cmp qword [foreign_saved_rsp], 0
     je .inactive
@@ -500,6 +632,20 @@ foreign_syscall_entry:
     popfq
     jmp rcx
 
+; SYSCALL does not switch stacks. Preserve the user RSP before touching its
+; red zone, then synthesize the CPU frame used by the shared INT80 dispatcher.
+user_syscall_entry:
+    cmp qword [rel user_syscall_handler], 0
+    jne personality_syscall_entry
+    mov [rel user_syscall_rsp], rsp
+    mov rsp, [rel tss + 4]
+    push qword 0x23
+    push qword [rel user_syscall_rsp]
+    push r11
+    push qword 0x1B
+    push rcx
+    jmp isr_syscall
+
 align 8
 foreign_saved_rsp: dq 0
 
@@ -507,14 +653,12 @@ foreign_saved_rsp: dq 0
 ; into supervisor memory until the kernel CR3 and saved kernel stack are live.
 ; The callback sees the nine words {nr, args 1..6, user rsp, return flags};
 ; it replaces nr with the result and returns nonzero to finish the activation.
-user_syscall_entry:
-    cmp qword [user_syscall_handler], 0
-    je abort_syscall_user
-    mov [user_iret + 24], rsp
-    mov [user_iret], rcx
+personality_syscall_entry:
+    mov [rel user_iret + 24], rsp
+    mov [rel user_iret], rcx
     mov rcx, cr3
-    mov [user_cr3], rcx
-    mov rcx, [kernel_cr3]
+    mov [rel user_cr3], rcx
+    mov rcx, [rel kernel_cr3]
     mov cr3, rcx
     mov rcx, [active_fx]
     mov rcx, [rcx - 8]
@@ -663,6 +807,11 @@ foreign_exitprocess:
     pop r11
     jmp foreign_syscall_entry
 
+runtime_rflags:
+    pushfq
+    pop rax
+    ret
+
 ; --- cooperative context switch --------------------------------------------
 ; context_switch(rdi = pointer to the outgoing task's saved-RSP slot,
 ;                rsi = the incoming task's saved RSP).
@@ -708,32 +857,68 @@ enter_nested_user:
 
 ; enter_user(args): rdi -> {rip, arg, user_rsp, user_cr3}. IRETQ to CPL3.
 enter_syscall_user:
-    cli
-    mov rax, cr4
-    mov [prior_cr4], rax
-    or eax, 1 << 9                 ; OSFXSR for this synchronous activation
-    mov cr4, rax
-    mov rax, cr0
-    mov [prior_cr0], rax
-    and rax, ~12                   ; clear TS and EM
-    mov cr0, rax
     lea rax, [rdi + 48]            ; supervisor-owned, aligned activation records
     mov [active_fx], rax
     fxsave64 [rax]
-    push rdi
-    cld
-    lea rdi, [rax + 512]
-    mov rdx, rdi
-    xor eax, eax
-    mov ecx, 64
-    rep stosq
-    mov word [rdx], 0x37f
-    mov dword [rdx + 24], 0x1f80
-    fxrstor64 [rdx]
-    pop rdi
     mov rax, [rdi + 32]
     mov [user_syscall_handler], rax
+    mov rax, [rdi + 24]
+    mov [user_cr3], rax
+    mov eax, 2                     ; IOPL=0, IRQ0 only for a metered entry
+    cmp qword [rdi + 1944], 0
+    je enter_user_common.prepare
+    or eax, 0x200
+    jmp enter_user_common.prepare
 enter_user:
+    mov eax, 0x3002
+    jmp enter_user_common
+
+; Strict synchronous guest: no user I/O privilege and no asynchronous IRQs.
+enter_user_strict:
+    mov eax, 0x2
+    jmp enter_user_common
+
+enter_user_context:
+    cmp qword [rel guest_active], 0
+    jne enter_user_common.busy
+    mov rax, [rdi]
+    mov [rel user_context_pointer], rax
+    mov eax, 0x202
+    jmp enter_user_common
+enter_user_interruptible:
+    mov eax, 0x202
+enter_user_common:
+    cmp qword [rel guest_active], 0
+    jne .busy
+    fxsave64 [kernel_fx_state]
+.prepare:
+    mov [enter_rflags], rax
+    fninit
+    ldmxcsr [initial_mxcsr]
+    test qword [enter_rflags], 0x3000
+    jnz .fx_ready                   ; preserve legacy entry register contract
+    ; FNINIT clears tags, not underlying x87 bytes. Overwrite all eight slots.
+    times 8 fldz
+    fninit
+    pxor xmm0, xmm0
+    pxor xmm1, xmm1
+    pxor xmm2, xmm2
+    pxor xmm3, xmm3
+    pxor xmm4, xmm4
+    pxor xmm5, xmm5
+    pxor xmm6, xmm6
+    pxor xmm7, xmm7
+    pxor xmm8, xmm8
+    pxor xmm9, xmm9
+    pxor xmm10, xmm10
+    pxor xmm11, xmm11
+    pxor xmm12, xmm12
+    pxor xmm13, xmm13
+    pxor xmm14, xmm14
+    pxor xmm15, xmm15
+.fx_ready:
+    pushfq
+    pop qword [enter_saved_rflags]
     pop qword [enter_saved_rip]
     mov [enter_saved_rbx], rbx
     mov [enter_saved_rbp], rbp
@@ -742,13 +927,15 @@ enter_user:
     mov [enter_saved_r14], r14
     mov [enter_saved_r15], r15
     mov [enter_saved_rsp], rsp
-    mov qword [guest_active], 1
+    mov qword [rel guest_active], 1
+    cmp qword [rel user_context_pointer], 0
+    jne .context
     mov r8, [rdi]
     mov r9, [rdi + 8]
     mov rdx, [rdi + 16]
     mov rcx, [rdi + 24]
     cli
-    mov rax, [tss + 4]
+    mov rax, [rel tss + 4]
     test rax, rax
     jz .segs
     mov rsp, rax
@@ -758,26 +945,18 @@ enter_user:
     mov es, ax
     push qword 0x23
     push rdx
-    cmp qword [user_syscall_handler], 0
-    jne .unprivileged_flags
-    push qword 0x3002
-    jmp .cs
-.unprivileged_flags:
-    push qword 2
-    cmp qword [rdi + 1944], 0     ; DOMAIN-TICK-BUDGET
-    je .cs
-    mov [user_cr3], rcx           ; IRQ0 can precede the first syscall
-    or qword [rsp], 0x200         ; IF=1, IOPL=0
-.cs:
+    push qword [enter_rflags]
     push qword 0x1B
     push r8
     mov rdi, r9
+    xor edx, edx                    ; ELF rtld_fini is absent; argument remains in RDI
     test rcx, rcx
     jz .iret
     mov cr3, rcx
 .iret:
-    cmp qword [user_syscall_handler], 0
-    je .enter
+    test qword [rel enter_rflags], 0x3000
+    jnz .ready
+    ; Only the explicit argument and IRET frame cross the strict entry boundary.
     xor eax, eax
     xor ebx, ebx
     xor ecx, ecx
@@ -792,28 +971,82 @@ enter_user:
     xor r13d, r13d
     xor r14d, r14d
     xor r15d, r15d
-.enter:
+.ready:
     iretq
+.context:
+    mov r8, [rdi + 8]
+    mov rsi, [rel user_context_pointer]
+    mov rsp, [rel tss + 4]
+    sub rsp, 160
+    mov rdi, rsp
+    mov ecx, 20
+    cld
+    rep movsq
+    mov rsi, [rel user_context_pointer]
+    fxrstor64 [rsi + 160]
+    mov ax, 0x23
+    mov ds, ax
+    mov es, ax
+    mov cr3, r8
+    jmp user_pop_frame
+.busy:
+    mov rax, -16
+    ret
+
+user_pop_frame:
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop r11
+    pop r10
+    pop r9
+    pop r8
+    pop rbp
+    pop rdi
+    pop rsi
+    pop rdx
+    pop rcx
+    pop rbx
+    pop rax
+    iretq
+
+; Notify kernel policy only after the guest register/FX image is saved and
+; kernel CR3/FPU restored. The callback cannot replace the hardware frame.
+user_context_capture:
+    cmp qword [rel user_context_pointer], 0
+    je .done
+    sub rsp, 88
+    mov [rsp + 64], rax
+    mov rax, [0x41B8]
+    test rax, rax
+    jz .return
+    call rax
+.return:
+    mov rax, [rsp + 64]
+    add rsp, 88
+.done:
+    ret
 
 leave_user:
     cli
     mov rax, rdi
-    mov qword [guest_active], 0
-    mov rcx, [kernel_cr3]          ; fault/abort may still use the guest CR3
+    mov qword [rel guest_active], 0
+    mov qword [rel user_context_pointer], 0
+    mov rcx, [rel kernel_cr3]
     test rcx, rcx
     jz .stack
     mov cr3, rcx
 .stack:
     cmp qword [user_syscall_handler], 0
-    je .no_fx
+    je .native
     mov rcx, [active_fx]
     fxrstor64 [rcx]
-    mov rcx, [prior_cr0]
-    mov cr0, rcx
-    mov rcx, [prior_cr4]
-    mov cr4, rcx
-.no_fx:
     mov qword [user_syscall_handler], 0
+    jmp .restored
+.native:
+    fxrstor64 [kernel_fx_state]
+.restored:
     mov rsp, [enter_saved_rsp]
     mov bx, 0x10
     mov ds, bx
@@ -825,17 +1058,55 @@ leave_user:
     mov r12, [enter_saved_r12]
     mov rbp, [enter_saved_rbp]
     mov rbx, [enter_saved_rbx]
-    cmp qword [enter_saved_rip], enter_nested_user.returned
-    je enter_nested_user.returned  ; still in the outer masked syscall
-    sti
+    push qword [enter_saved_rflags]
+    popfq
     jmp qword [enter_saved_rip]
+
+; Runtime-owned synchronous call boundary. An abort abandons component frames
+; and returns only to this saved caller. Nested boundaries are refused.
+runtime_invoke:
+    cmp qword [runtime_saved_rsp], 0
+    jne .busy
+    pushfq
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    mov [runtime_saved_rsp], rsp
+    mov r11, rdi
+    mov rdi, rsi
+    sub rsp, 64                     ; native .in callee parameter scratch
+    call r11
+runtime_finish:
+    mov rsp, [runtime_saved_rsp]
+    mov qword [runtime_saved_rsp], 0
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    popfq
+    ret
+runtime_invoke.busy:
+    mov rax, -16
+    ret
+
+runtime_abort:
+    cmp qword [runtime_saved_rsp], 0
+    je .fatal
+    mov rax, rdi
+    jmp runtime_finish
+.fatal:
+    ud2
 
 align 4
 mb_info: dd 0
 
 align 8
 kernel_cr3: dq 0
-timer_saved_cr3: dq 0
 enter_saved_rsp: dq 0
 enter_saved_rbx: dq 0
 enter_saved_rbp: dq 0
@@ -845,20 +1116,33 @@ enter_saved_r14: dq 0
 enter_saved_r15: dq 0
 enter_saved_rip: dq 0
 guest_active: dq 0
-prior_cr0: dq 0
-prior_cr4: dq 0
 active_fx: dq 0
 user_cr3: dq 0
 user_syscall_handler: dq 0
 user_iret: dq 0, 0x1b, 2, 0, 0x23
+enter_rflags: dq 0
+enter_saved_rflags: dq 0
 continuation_size equ $ - enter_saved_rsp
+runtime_saved_rsp: dq 0
+user_syscall_rsp: dq 0
+user_syscall_continue: dq 0
+user_context_pointer: dq 0
+initial_mxcsr: dd 0x1F80
+; Supervisor-only low hardware-state page; accessed only on kernel CR3.
+kernel_fx_state equ 0x4200
+
+; Keep the packer's two handoff words fixed. Descriptors use the remaining
+; supervisor-only bytes of the same mapped trampoline page.
+times 0xF00 - ($ - $$) db 0
+boot_image_table: dq 0
+    db 'SPBOOTX1'                    ; packer may set Multiboot load_end_addr
 
 align 16
 tss:
     dd 0
     dq 0
     times 102 - 12 db 0
-    dw 104                        ; no user I/O permission bitmap in this TSS
+    dw 104                         ; no I/O bitmap within the 103-byte TSS limit
 
 align 8
 gdt:
@@ -876,12 +1160,10 @@ tss_desc:
     db 0
     dd 0
     dd 0
+    dq 0x00CFFA000000FFFF           ; 0x38 user compatibility CS DPL3, 32-bit
 gdt_end:
 gdt_desc:
     dw gdt_end - gdt - 1
     dd gdt
 
-times 0xF00 - ($ - $$) db 0
-boot_image_table: dq 0
-    db 'SPBOOTX1'                    ; packer may set Multiboot load_end_addr
 times 0x1000 - ($ - $$) db 0        ; pad to TRAMPOLINE_RESERVE

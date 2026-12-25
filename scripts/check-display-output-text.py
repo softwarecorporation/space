@@ -135,6 +135,10 @@ var text-cache-evictions:Int=0;
 var heap-cursor:Int=256;
 var fallback-draws:Int=0;
 var ttf-font-valid:Int=0;
+// These owning-function models retain the legacy bitmap profile. Mature font
+// advances/carets/fallback are checked against pixels in actual QEMU separately.
+var desktop-fonts-active:Int=0;
+fn desktop-font-advance(face:Int,cp:Int,scale:Int)->Int{return 0;}
 var ttf-upem:Int=1000;
 fn ttf-advance-px(cp:Int,px:Int)->Int{return 8;}
 fn ttf-pair-px(left:Int,right:Int,px:Int)->Int{

@@ -2,7 +2,7 @@
 """Verify SCI v1/v2 malformed-image, denied-grant, and denial-cleanup paths.
 
 Executes the production loader routines (`sci-image-acceptable`,
-`sci-register-library`, `sci-load-runtime-component`, `sci-load-user-component`,
+`sci-register-library`, `sci-load-runtime-component`, `sci-load`,
 `sci-bind-imports`, `dyn-register-image-exports`) across default/lean/harden
 profiles to prove bad manifests, oversized/truncated images, misaligned entries,
 undeclared capability requests, and unresolved imports are denied before entry
@@ -22,9 +22,15 @@ args = parser.parse_args()
 root = Path(__file__).resolve().parent.parent
 loader = (root / "components/runtime/sci-loader.in").read_text()
 libc = (root / "components/core/libc.in").read_text()
+instance = (root / "components/runtime-instance.in").read_text()
+validation = (root / "components/sci-validate.in").read_text().replace("package space.kernel", "")
+bindings = (root / "components/runtime-link-validation.in").read_text().replace("package space.kernel", "")
 
 names = [
     "strcmp",
+    "dyn-str-eq",
+    "runtime-instance-new",
+    "runtime-instance-dispose",
     "sci-image-acceptable",
     "dyn-resolve-idx",
     "dyn-ensure-tables",
@@ -40,9 +46,11 @@ names = [
     "sci-load",
 ]
 
-functions = []
+functions = [validation, bindings]
 for name in names:
     module = libc if name == "strcmp" else loader
+    if name.startswith("runtime-instance-"):
+        module = instance
     start = module.index("fn " + name + "(")
     open_brace = module.index("{", start)
     depth = 1
@@ -54,13 +62,14 @@ for name in names:
             depth -= 1
         idx += 1
     body = module[start:idx]
-    body = re.sub(r"^\s*serial-[\w-]+\(.*\)\s*$\n?", "", body, flags=re.MULTILINE)
+    # Some diagnostics share a line with a return. Strip only the call.
+    body = re.sub(r"serial-[\w-]+\((?:[^()\n]|\([^()\n]*\))*\);?", "", body)
     body = re.sub(r"^\s*mem-fill64\(.*\)\s*$\n?", "", body, flags=re.MULTILINE)
     body = body.replace('"sci-guest"', "7000")
     functions.append(body)
 
-source = "var memory:[Int]=[" + ",".join(["0"] * 16384) + "];\n" + """
-const MEM = 16384;
+source = "var memory:[Int]=[" + ",".join(["0"] * 32768) + "];\n" + """
+const MEM = 32768;
 const SCI-MAGIC = 0x5343490000000001;
 const SCI-MAGIC-V2 = 0x5343490000000002;
 const SCI-V2-HEADER = 64;
@@ -105,6 +114,31 @@ var sci-sync-code-end: Int = 0;
 var sci-sync-info: Int = 0;
 var sci-sync-cap: Int = -1;
 var sci-sync-object: Int = 0;
+var sci-sync-handle: Int = 0;
+var runtime-instance-last-handle: Int = 0;
+var runtime-instance-binding: Int = 0;
+var runtime-instance-active: Int = 0;
+var runtime-instance-live: Int = 0;
+var runtime-instance-launch-guard: Int = 0;
+var runtime-instance-launch-flags: Int = 0;
+var runtime-instance-catalog: Int = 0;
+var runtime-aborted: Int = 0;
+const runtime-instance-malloc = 111;
+const runtime-instance-calloc = 222;
+const runtime-instance-realloc = 333;
+const runtime-instance-free = 444;
+const RUNTIME-INSTANCE-LIVE = 0x52554E54494D4531;
+const RUNTIME-INSTANCE-ALLOCATIONS = 472;
+const NATIVE-PROTECTED-KIND = 1;
+const SCI-CANVAS-BYTES = 0;
+var domain-current: Int = 0;
+var domain-table: Int = 0;
+var domain-count: Int = 2;
+var domain-clone-owned: Int = 0;
+var domain-user-owned: Int = 0;
+fn cr3-read() -> Int { return 0; }
+fn cli() -> Void { return; }
+fn sti() -> Void { return; }
 var comp-entry-arg: Int = 0;
 var comp-cap-info-arg: Int = 0;
 var comp-domain-arg: Int = 0;
@@ -123,6 +157,8 @@ var active-comps: Int = 0;
 var domain-creates: Int = 0;
 var invoke-calls: Int = 0;
 var enter-user-calls: Int = 0;
+var boot-size: Int = SIZE;
+var active-frames: Int = 0;
 
 fn load8(p: Int) -> Int { if p < 0 || p >= MEM { return 0; } return memory[p]; }
 fn store8(p: Int, v: Int) -> Void { if p >= 0 && p < MEM { memory[p] = v & 255; } return; }
@@ -142,7 +178,9 @@ fn store32(p: Int, v: Int) -> Void {
   return;
 }
 fn alloc(n: Int) -> Int { let p = heap; heap += n; return p; }
-fn frame-alloc() -> Int { return alloc(64); }
+fn frame-alloc() -> Int { active-frames += 1; return alloc(4096); }
+fn frame-free(p: Int) -> Void { active-frames -= 1; return; }
+fn chan-heap-free(p: Int) -> Void { return; }
 fn cap-memory() -> Int { return 4; }
 fn cap-display() -> Int { return 16; }
 fn component-register(name: Int, entry: Int, req: Int) -> Int { active-comps += 1; return alloc(64); }
@@ -152,7 +190,9 @@ fn cap-mint(c: Int, req: Int) -> Int { active-caps += 1; return active-caps; }
 fn cap-revoke(idx: Int) -> Void { active-caps -= 1; return; }
 fn obj-id(o: Int) -> Int { return o; }
 fn obj-link(a: Int, b: Int) -> Void { return; }
-fn domain-create() -> Int { domain-creates += 1; return domain-creates; }
+fn domain-create() -> Int { domain-creates += 1; domain-clone-owned = 2; return domain-creates; }
+fn domain-destroy-clone-owned(d: Int) -> Int { domain-clone-owned = 0; return 0; }
+fn domain-destroy-user(d: Int) -> Int { return -1; }
 fn domain-create-user() -> Int { domain-creates += 1; return domain-creates; }
 fn domain-set-cap(d: Int, c: Int) -> Void { return; }
 fn domain-map-user-code(d: Int, v: Int, p: Int) -> Void { return; }
@@ -161,14 +201,32 @@ fn domain-create-shared-page(a: Int, b: Int, c: Int, d: Int) -> Int { return all
 fn domain-get-current() -> Int { return 0; }
 fn domain-switch(d: Int) -> Void { return; }
 fn sci-display-cap-info(a: Int, b: Int) -> Void { return; }
-fn invoke1(entry: Int, info: Int) -> Int { invoke-calls += 1; return 0; }
+fn runtime-invoke-entry(entry: Int, info: Int) -> Int { invoke-calls += 1; return 0; }
+fn runtime-instance-image-boot-size(image: Int) -> Int { return boot-size; }
+fn runtime-instance-image-report-import(port: Int, image: Int) -> Void { return; }
+fn runtime-instance-component(name: Int, entry: Int, req: Int) -> Int { return component-register(name,entry,req); }
+fn runtime-instance-cap(c: Int, req: Int) -> Int { return cap-mint(c,req); }
+fn runtime-instance-release-component(c: Int) -> Int { component-unregister(c); return 0; }
+fn runtime-instance-release-cap(idx: Int, c: Int) -> Int { cap-revoke(idx); return 0; }
+fn runtime-instance-canvas-profile(image: Int, header: Int, size: Int, req: Int, sync: Int) -> Int { return 0; }
+fn runtime-instance-canvas-admit(port: Int, size: Int) -> Int { return 0; }
+fn runtime-instance-canvas-new(state: Int) -> Int { return 0; }
+fn runtime-instance-alias(state: Int, virt: Int, a: Int, b: Int) -> Void { return; }
+fn runtime-instance-detach-aliases(state: Int) -> Void { return; }
+fn runtime-instance-pixels-release(state: Int) -> Int { return 0; }
+fn runtime-instance-protected-valid(state: Int) -> Int { return 0; }
+fn runtime-instance-protected-dispose(state: Int) -> Int { return -1; }
+fn runtime-instance-patch32(state: Int, offset: Int, value: Int) -> Int { return -1; }
+fn runtime-instance-retain(state: Int, entry: Int) -> Int { return 0; }
+fn runtime-instance-pixel-bytes(state: Int) -> Int { return 0; }
 fn domain-enter-user(entry: Int, info: Int, d: Int) -> Int { enter-user-calls += 1; return 0; }
 fn thr-create(entry: Int) -> Int { return 1; }
 fn preempt-register-component(port: Int, entry: Int, info: Int, d: Int, sp: Int) -> Void { invoke-calls += 1; return; }
 """ + "\n".join(functions) + """
 fn reset() -> Void {
-  let i = 0; while i < 8192 { memory[i] = 0; i += 1; }
+  let i = 0; while i < heap { memory[i] = 0; i += 1; }
   heap = 8192;
+  boot-size = SIZE;
   dyn-name-tab = 0; dyn-count = 0; dyn-capacity = 0;
   lib-phys = 0; lib-entry = 0; lib-size = 0; lib-registered = 0;
   active-caps = 0; active-comps = 0; domain-creates = 0;
@@ -177,8 +235,9 @@ fn reset() -> Void {
   // Register single known provider symbol "ok"
   store8(7000, 111); store8(7001, 107); store8(7002, 0);
   dyn-add(7000, 0x101000, 0, 0, 0);
-  // Name "bad" at IMG+200 for unresolved-import test
-  store8(IMG + 200, 98); store8(IMG + 201, 97); store8(IMG + 202, 100); store8(IMG + 203, 0);
+  // Name "bad" after the import table and a call opcode at site 16.
+  store8(IMG + 336, 98); store8(IMG + 337, 97); store8(IMG + 338, 100); store8(IMG + 339, 0);
+  store8(IMG + 64 + 16, 0xE8);
   return;
 }
 
@@ -209,45 +268,57 @@ fn main() -> Int {
   // 2. sci-register-library negative cases
   reset();
   if sci-register-library(1, 0) != -1 || lib-registered != 0 { return 10; }
-  write-v2(0, ENTRY, SIZE, 0, 64, 0, 64);
+  write-v2(0, ENTRY, SIZE, 0, SIZE, 0, SIZE);
+  if sci-register-library(1, IMG) != 0 || lib-registered != 1 { return 15; }
+  reset();
+  write-v2(0, ENTRY, SIZE, 0, SIZE, 0, SIZE);
   store64(IMG, SCI-MAGIC); // v1 magic refused for library
   if sci-register-library(1, IMG) != -1 || lib-registered != 0 { return 11; }
   reset();
-  write-v2(1, ENTRY, SIZE, 0, 64, 0, 64); // non-zero required cap denied
+  write-v2(1, ENTRY, SIZE, 0, SIZE, 0, SIZE); // non-zero required cap denied
   if sci-register-library(1, IMG) != -1 || lib-registered != 0 { return 12; }
   reset();
   write-v2(0, ENTRY, 64, 0, 64, 0, 64); // bare header (no code) denied
   if sci-register-library(1, IMG) != -1 || lib-registered != 0 { return 13; }
   reset();
-  write-v2(0, ENTRY + 8, SIZE, 0, 64, 0, 64); // misaligned entry denied
+  write-v2(0, ENTRY + 8, SIZE, 0, SIZE, 0, SIZE); // misaligned entry denied
   if sci-register-library(1, IMG) != -1 || lib-registered != 0 { return 14; }
 
   // 3. sci-load-runtime-component negative cases + zero leaks
   reset();
   if sci-load-runtime-component(1, 0, 7000, 1, 1, 0) != -1 || invoke-calls != 0 { return 20; }
   reset();
-  write-v2(1, ENTRY, SIZE, 0, 64, 0, 64);
+  write-v2(1, ENTRY, SIZE, 0, SIZE, 0, SIZE);
   store64(IMG, 0x5343490000000099); // bad magic
   if sci-load-runtime-component(1, IMG, 7000, 1, 1, 0) != -1 || invoke-calls != 0 || domain-creates != 0 { return 21; }
   reset();
   write-v2(1, ENTRY, 64, 0, 64, 0, 64); // truncated v2
   if sci-load-runtime-component(1, IMG, 7000, 1, 1, 0) != -1 || invoke-calls != 0 || domain-creates != 0 { return 22; }
   reset();
-  write-v2(1, ENTRY + 16, SIZE, 0, 64, 0, 64); // misaligned entry
+  write-v2(1, ENTRY + 16, SIZE, 0, SIZE, 0, SIZE); // misaligned entry
   if sci-load-runtime-component(1, IMG, 7000, 1, 1, 0) != -1 || invoke-calls != 0 || domain-creates != 0 { return 23; }
   reset();
-  write-v2(7, ENTRY, SIZE, 0, 64, 0, 64); // requests caps 0x7 when only 0x1 granted
+  write-v2(7, ENTRY, SIZE, 0, SIZE, 0, SIZE); // requests caps 0x7 when only 0x1 granted
   if sci-load-runtime-component(1, IMG, 7000, 1, 1, 0) != -1 || invoke-calls != 0 || domain-creates != 0 || active-caps != 0 || active-comps != 0 { return 24; }
-  // Unresolved import denial must revoke minted cap and unregister component
+  // Boot images fail preflight; the same raw image must unwind an owned launch.
   reset();
-  write-v2(1, ENTRY, SIZE, 0, 64, 1, 320);
-  store64(IMG + 320, 200); store64(IMG + 328, 16); // imports "bad"
+  write-v2(1, ENTRY, SIZE, 0, 320, 1, 320);
+  store64(IMG + 320, 336); store64(IMG + 328, 16); // imports "bad"
+  if runtime-instance-image-valid(IMG, SIZE) != 1 { return 16; }
   if sci-load-runtime-component(1, IMG, 7000, 1, 1, 0) != -1 || invoke-calls != 0 || active-caps != 0 || active-comps != 0 { return 25; }
-  // Malformed export table denial must revoke minted cap and unregister component
+  if domain-creates != 0 { return 17; }
+  boot-size = 0;
+  if sci-load-runtime-component(1, IMG, 7000, 1, 1, 0) != -1 || invoke-calls != 0 || active-caps != 0 || active-comps != 0 { return 27; }
+  if domain-creates != 1 || domain-clone-owned != 0 || runtime-instance-live != 0 || active-frames != 0 { return 28; }
+  // Only asynchronous providers register exports after allocation.
   reset();
-  write-v2(1, ENTRY, SIZE, 1, 320, 0, 64);
+  write-v2(1, ENTRY, SIZE, 1, 320, 0, SIZE);
   store64(IMG + 320, 9999); store64(IMG + 328, 0); // out-of-bounds export name
   if sci-load-runtime-component(1, IMG, 7000, 1, 1, 0) != -1 || invoke-calls != 0 || active-caps != 0 || active-comps != 0 { return 26; }
+  if domain-creates != 0 { return 18; }
+  boot-size = 0;
+  if sci-load-runtime-component(1, IMG, 7000, 1, 0, 0) != -1 || invoke-calls != 0 || active-caps != 0 || active-comps != 0 { return 29; }
+  if domain-creates != 1 || domain-clone-owned != 0 || dyn-count != 1 { return 19; }
 
   // 4. sci-load (CPL3 guest path) negative cases + zero leaks
   reset();
@@ -260,9 +331,9 @@ fn main() -> Int {
   write-v2(0x10, ENTRY, SIZE, 0, 64, 0, 64); // undeclared cap outside SCI-GUEST-GRANTS=1
   if sci-load(1, IMG) != -1 || enter-user-calls != 0 || domain-creates != 0 || active-caps != 0 || active-comps != 0 { return 32; }
   reset();
-  write-v2(1, ENTRY, SIZE, 0, 64, 1, 320);
-  store64(IMG + 320, 200); store64(IMG + 328, 16); // unresolved import
-  if sci-load(1, IMG) != -1 || enter-user-calls != 0 || active-caps != 0 || active-comps != 0 { return 33; }
+  write-v2(1, ENTRY, SIZE, 0, 320, 1, 320);
+  store64(IMG + 320, 336); store64(IMG + 328, 16); // unresolved import
+  if sci-load(1, IMG) != -1 || enter-user-calls != 0 || active-caps != 0 || active-comps != 0 || domain-creates != 1 { return 33; }
 
   return 42;
 }

@@ -1,6 +1,6 @@
 ; Trusted read-only VFS exercise. Darwin includes this with its own header/ABI.
 BITS 64
-ORG 0x280000
+ORG 0x2f0000
 image:
 %ifdef FOREIGN_DARWIN
     dd 0xfeedfacf, 0x01000007, 3, 2, 2, 96, 1, 0
@@ -153,6 +153,48 @@ entry:
     open_readonly path
     expect_ok
     mov rbx, rax
+    seek rbx, -1, 0
+    expect_error 22
+    seek rbx, 0, 3                ; unsupported whence preserves the offset
+    expect_error 22
+    seek rbx, 0, 1                ; failed seeks did not mutate the offset
+    expect_ok
+    test rax, rax
+    jnz fail
+    seek rbx, -9, 2               ; SEEK_END: last nine bytes
+    expect_ok
+    cmp rax, 18
+    jne fail
+    mov eax, READ
+    mov rdi, rbx
+    lea rsi, [rel buffer]
+    mov edx, 9
+    syscall
+    expect_ok
+    cmp rax, 9
+    jne fail
+    lea rsi, [rel buffer]
+    lea rdi, [rel expected + 18]
+    mov ecx, 9
+    cld
+    repe cmpsb
+    jne fail
+    seek rbx, 0, 1                ; SEEK_CUR observes read advancement
+    expect_ok
+    cmp rax, 27
+    jne fail
+    seek rbx, 0, 0                ; rewind before the full read
+    expect_ok
+    test rax, rax
+    jnz fail
+    mov eax, READ
+    mov rdi, rbx
+    lea rsi, [rel buffer]
+    xor edx, edx                  ; no data or offset change on a zero-byte read
+    syscall
+    expect_ok
+    test rax, rax
+    jnz fail
     mov eax, READ
     mov rdi, rbx
     xor esi, esi

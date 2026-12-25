@@ -2,7 +2,7 @@ package space.kernel
 
 // One fixed console image per boot. PE calls the same bounded I/O and exit
 // interface through a separate user-mode Microsoft x64 adapter page.
-const CONSOLE-IMAGE = 0x280000
+const CONSOLE-IMAGE = 0x2f0000
 const CONSOLE-STACK = 0x4F000000
 var console-domain: Int = 0
 var console-stack-frame: Int = 0

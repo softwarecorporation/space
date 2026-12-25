@@ -21,7 +21,7 @@ BUILD_DIR="$BUILD_DIR" "$SCRIPT_DIR/build-dynamic-modules.sh" >/dev/null
 
 # Craft hostile SCI v2 payloads from dynmod.sci without rebuilding the kernel:
 #   - dyn-badcap.sci: requests undeclared capability bits 0xFF (exceeds grants)
-#   - deny-entry.bin: even non-page-aligned entry (+8) caught by sci-image-acceptable
+#   - deny-entry.bin: a shifted entry (+8) fails boot image validation
 #   - dyn-badmagic.sci: packer refuses bad magic; in-place magic corruption in
 #     deny-magic.bin proves boot-image-find refuses it before loader entry.
 python3 - "$BUILD_DIR" "$SCRIPT_DIR/pack-sci-image.py" <<'PY'
@@ -79,7 +79,7 @@ boot_image() {
     kill -0 "$qpid" 2>/dev/null || break
     sleep 0.1
   done
-  if [[ "$3" == good || "$3" == denycap ]]; then
+  if [[ "$3" != deny ]]; then
     { echo "runapp calc" >&3; } 2>/dev/null || true
     for _ in $(seq 1 100); do
       grep -qF 'runapp: app-calc returned' "$log" && break
@@ -135,19 +135,15 @@ fi
 grep -qF 'halting on request' "$DENY_CAP" \
   || { echo "MISSING: shell did not accept halt after consumer denial" >&2; exit 1; }
 
-grep -qF "SCI: invalid entry or image-size" "$DENY_ENTRY" \
-  || { echo "MISSING: misaligned-entry deny" >&2; exit 1; }
-if grep -qF "dynmod: kernel services bound" "$DENY_ENTRY" 2>/dev/null; then
-  echo "FAIL: misaligned-entry module executed" >&2; exit 1
-fi
-grep -qF "interactive shell" "$DENY_ENTRY" \
-  || { echo "MISSING: shell after misaligned-entry deny" >&2; exit 1; }
-
-if grep -qF "SCI: loading dynmod" "$DENY_MAGIC" 2>/dev/null \
-   || grep -qF "dynmod: kernel services bound" "$DENY_MAGIC" 2>/dev/null; then
-  echo "FAIL: bad-magic module was accepted" >&2; exit 1
-fi
-grep -qF "interactive shell" "$DENY_MAGIC" \
-  || { echo "MISSING: shell after bad-magic deny" >&2; exit 1; }
+# The boot reader rejects malformed images before the loader sees them.
+# Prove that the consumer still runs admission and finds no provider.
+for log in "$DENY_ENTRY" "$DENY_MAGIC"; do
+  grep -qF "SCI: DENIED unresolved import dyn-mod-entry" "$log" \
+    || { echo "MISSING: consumer denial after malformed provider" >&2; exit 1; }
+  if grep -qE 'SCI: loading dynmod|dynmod: kernel services bound|SCI: starting app-calc|consumer: calling dynmod' "$log"; then
+    echo "FAIL: malformed provider reached loader or consumer entered" >&2; exit 1
+  fi
+  grep -qF 'halting on request' "$log" || exit 1
+done
 
 echo "PASS: dynamic nanokernel binds kernel exports, chained modules, and denies unresolved imports, undeclared caps, misaligned entries, and malformed manifests"

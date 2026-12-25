@@ -3,7 +3,7 @@ package space.kernel
 // Component registration and in-kernel supervisor activation graph.
 
 fn component-register(name: Int, entry: Int, required: Int) -> Int {
-  let c = obj-bump(64)
+  let c = obj-bump(96)
   store64(c + 0, obj-new-id())
   store64(c + 8, 5)
   store64(c + 16, entry)
@@ -19,7 +19,8 @@ fn component-register(name: Int, entry: Int, required: Int) -> Int {
 // +56 tracks entry lifetime independently of the thread ID or status at +48:
 // 0 unpublished, 1 loaded, 2 inside entry, 3 returned.
 fn component-publish(c: Int, domain: Int) -> void {
-  let name = alloc(32)
+  // Keep the name with the record so recycling a domain also reuses its storage.
+  let name = c + 64
   strncpy(name, load64(c + 32), 31)
   store8(name + 31, 0)
   store64(c + 32, name)
@@ -48,7 +49,7 @@ fn component-graph-read(domain: Int, field: Int) -> Int {
   let slot = load64(row + 16)
   if slot < 0 || slot >= cap-count { return 0 }
   let c = load64(cap-table-base + slot * 16)
-  if c < obj-arena || c > obj-arena-next - 64 || load64(c + 8) != 5 || load64(c + 40) != domain { return 0 }
+  if c < obj-arena || c > obj-arena-next - 96 || load64(c + 8) != 5 || load64(c + 40) != domain { return 0 }
   let state = load64(c + 56)
   if state < 1 || state > 3 { return 0 }
   if field == 0 { return obj-id(c) }
@@ -148,7 +149,7 @@ fn run-supervisor(port: Int) -> void {
 // record is the newest allocation, which holds on cap-mint failure paths
 // where nothing else allocates between register and bind.
 fn component-unregister(c: Int) -> void {
-  if c == 0 || c + 64 != obj-arena-next {
+  if c == 0 || c + 96 != obj-arena-next {
     return
   }
   obj-arena-next = c

@@ -3,7 +3,7 @@ package space.kernel
 import "foreign-console.in"
 
 // Console profiles use a separate RX page of user-mode adapters.
-const WIN-CONSOLE = 0x281000
+const WIN-CONSOLE = 0x2f1000
 const WIN-CONSOLE-IMPORTS = 2
 const WIN-STDIN-IMPORTS = 3
 const WIN-FILE-IMPORTS = 5
@@ -128,7 +128,7 @@ fn win-pe-rejections(image: Int, start: Int, end: Int) -> Int {
 }
 
 fn win-pe-demo(port: Int, imports: Int) -> void {
-  let image = 0x280000
+  let image = CONSOLE-IMAGE
   let entry = win-pe-entry(image, 4096)
   if entry != 512 {
     serial-write-cstr(port, "windows: PE fixture missing or invalid\n")

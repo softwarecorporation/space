@@ -1,5 +1,7 @@
 package space.kernel
 
+import "../ps2-keyboard.in"
+
 // PS/2 mouse driver for the Space nanokernel.
 // Uses polling (no IRQ) to read 3-byte mouse packets from the PS/2 controller.
 // The PS/2 controller is accessed via ports 0x60 (data) and 0x64 (status/control).
@@ -16,11 +18,6 @@ package space.kernel
 //   4. Enable mouse port
 //   5. Send "enable data reporting" to mouse
 
-// --- PS/2 controller ports --------------------------------------------------
-const PS2-DATA = 0x60
-const PS2-STATUS = 0x64
-const PS2-CMD = 0x64
-
 // --- mouse state ------------------------------------------------------------
 var mouse-x: Int = 0
 var mouse-y: Int = 0
@@ -31,27 +28,6 @@ var mouse-buf0: Int = 0
 var mouse-buf1: Int = 0
 var mouse-buf2: Int = 0
 
-// Wait for the PS/2 controller output buffer to be full (data available).
-fn mouse-wait-output() -> void {
-  while (inb(PS2-STATUS) & 0x01) == 0 {
-  }
-  return
-}
-
-// Wait for the PS/2 controller input buffer to be empty (ready for writing).
-fn mouse-wait-input() -> void {
-  while (inb(PS2-STATUS) & 0x02) != 0 {
-  }
-  return
-}
-
-// Send a command to the PS/2 controller (port 0x64).
-fn ps2-cmd(cmd: Int) -> void {
-  mouse-wait-input()
-  outb(PS2-CMD, cmd)
-  return
-}
-
 // Send a byte to the PS/2 mouse (via 0xD4 command prefix).
 fn mouse-cmd(cmd: Int) -> void {
   mouse-wait-input()
@@ -59,12 +35,6 @@ fn mouse-cmd(cmd: Int) -> void {
   mouse-wait-input()
   outb(PS2-DATA, cmd)
   return
-}
-
-// Read a byte from the PS/2 data port, waiting for output.
-fn ps2-read() -> Int {
-  mouse-wait-output()
-  return inb(PS2-DATA)
 }
 
 // Initialize the PS/2 mouse. Returns 0 on success.
@@ -216,84 +186,4 @@ fn mouse-left-pressed() -> Int {
 // Check if right mouse button is currently pressed.
 fn mouse-right-pressed() -> Int {
   return mouse-buttons & 0x02
-}
-
-var ps2-kbd-shift: Int = 0
-
-var ps2-kbd-ctrl: Int = 0
-
-fn ps2-kbd-init() -> Int {
-  ps2-cmd(0xAE)
-  mouse-wait-input()
-  outb(PS2-DATA, 0xF4)
-  ps2-kbd-shift = 0
-  ps2-kbd-ctrl = 0
-  return 0
-}
-
-fn ps2-kbd-has-data() -> Int {
-  let st = inb(PS2-STATUS)
-  if (st & 0x01) != 0 && (st & 0x20) == 0 {
-    return 1
-  }
-  return 0
-}
-
-// Eight consecutive codes per row. Preserve the existing unmapped-key result.
-var ps2-set1-ascii: [Int] = [
-  -1, 27, 49, 50, 51, 52, 53, 54,
-  55, 56, 57, 48, 45, 61, 8, 9,
-  113, 119, 101, 114, 116, 121, 117, 105,
-  111, 112, 91, 93, 10, -1, 97, 115,
-  100, 102, 103, 104, 106, 107, 108, 59,
-  39, 96, -1, 92, 122, 120, 99, 118,
-  98, 110, 109, 44, 46, 47, -1, -1,
-  -1, 32, -1, -1, -1, -1, -1, -1,
-  -1, -1, -1, -1, -1, -1, -1, 132,
-  128, 128, -1, 129, -1, 130, -1, 133,
-  131, 129]
-
-fn ps2-scancode-ascii(sc: Int) -> Int {
-  if sc < 0 || sc >= 82 { return -1 }
-  return ps2-set1-ascii[sc]
-}
-
-var ps2-shift-from: [Int] = [
-  49, 50, 51, 52, 53, 54, 55, 56, 57, 48, 45, 61, 91, 93, 59, 39, 96, 92, 44, 46, 47]
-var ps2-shift-to: [Int] = [
-  33, 64, 35, 36, 37, 94, 38, 42, 40, 41, 95, 43, 123, 125, 58, 34, 126, 124, 60, 62, 63]
-
-fn ps2-shift-ascii(ch: Int) -> Int {
-  if ch >= 97 && ch <= 122 { return ch - 32 }
-  for i in 0..21 {
-    if ps2-shift-from[i] == ch { return ps2-shift-to[i] }
-  }
-  return ch
-}
-
-fn ps2-kbd-getchar() -> Int {
-  if ps2-kbd-has-data() == 0 {
-    return -1
-  }
-  let sc = inb(PS2-DATA)
-  if sc == 0x1D { ps2-kbd-ctrl = 1; return -1 }
-  if sc == 0x9D { ps2-kbd-ctrl = 0; return -1 }
-  if sc == 0x2A || sc == 0x36 {
-    ps2-kbd-shift = 1
-    return -1
-  }
-  if sc == 0xAA || sc == 0xB6 {
-    ps2-kbd-shift = 0
-    return -1
-  }
-  if (sc & 0x80) != 0 {
-    return -1
-  }
-  let ch = ps2-scancode-ascii(sc)
-  if ch < 0 {
-    return -1
-  }
-  if ps2-kbd-ctrl != 0 && ch >= 97 && ch <= 122 { return ch - 96 }
-  if ps2-kbd-shift != 0 { return ps2-shift-ascii(ch) }
-  return ch
 }

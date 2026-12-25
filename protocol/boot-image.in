@@ -72,3 +72,16 @@ const BOOT-IMAGE-WINDOW-SETTINGS = 63
 const BOOT-IMAGE-WINDOW-TERMINAL = 64
 const BOOT-IMAGE-WINDOW-FILES = 65
 const BOOT-IMAGE-WINDOW-EDITOR = 66
+// Optional standard-image synchronous native GUI session. Its seat input is
+// launched on demand; kind3 remains the separate asynchronous boot input role.
+const BOOT-IMAGE-GUI-CALC = 68
+const BOOT-IMAGE-GUI-EDITOR = 69
+const BOOT-IMAGE-GUI-SEAT = 70
+
+// Default standard GUI: protected CPL3 paged clients. Kinds 68/69 remain the
+// explicit trusted legacy/window profiles; no admission fallback between them.
+const BOOT-IMAGE-GUI-PROTECTED-CALC = 71
+const BOOT-IMAGE-GUI-PROTECTED-EDITOR = 72
+
+// Optional read-only native SCI boot diagnostic, independent of user files.
+const BOOT-IMAGE-RUNTIME-SELFTEST = 73

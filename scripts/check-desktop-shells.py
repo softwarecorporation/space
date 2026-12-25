@@ -266,7 +266,11 @@ def check_shells(args, short_tiles):
                 focused = shot(f"{shell}-calc-input")
                 display = (cx - 150, cy + 4, 130, 72)
                 send_and_wait_frame(b"c42\r", "focus=Calculator")
-                result = shot(f"{shell}-redrawn", lambda f: f.region(*display) != focused.region(*display))
+                # A partial presentation can clear the display before the
+                # client blit. Require both new content and its DRAW stamp.
+                result = shot(f"{shell}-redrawn", lambda f: (
+                    f.region(*display) != focused.region(*display) and
+                    f.getpixel(calc)[:2] == stamp[:2] and f.getpixel(calc) > focused.getpixel(calc)))
                 assert result.getpixel(calc)[:2] == stamp[:2] and result.getpixel(calc) > focused.getpixel(calc) > stamp
                 print(f"{shell}: Calculator DRAW {stamp[2]} -> {stamp[2]} after XY -> {result.getpixel(calc)[2]} after input")
                 if shell == "alpenglowed":
@@ -577,10 +581,10 @@ def check_shells(args, short_tiles):
             loaded = shot("alpenglowed-graph-loaded")
             # Retiling moves the graph up 172 px. The object and domain stay
             # fixed, but the waiting window no longer shows the exited state.
-            # Graph, desktop and Clocks stay fixed above Calculator.
-            assert loaded.region(986, 638, 897, 86) == before.region(986, 810, 897, 86)
-            assert loaded.region(986, 734, 550, 22) == before.region(986, 906, 550, 22)
-            assert max(loaded.region(1805, 734, 80, 22)) > 180 > max(before.region(1805, 906, 80, 22))
+            # Graph and Clocks stay fixed above Calculator.
+            assert loaded.region(986, 638, 897, 54) == before.region(986, 810, 897, 54)
+            assert loaded.region(986, 702, 819, 22) == before.region(986, 874, 819, 22)
+            assert max(loaded.region(1805, 702, 80, 22)) > 180 > max(before.region(1805, 874, 80, 22))
             pointer = (960, 540)
             click(1888, 835, "focus=Component Graph")
             closed = shot("alpenglowed-graph-closed")
@@ -599,16 +603,17 @@ def check_shells(args, short_tiles):
             def state(frame, row):
                 return frame.region(1805, 810 + row * 32, 80, 22)
 
-            # The same viewer moves four rows and loses the realm edge to the
-            # new desktop. The previous desktop moves from row one to five.
-            assert max(name(before, 0)) > 180 and name(before, 0) == name(graph, 4) != name(graph, 0)
-            assert name(before, 1) == name(graph, 5) == name(graph, 0)
-            assert before.region(986, 810, 290, 22) == graph.region(986, 938, 290, 22)
-            assert max(graph.region(1560, 810, 100, 22)) > 100 > max(graph.region(1560, 938, 100, 22))
-            assert state(before, 0) == state(graph, 4) != state(graph, 0)
-            assert state(before, 1) == state(graph, 0) != state(graph, 5)
-            assert len({name(graph, i) for i in range(4)}) == 3 and name(graph, 1) == name(graph, 3)
-            assert all(state(graph, i) == state(graph, 5) for i in (1, 2, 3))
+            # Ephemeral runs leave no rows. The six retained window domains
+            # survive; the desktop reuses its domain with a new object ID.
+            assert max(name(before, 0)) > 180 and name(before, 0) != name(before, 6)
+            assert before.region(986, 810, 570, 22) == graph.region(986, 810, 570, 22)
+            assert state(before, 0) == state(graph, 0) != state(graph, 6)
+            assert before.region(986, 842, 897, 150) == graph.region(986, 842, 897, 150)
+            assert before.region(986, 1002, 220, 22) == graph.region(986, 1002, 220, 22)
+            assert before.region(1210, 1002, 70, 22) != graph.region(1210, 1002, 70, 22)
+            assert name(before, 6) == name(graph, 6) and state(before, 6) == state(graph, 6)
+            assert max(before.region(1560, 810, 100, 22)) > 100 > max(graph.region(1560, 810, 100, 22))
+            assert max(graph.region(1560, 1002, 100, 22)) > 100 > max(before.region(1560, 1002, 100, 22))
             down = key_frame("down", "focus=Component Graph", "graph-down")
             assert name(down, 0) == name(graph, 1)
             up = key_frame("up", "focus=Component Graph", "graph-up")

@@ -19,8 +19,9 @@ parser.add_argument('--in', dest='compiler', required=True)
 args = parser.parse_args()
 root = Path(__file__).resolve().parent.parent
 loader = (root / 'components/runtime/sci-loader.in').read_text()
+bindings = (root / 'components/runtime-link-validation.in').read_text().replace('package space.kernel', '')
 libc = (root / 'components/core/libc.in').read_text()
-names = ['strcmp', 'dyn-resolve-idx', 'dyn-ensure-tables', 'dyn-add', 'dyn-map-provider',
+names = ['strcmp', 'dyn-str-eq', 'dyn-resolve-idx', 'dyn-ensure-tables', 'dyn-add', 'dyn-map-provider',
          'dyn-register-image-exports', 'sci-bind-imports']
 names += [n for n in ('sci-v2-table-valid', 'sci-v2-name-valid', 'sci-v2-exports-valid')
           if 'fn ' + n + '(' in loader]
@@ -34,6 +35,7 @@ for name in names:
 
 source = 'var memory:[Int]=[' + ','.join(['0'] * 12288) + '];\n' + '''
 const MEM=12288;
+const SCI-MAGIC=0x5343490000000001;
 const SCI-MAGIC-V2=0x5343490000000002;
 const SCI-V2-HEADER=64;
 const SCI-V2-EXPORT-COUNT=32;
@@ -67,7 +69,13 @@ fn store32(p:Int,v:Int)->Void{
 }
 fn alloc(n:Int)->Int{let p=heap;heap+=n;return p;}
 fn domain-map-user-code(d:Int,v:Int,p:Int)->Void{mapped+=1;return;}
-''' + '\n'.join(functions) + '''
+// Exercise direct image patches. Owned-instance patches are unexpected here.
+var runtime-instance-binding:Int=0;
+const runtime-instance-malloc=0;const runtime-instance-calloc=0;
+const runtime-instance-realloc=0;const runtime-instance-free=0;
+fn runtime-instance-patch32(state:Int,offset:Int,value:Int)->Int{stray+=1;return -1;}
+fn runtime-instance-image-report-import(port:Int,image:Int)->void{return;}
+''' + bindings + '\n'.join(functions) + '''
 fn put-str(p:Int,s:Int)->Void{
  // "foo" or "bar" by selector, NUL-terminated.
  if s==0{store8(p,102);store8(p+1,111);store8(p+2,111);}else{store8(p,98);store8(p+1,97);store8(p+2,114);}
@@ -121,8 +129,14 @@ fn main()->Int{
  // A later bad record leaves earlier sites untouched.
  setup(2,512);rec(0,200,100);rec(1,200,4096);r=deny(40);if r!=0{return r;}
  if patched(100)!=0{return 41;}
- setup(2,512);rec(0,200,100);rec(1,208,140);r=deny(42);if r!=0{return r;}
+ setup(2,512);rec(0,200,100);rec(1,208,120);r=deny(48);if r!=0{return r;}
  if patched(100)!=0{return 43;}
+ // Both names resolve, but the second displacement exceeds signed rel32.
+ setup(2,512);rec(0,200,100);rec(1,208,120);
+ dyn-add(IMG+208,ENTRY+120+5+2147483648,0,0,0);
+ if dyn-resolve-idx(IMG+208)!=1{return 63;}
+ r=deny(64);if r!=0{return r;}
+ if patched(100)!=0 || patched(120)!=0{return 65;}
  // A patch must not overwrite a later record after preflight has validated it.
  setup(2,512);rec(0,200,471);rec(1,200,140);r=deny(44);if r!=0{return r;}
  if load64(IMG+536)!=140{return 45;}

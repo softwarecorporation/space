@@ -204,8 +204,9 @@ python3 scripts/check-desktop-shells.py \
 
 The graph check exercises denied reads and replaced links. The stock QEMU gate
 opens and closes Calculator beside the graph, then runs `clock`, `sysinfo` and
-`clock` from the boot prompt. On restart, the viewer moves down four rows and
-loses the realm link to the new desktop. The original desktop shows Exited.
+`clock` from the boot prompt. The completed runs leave no bound rows. On
+restart, the six window records retain their identities and the realm link
+moves from the viewer to a new desktop object in the reused domain.
 
 ## Runtime Scope Note
 

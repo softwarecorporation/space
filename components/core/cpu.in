@@ -19,6 +19,34 @@ const SYSCALL-FMASK-FLAGS = 0x44700
 
 var cpu-scratch: Int = 0
 
+// CPU interfaces used by the supervisor window and protected client runtimes.
+fn cpu-load-tr(selector: Int) -> void {
+  ltr(selector)
+}
+
+fn cpu-mem-fill64(dst: Int, value: Int, words: Int) -> void {
+  mem-fill64(dst, value, words)
+}
+
+fn cpu-mem-copy64(dst: Int, src: Int, words: Int) -> void {
+  mem-copy64(dst, src, words)
+}
+
+// Unlike cpu-random-word, this raw callback accepts zero and distinguishes
+// unavailable hardware from transient exhaustion. Never synthesize a seed.
+fn cpu-runtime-random64(out: Int) -> Int {
+  if cpu-scratch == 0 { cpu-scratch = alloc(24) }
+  cpuid(1, 0, cpu-scratch)
+  if (load32(cpu-scratch + 8) & (1 << 30)) == 0 { return -38 }
+  for i in 0..16 {
+    if rdrand64(cpu-scratch + 16) != 0 {
+      store64(out, load64(cpu-scratch + 16))
+      return 0
+    }
+  }
+  return -11
+}
+
 // Fill one non-zero 64-bit hardware random word on success. Leaves `out`
 // untouched and returns 0 when the CPU does not advertise RDRAND or fails
 // to supply a non-zero word within 10 attempts.
@@ -50,6 +78,7 @@ fn cpu-random-word(out: Int) -> Int {
 
 // LSTAR enters the trampoline, which splits user activations from CPL0 fixtures.
 fn cpu-init-syscall-msrs() -> void {
+  store64(0x4170, cpu-runtime-random64)
   let syscall-entry = load64(0x4110)
   if syscall-entry != 0 {
     wrmsr(MSR-STAR, 0, GDT-KERNEL-CS)
