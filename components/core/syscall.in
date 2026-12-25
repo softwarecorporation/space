@@ -197,16 +197,3 @@ fn syscall-dispatch(frame: Int) -> void {
   }
   return
 }
-
-// Install a 64-bit interrupt gate with DPL=3 so user-mode code can invoke it.
-fn idt-set-user(vec: Int, handler: Int) -> void {
-  let e = idt-base + vec * 16
-  store16(e + 0, handler & 0xFFFF)
-  store16(e + 2, 0x08)
-  store8(e + 4, 0)
-  store8(e + 5, 0xEE)             // present | DPL=3 | interrupt gate
-  store16(e + 6, (handler >> 16) & 0xFFFF)
-  store32(e + 8, (handler >> 32) & 0xFFFFFFFF)
-  store32(e + 12, 0)
-  return
-}

@@ -322,11 +322,15 @@ def main() -> int:
         "thr-create returns -1 at thread-max",
         "if thread-count >= thread-max {\n    return -1\n  }" in thr,
     )
+    interrupts = read("components/core/interrupts.in")
+    gates = fn_body(interrupts, "interrupts-init") or ""
+    gdt = read("boot/multiboot.asm")
     check(
-        "int 0x80 gate is DPL3 and GDT has user CS/DS",
-        "store8(e + 5, 0xEE)" in syscall
-        and "idt-set-user" in syscall
-        and "0x00AFFA000000FFFF" in read("boot/multiboot.asm"),
+        "interrupt gates default to DPL0, int 0x80 uses DPL3 and GDT has user CS/DS",
+        "idt-install(vec, handler, 0x8E)" in (fn_body(interrupts, "idt-set") or "")
+        and "store8(e + 5, attributes)" in (fn_body(interrupts, "idt-install") or "")
+        and "idt-install(0x80, load64(0x4068), 0xEE)" in gates
+        and "0x00AFFA000000FFFF" in gdt and "0x00CFF2000000FFFF" in gdt,
     )
     domain = read("components/core/domain.in")
     check(
