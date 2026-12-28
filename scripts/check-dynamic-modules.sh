@@ -16,6 +16,7 @@ DENY="$BUILD_DIR/deny.log"
 DENY_CAP="$BUILD_DIR/deny-cap.log"
 DENY_ENTRY="$BUILD_DIR/deny-entry.log"
 DENY_MAGIC="$BUILD_DIR/deny-magic.log"
+DENY_ORDER="$BUILD_DIR/deny-order.log"
 
 BUILD_DIR="$BUILD_DIR" "$SCRIPT_DIR/build-dynamic-modules.sh" >/dev/null
 
@@ -53,6 +54,17 @@ assert pack_bad.returncode != 0, "packer should reject corrupted SCI magic"
 base_img = (build / "combined.bin").read_bytes()
 pos = base_img.find(orig[:64])
 assert pos > 0, "could not locate packed kind-8 SCI header in combined.bin"
+
+# Move both intact tables and their pointers. Names, targets, call sites and
+# grants stay valid, so only the SCI section order distinguishes this image.
+exports, exp, imports, imp = struct.unpack_from("<4Q", orig, 32)
+assert exports and imports and exp + exports * 16 == imp
+end = imp + imports * 16
+reversed_tables = bytearray(base_img)
+reversed_tables[pos + exp:pos + end] = orig[imp:end] + orig[exp:imp]
+struct.pack_into("<Q", reversed_tables, pos + 40, exp + imports * 16)
+struct.pack_into("<Q", reversed_tables, pos + 56, exp)
+(build / "deny-order.bin").write_bytes(reversed_tables)
 
 bad_entry = bytearray(base_img)
 orig_entry = struct.unpack_from("<Q", orig, 16)[0]
@@ -100,6 +112,7 @@ boot_image "$BUILD_DIR/deny.bin" "$DENY" deny
 boot_image "$BUILD_DIR/deny-cap.bin" "$DENY_CAP" denycap
 boot_image "$BUILD_DIR/deny-entry.bin" "$DENY_ENTRY" denyentry
 boot_image "$BUILD_DIR/deny-magic.bin" "$DENY_MAGIC" denymagic
+boot_image "$BUILD_DIR/deny-order.bin" "$DENY_ORDER" denyorder
 
 for marker in \
   "SCI: library registered at 0x000000003f000040" \
@@ -137,7 +150,7 @@ grep -qF 'halting on request' "$DENY_CAP" \
 
 # The boot reader rejects malformed images before the loader sees them.
 # Prove that the consumer still runs admission and finds no provider.
-for log in "$DENY_ENTRY" "$DENY_MAGIC"; do
+for log in "$DENY_ENTRY" "$DENY_MAGIC" "$DENY_ORDER"; do
   grep -qF "SCI: DENIED unresolved import dyn-mod-entry" "$log" \
     || { echo "MISSING: consumer denial after malformed provider" >&2; exit 1; }
   if grep -qE 'SCI: loading dynmod|dynmod: kernel services bound|SCI: starting app-calc|consumer: calling dynmod' "$log"; then

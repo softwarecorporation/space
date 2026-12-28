@@ -72,7 +72,10 @@ Magic `0x5343490000000002`, 64-byte manifest:
 | 56 | import table offset |
 
 Sections in order: manifest (64 B), code, pad, data, export table, import
-table, name strings. Each table entry is 16 bytes:
+table, name strings. When both tables are nonempty, the import table must
+start at or after the end of the export table. The bounded loader rejects
+reversed tables even if their records are otherwise valid and disjoint.
+Each table entry is 16 bytes:
 
 - **Export**: `[name image offset][code offset]` — the exported symbol's
   absolute address is `entry + code offset`.

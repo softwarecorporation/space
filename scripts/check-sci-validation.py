@@ -27,6 +27,8 @@ def image():
 cases=[]
 def add(name,data,expected=0,available=None):cases.append((name,bytes(data),expected,len(data) if available is None else available))
 add('valid-v2',image(),1)
+b=image();b[80:112]=b[96:112]+b[80:96];put(b,40,96);put(b,56,80)
+add('imports-before-exports',b)
 v1=bytearray(40)
 for offset,value in enumerate([0x5343490000000001,0,0x48000020,40]):put(v1,offset*8,value)
 v1[32]=0xc3;add('valid-v1',v1,1)

@@ -47,7 +47,7 @@ fn runtime-instance-image-valid(image: Int, available: Int) -> Int {
   if runtime-instance-image-table(size,import-table,imports,RUNTIME-INSTANCE-IMAGE-IMPORTS) == 0 { return 0 }
   let export-end = export-table + exports * 16
   let import-end = import-table + imports * 16
-  if exports > 0 && imports > 0 && export-table < import-end && import-table < export-end { return 0 }
+  if exports > 0 && imports > 0 && import-table < export-end { return 0 }
   let payload-end = size
   if export-table >= 64 && export-table < payload-end { payload-end = export-table }
   if import-table >= 64 && import-table < payload-end { payload-end = import-table }
