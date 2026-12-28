@@ -43,12 +43,20 @@ syscall translation and asynchronous volume lifetimes remain separate contracts.
 Retained clients publish no free-form exports; future retained service providers
 need explicit owned export leases before they can participate in that registry.
 
-The independent core check passed 70 cycles, 350 initial and 490 resumed
-activations. Each cycle tests a quota abort on initial entry and another
-after a successful allocation during resume, plus
-byte-identical comparison of both original boot images after every cycle. It
+The QEMU `qemu64` check passed 70 cycles, 350 initial and 560 resumed
+activations. On one resume the guest allocates three words (7, 11, 24) and
+returns their sum. On the next it calls the `sum` app's CRC-32 routine on the
+same 24 bytes through a saved pointer. The expected result is 1734147188.
+Each cycle also checks quota aborts on initial entry and after that read,
+and compares both original boot images byte for byte. It
 checks independent globals of simultaneous copies of the same image, interleaved close/reuse, continued peer execution,
 stale-generation refusal and stable frame/heap/domain/capability/object/export
 state after warmup. Run `scripts/check-native-retained.py --in /path/to/in --out
 /new/output` to repeat it. GUI close/fence integration and its actual product
 session stress are a further gate, owned by the GUI supervisor.
+
+With an Inauguration build that provides `in_bytes16_crc32fast_hash`, run
+`in build --path fixtures/runtime-failure/checksum --out /tmp/checksum` and
+then `/tmp/checksum`. Exit 0 means the same `.in` routine matched Rust's
+`crc32fast` for every prefix of the first two words, including the empty
+slice. Cargo and the Rust reference run only on the host.

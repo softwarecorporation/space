@@ -1,5 +1,7 @@
 package space.app
 
+import "./crc32.in"
+
 // sum (boot kind 17): file checksum utility. Two duties:
 //
 //   1. Self-test: sum nonnegative vector entries and hash the APP-API banner.
@@ -73,31 +75,6 @@ fn fnv1a-str(s: Int, n: Int) -> Int {
     i += 1
   }
   return h
-}
-
-// Bitwise CRC-32 (no table): process one byte's 8 bits.
-fn crc-update(crc: Int, byte: Int) -> Int {
-  crc = crc ^ byte
-  let i = 0
-  while i < 8 {
-    if (crc & 1) == 1 {
-      crc = (crc >> 1) ^ 0xEDB88320
-    } else {
-      crc = crc >> 1
-    }
-    i += 1
-  }
-  return crc
-}
-
-fn crc32(buf: Int, len: Int) -> Int {
-  let crc = 0xFFFFFFFF
-  let i = 0
-  while i < len {
-    crc = crc-update(crc, load8(buf + i))
-    i += 1
-  }
-  return crc ^ 0xFFFFFFFF
 }
 
 fn write-hex8(port: Int, value: Int) -> void {

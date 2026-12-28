@@ -1,4 +1,5 @@
 package space.fixture
+import "../../components/apps/crc32.in"
 component RetainedAllocation {
  target "x86_64-unknown-none"
  deterministic true
@@ -11,18 +12,24 @@ interface RetainedEntry { fn retained-entry(info:Int)->Int }
 interrupt fn calloc(n:Int,size:Int)->Int{}
 interrupt fn abort()->void{}
 var retained-calls:Int=0
+var retained-values:Int=0
 fn retained-entry(info:Int)->Int{
  retained-calls=retained-calls+1;
  // Exercise the same quota failure on initial entry or after a valid resume.
  let args=load64(info+64);
- if args!=0 && load8(args)==97{retained-calls=3;}
+ if args!=0 && load8(args)==97{retained-calls=4;}
  if retained-calls==1{return 1;}
- if retained-calls>=3{
+ if retained-calls==3{
+  if retained-values==0{return -1;}
+  return crc32(retained-values,24);
+ }
+ if retained-calls>=4{
   if calloc(1,0x200001)==0{abort();}
   return -1;
  }
  let values=calloc(3,8);
  if values==0{return -1;}
+ retained-values=values;
  store64(values,7);store64(values+8,11);store64(values+16,24);
  return load64(values)+load64(values+8)+load64(values+16);
 }

@@ -1,0 +1,9 @@
+name: checksum
+version: 0.1.0
+entry: main.in
+dependencies:
+  crc32fast:
+    kind: rust
+    version: =1.5.0
+    build:
+      bytes-u32: hash

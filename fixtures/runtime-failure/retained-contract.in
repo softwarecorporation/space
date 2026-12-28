@@ -109,6 +109,7 @@ fn retained-contract-run(port: Int) -> void {
     let allocator-info = sci-sync-info
     let allocator-entry = sci-sync-entry
     if runtime-instance-resume(allocator,allocator-entry,allocator-info) != 42 { panic("retained resumed allocator context") }
+    if runtime-instance-resume(allocator,allocator-entry,allocator-info) != 1734147188 { panic("retained heap CRC mismatch across resume") }
     if runtime-instance-resume(allocator,allocator-entry,allocator-info) != 134 { panic("retained allocation quota abort") }
     if runtime-instance-resume(allocator,allocator-entry,allocator-info) != -1 || runtime-instance-retire(allocator) != 0 || runtime-instance-release(allocator) != 0 { panic("retained aborted instance lifetime") }
     byte = 0
