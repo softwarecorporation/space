@@ -43,12 +43,21 @@ syscall translation and asynchronous volume lifetimes remain separate contracts.
 Retained clients publish no free-form exports; future retained service providers
 need explicit owned export leases before they can participate in that registry.
 
-The QEMU `qemu64` check passed 70 cycles, 350 initial and 560 resumed
-activations. On one resume the guest allocates three words (7, 11, 24) and
-returns their sum. On the next it calls the `sum` app's CRC-32 routine on the
+The QEMU `qemu64` check requires 70 cycles. Each cycle includes six initial
+entries (five normal returns and one abort) and thirteen resumed entries
+(eleven normal returns and two aborts). Rejected calls do not enter the guest.
+
+The quota fixture keeps four allocations live across four resumes. Each
+524,264-byte payload costs 512 KiB with the 8-byte size and 16-byte channel
+headers. The fourth fits exactly in 2 MiB. The fifth identical request must
+fail and trigger abort 134. The kernel checks that the handle refuses another
+resume and releases it without an explicit retire. It then loads the same
+image with a fresh generation. On one resume the guest allocates three words
+(7, 11, 24) and returns 42. On the next it calls the `sum` app's CRC-32 routine on the
 same 24 bytes through a saved pointer. The expected result is 1734147188.
-Each cycle also checks quota aborts on initial entry and after that read,
-and compares both original boot images byte for byte. It
+Only then does the kernel print `retained-contract: cumulative quota recovered 4`.
+Each cycle also checks single-request oversize aborts on initial entry and
+after that read, and compares both original boot images byte for byte. It
 checks independent globals of simultaneous copies of the same image, interleaved close/reuse, continued peer execution,
 stale-generation refusal and stable frame/heap/domain/capability/object/export
 state after warmup. Run `scripts/check-native-retained.py --in /path/to/in --out
@@ -63,8 +72,8 @@ kernel runs the [same reference](../fixtures/runtime-failure/checksum/reference.
 as the host. It checks the `sum` app's `.in` routine against Rust on each
 prefix from 0 through 24 bytes. The serial log must contain
 `retained-contract: crc32fast 1734147188` and cycles 1 through 70 in order.
-Each resumed SCI computes its own CRC from its private heap. Neither SCI
-links Rust or receives a new import. The default check still needs no Cargo.
+The recovered allocator computes the 24-byte CRC from its private heap.
+Enabling Rust changes neither SCI's imports. The default check still needs no Cargo.
 
 Use an Inauguration compiler that supports `bytes-u32` buffer bindings and
 `build.default-features`. The guest build needs the `x86_64-unknown-none`

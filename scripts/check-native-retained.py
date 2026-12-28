@@ -73,10 +73,13 @@ with (out/'qemu.log').open('w') as qlog:
         completed=[int(n) for n in re.findall(r'retained-contract: cycle ([0-9]+)',text)]
         assert completed==list(range(1,71)),completed
         cycles=len(completed)
-        report={'status':'passed','cycles':cycles,'initial_activations':5*cycles,'resumed_activations':8*cycles,
+        recoveries=re.findall(r'^retained-contract: cumulative quota recovered (\d+)\r?$',text,re.M)
+        assert recoveries==['4']*cycles,recoveries
+        report={'status':'passed','cycles':cycles,'initial_activations':6*cycles,'resumed_activations':13*cycles,
                 'heap_reads_after_resume':cycles,
                 'checksum_reference':'crc32fast in guest kernel' if a.rust_checksum else 'known CRC-32',
-                'quota_aborts':2*cycles,'initial_entry_aborts':cycles,'resumed_entry_aborts':cycles,
+                'quota_aborts':3*cycles,'initial_entry_aborts':cycles,'resumed_entry_aborts':2*cycles,
+                'oversize_aborts':2*cycles,'cumulative_quota_aborts':cycles,'cumulative_quota_recoveries':len(recoveries),
                 'initial_abort_no_handle':True,'initial_abort_exact_cap_domain_bytes':True,'initial_abort_peer_survives':True,'next_valid_same_image_fresh':True,'resumed_allocator_context':True,'source_images_byte_identical':True,'same_image_private_globals':True,'stale_generation_denied':True,'resource_invariants':['free-frame count','heap high water','domain count','capability count','object arena','exports','clone ownership'],'compiler':a.compiler,'compiler_sha256':hashlib.sha256(Path(a.compiler).read_bytes()).hexdigest(),'kernel_sha256':hashlib.sha256(kernel).hexdigest(),'image_sha256':hashlib.sha256((out/'combined.bin').read_bytes()).hexdigest()}
         (out/'report.json').write_text(json.dumps(report,indent=2)+'\n')
         print(f'PASS: retained SCI ownership and independent instance globals; {out}')

@@ -105,12 +105,25 @@ fn retained-contract-run(port: Int, expected-crc: Int) -> void {
     if runtime-instance-resume(left,left-entry,left-info) != -1 || runtime-instance-retire(left) != -1 || runtime-instance-release(left) != -1 { panic("retained stale token regained authority") }
     if runtime-instance-resume(right,right-entry,right-info) != 4 || runtime-instance-resume(fresh,fresh-entry,fresh-info) != 2 { panic("retained reuse affected peer") }
     if runtime-instance-retire(right) != 0 || runtime-instance-release(right) != 0 || runtime-instance-retire(fresh) != 0 || runtime-instance-release(fresh) != 0 { panic("retained final release") }
-    if sci-load-retained-component(port,boot-image-find(255),"retained-allocation",1,0) != 1 { panic("retained allocator initial") }
+    if sci-load-retained-component(port,allocation-image,"retained-quota",1,"quota") != 1 { panic("retained quota initial") }
+    let quota = runtime-instance-last-handle
+    let quota-info = sci-sync-info
+    let quota-entry = sci-sync-entry
+    let blocks = 0
+    while blocks < 4 {
+      blocks = blocks + 1
+      if runtime-instance-resume(quota,quota-entry,quota-info) != blocks + 1 { panic("retained quota early refusal") }
+    }
+    if runtime-instance-resume(quota,quota-entry,quota-info) != 134 || runtime-aborted != 1 { panic("retained cumulative quota not enforced") }
+    if runtime-instance-resume(quota,quota-entry,quota-info) != -1 || runtime-instance-release(quota) != 0 { panic("retained quota abort lifetime") }
+    if sci-load-retained-component(port,allocation-image,"retained-allocation",1,0) != 1 { panic("retained allocator initial") }
     let allocator = runtime-instance-last-handle
+    if allocator <= quota { panic("retained quota generation reused") }
     let allocator-info = sci-sync-info
     let allocator-entry = sci-sync-entry
     if runtime-instance-resume(allocator,allocator-entry,allocator-info) != 42 { panic("retained resumed allocator context") }
     if runtime-instance-resume(allocator,allocator-entry,allocator-info) != expected-crc { panic("retained heap CRC mismatch across resume") }
+    serial-write-cstr(port,"retained-contract: cumulative quota recovered ");serial-write-dec-wide(port,blocks);serial-nl(port)
     if runtime-instance-resume(allocator,allocator-entry,allocator-info) != 134 { panic("retained allocation quota abort") }
     if runtime-instance-resume(allocator,allocator-entry,allocator-info) != -1 || runtime-instance-retire(allocator) != 0 || runtime-instance-release(allocator) != 0 { panic("retained aborted instance lifetime") }
     byte = 0

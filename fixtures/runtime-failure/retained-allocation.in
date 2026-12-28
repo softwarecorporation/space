@@ -9,6 +9,7 @@ component RetainedAllocation {
 }
 interface DebugConsole { fn write(msg:String)->void }
 interface RetainedEntry { fn retained-entry(info:Int)->Int }
+interrupt fn malloc(size:Int)->Int{}
 interrupt fn calloc(n:Int,size:Int)->Int{}
 interrupt fn abort()->void{}
 var retained-calls:Int=0
@@ -19,6 +20,16 @@ fn retained-entry(info:Int)->Int{
  let args=load64(info+64);
  if args!=0 && load8(args)==97{retained-calls=4;}
  if retained-calls==1{return 1;}
+ if args!=0 && load8(args)==113{
+  // Each live payload plus its two headers costs exactly 512 KiB.
+  let block=malloc(0x80000 - 24);
+  if block==0{
+   if retained-calls==6{abort();}
+   return -1;
+  }
+  store64(block,retained-calls);
+  return load64(block);
+ }
  if retained-calls==3{
   if retained-values==0{return -1;}
   return crc32(retained-values,24);
