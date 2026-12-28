@@ -76,16 +76,28 @@ struct.pack_into("<Q", patched, pos, 0x5343490000000099)
 (build / "deny-magic.bin").write_bytes(patched)
 PY
 
-boot_image() {
+boot_image() (
   local kernel="$1" log="$2"
-  local fifo="$BUILD_DIR/fifo-$3"
-  rm -f "$log" "$fifo"
+  local fifo="$BUILD_DIR/fifo-$3" pidfile="$BUILD_DIR/qemu-$3.pid"
+  rm -f "$log" "$fifo" "$pidfile"
   mkfifo "$fifo"
-  qemu-system-x86_64 -kernel "$kernel" -m 256M \
+  qemu-system-x86_64 -kernel "$kernel" -m 256M -pidfile "$pidfile" \
     -device isa-debug-exit,iobase=0xf4 -display none -serial stdio -no-reboot \
-    <"$fifo" >"$log" 2>/dev/null &
+    <"$fifo" >"$log" 2>"$log.qemu" &
   local qpid=$!
+  trap 'kill "$qpid" 2>/dev/null || true; wait "$qpid" 2>/dev/null || true; rm -f "$fifo" "$pidfile"' EXIT
   exec 3>"$fifo"
+  # QEMU writes its pidfile after the host loads the executable. Keep that
+  # wait separate from the guest's existing boot and command deadlines.
+  local deadline=$((SECONDS + 300))
+  while [[ ! -s "$pidfile" ]] && kill -0 "$qpid" 2>/dev/null && (( SECONDS < deadline )); do
+    sleep 0.1
+  done
+  if [[ ! -s "$pidfile" ]]; then
+    echo "QEMU did not start for $kernel" >&2
+    cat "$log.qemu" >&2
+    return 1
+  fi
   for _ in $(seq 1 400); do
     grep -qF "interactive shell" "$log" 2>/dev/null && break
     kill -0 "$qpid" 2>/dev/null || break
@@ -102,10 +114,7 @@ boot_image() {
   { echo "halt" >&3; } 2>/dev/null || true
   exec 3>&-
   sleep 0.5
-  kill "$qpid" 2>/dev/null || true
-  wait "$qpid" 2>/dev/null || true
-  rm -f "$fifo"
-}
+)
 
 boot_image "$BUILD_DIR/combined.bin" "$SERIAL" good
 boot_image "$BUILD_DIR/deny.bin" "$DENY" deny
