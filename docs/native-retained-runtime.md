@@ -55,8 +55,9 @@ state after warmup. Run `scripts/check-native-retained.py --in /path/to/in --out
 /new/output` to repeat it. GUI close/fence integration and its actual product
 session stress are a further gate, owned by the GUI supervisor.
 
-With an Inauguration build that provides `in_bytes16_crc32fast_hash`, run
+With an Inauguration build that provides `in_buffer_crc32fast_hash`, run
 `in build --path fixtures/runtime-failure/checksum --out /tmp/checksum` and
-then `/tmp/checksum`. Exit 0 means the same `.in` routine matched Rust's
-`crc32fast` for every prefix of the first two words, including the empty
-slice. Cargo and the Rust reference run only on the host.
+then `/tmp/checksum`. The host passes one initialized buffer to the `sum`
+app's `.in` routine and Rust's `crc32fast`. Exit 0 means they agree on all
+25 prefixes, including the empty slice, and the full 24 bytes match the
+guest's expected result of 1734147188. The Rust crate runs only on the host.

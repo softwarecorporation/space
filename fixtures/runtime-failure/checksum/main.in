@@ -1,22 +1,25 @@
 import "../../../components/apps/crc32.in"
 
-extern c fn in_bytes16_crc32fast_hash(first: Int, second: Int, count: Int) -> Int;
+extern c fn in_buffer_crc32fast_hash(address: Int, capacity: Int, count: Int) -> Int;
 extern c fn malloc(bytes: Int) -> Int;
 extern c fn free(ptr: Int) -> void;
 
 fn main() -> Int {
-  let buf = malloc(16);
+  let buf = malloc(24);
   if buf == 0 { return 1; }
   store64(buf, 7);
   store64(buf + 8, 11);
+  store64(buf + 16, 24);
   let count = 0;
-  while count <= 16 {
-    if crc32(buf, count) != in_bytes16_crc32fast_hash(7, 11, count) {
+  while count <= 24 {
+    if crc32(buf, count) != in_buffer_crc32fast_hash(buf, 24, count) {
       free(buf);
       return count + 2;
     }
     count += 1;
   }
+  let expected = in_buffer_crc32fast_hash(buf, 24, 24);
   free(buf);
+  if expected != 1734147188 { return 27; }
   return 0;
 }
