@@ -47,14 +47,17 @@ with (out/'compile.log').open('w') as log:
         subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=180)
     subprocess.run(['python3',str(root/'scripts/pack-sci-image.py'),str(out/'kernel.bin'),str(out/'combined.bin'),f'254:{out}/counter.sci',f'255:{out}/allocation.sci'],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=60)
 kernel=(out/'kernel.bin').read_bytes()
-received=bytearray();serial=None
-with (out/'qemu.log').open('w') as qlog:
-    path=out/'serial.sock'
-    qemu=subprocess.Popen(['qemu-system-x86_64','-kernel',str(out/'combined.bin'),'-m','512M','-cpu',a.cpu,'-display','none','-no-reboot','-serial',f'unix:{path},server=on,wait=on'],stdout=qlog,stderr=subprocess.STDOUT)
+received=bytearray()
+# Connect before launch. A busy host can take longer to start QEMU than to
+# run the guest, and a filesystem socket also limits the output path length.
+serial,guest=socket.socketpair()
+with serial,guest,(out/'qemu.log').open('w') as qlog:
+    qemu=subprocess.Popen(['qemu-system-x86_64','-kernel',str(out/'combined.bin'),'-m','512M','-cpu',a.cpu,'-display','none','-no-reboot',
+                           '-chardev',f'socket,id=guest,fd={guest.fileno()}','-serial','chardev:guest'],
+                          pass_fds=(guest.fileno(),),stdout=qlog,stderr=subprocess.STDOUT)
     try:
-        deadline=time.monotonic()+10
-        while not path.exists() and qemu.poll() is None and time.monotonic()<deadline:time.sleep(.02)
-        serial=socket.socket(socket.AF_UNIX);serial.settimeout(.2);serial.connect(str(path))
+        guest.close()
+        serial.settimeout(.2)
         deadline=time.monotonic()+90
         while b'space interactive shell' not in received and time.monotonic()<deadline:
             try:
@@ -85,7 +88,6 @@ with (out/'qemu.log').open('w') as qlog:
         print(f'PASS: retained SCI ownership and independent instance globals; {out}')
     finally:
         (out/'serial.log').write_bytes(received)
-        if serial:serial.close()
         qemu.terminate()
         try:qemu.wait(timeout=3)
         except subprocess.TimeoutExpired:qemu.kill();qemu.wait()

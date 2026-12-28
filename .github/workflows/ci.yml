@@ -64,6 +64,7 @@ jobs:
         python3 scripts/check-spdp-page-frames.py --in "$IN_BIN"
         python3 scripts/check-spdp-lifetime.py --in "$IN_BIN"
         python3 scripts/check-sci-resume.py --in "$IN_BIN"
+        python3 scripts/check-native-retained.py --in "$IN_BIN" --out /tmp/space-native-retained-ci
         python3 scripts/check-sci-import-bounds.py --in "$IN_BIN"
         python3 scripts/check-sci-negative.py --in "$IN_BIN"
         python3 scripts/check-component-graph.py --in "$IN_BIN"
