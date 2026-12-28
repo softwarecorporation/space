@@ -6,4 +6,5 @@ dependencies:
     kind: rust
     version: =1.5.0
     build:
+      default-features: false
       bytes-u32: hash

@@ -14,6 +14,8 @@ p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('--in', dest='compiler', required=True)
 p.add_argument('--out', type=Path, required=True)
 p.add_argument('--cpu', choices=['qemu64','max'], default='qemu64')
+p.add_argument('--rust-checksum', action='store_true',
+               help='link crc32fast into the test kernel and compute the reference in QEMU')
 a = p.parse_args()
 out = a.out.resolve()
 if out.exists() and any(out.iterdir()):
@@ -22,7 +24,17 @@ out.mkdir(parents=True, exist_ok=True)
 source = (root/'kernel/kernel-root.in').read_text()
 source = re.sub(r'import "\.\./([^"]+)"', lambda m: 'import '+json.dumps(str(root/m.group(1))), source)
 assert source.count('  shell(port)') == 1
-source = source.replace('  shell(port)', '  retained-contract-run(port)\n  shell(port)')
+check = '  retained-contract-run(port,1734147188)'
+if a.rust_checksum:
+    package = root/'fixtures/runtime-failure/checksum'
+    (out/'inauguration.package').write_bytes((package/'inauguration.package').read_bytes())
+    source = 'import '+json.dumps(str(package/'reference.in'))+'\n'+source
+    check = '''  let reference = runtime-instance-checksum(alloc(24))
+  serial-write-cstr(port,"retained-contract: crc32fast ")
+  serial-write-dec-wide(port,reference)
+  serial-nl(port)
+  retained-contract-run(port,reference)'''
+source = source.replace('  shell(port)', check+'\n  shell(port)')
 source = 'import '+json.dumps(str(root/'fixtures/runtime-failure/retained-contract.in'))+'\n'+source
 (out/'kernel.in').write_text(source)
 with (out/'compile.log').open('w') as log:
@@ -49,17 +61,21 @@ with (out/'qemu.log').open('w') as qlog:
                 block=serial.recv(65536)
                 if not block:break
                 received.extend(block)
-                if b'nanokernel fault handler halting' in received or b'PANIC' in received:break
+                if b'nanokernel fault handler halting' in received or (b'PANIC:' in received and b'\n' in received.split(b'PANIC:',1)[1]):break
             except socket.timeout:
                 if qemu.poll() is not None:break
         text=received.decode(errors='replace')
         assert 'retained-contract: private globals generation stale denial varied close order and stable resources PASS' in text,text
         assert 'space interactive shell' in text,text
+        if a.rust_checksum:
+            assert 'retained-contract: crc32fast 1734147188' in text.splitlines(),text
         serial.sendall(b'halt\n')
-        cycles=len(re.findall(r'retained-contract: cycle [0-9]+',text))
-        assert cycles==70,cycles
+        completed=[int(n) for n in re.findall(r'retained-contract: cycle ([0-9]+)',text)]
+        assert completed==list(range(1,71)),completed
+        cycles=len(completed)
         report={'status':'passed','cycles':cycles,'initial_activations':5*cycles,'resumed_activations':8*cycles,
                 'heap_reads_after_resume':cycles,
+                'checksum_reference':'crc32fast in guest kernel' if a.rust_checksum else 'known CRC-32',
                 'quota_aborts':2*cycles,'initial_entry_aborts':cycles,'resumed_entry_aborts':cycles,
                 'initial_abort_no_handle':True,'initial_abort_exact_cap_domain_bytes':True,'initial_abort_peer_survives':True,'next_valid_same_image_fresh':True,'resumed_allocator_context':True,'source_images_byte_identical':True,'same_image_private_globals':True,'stale_generation_denied':True,'resource_invariants':['free-frame count','heap high water','domain count','capability count','object arena','exports','clone ownership'],'compiler':a.compiler,'compiler_sha256':hashlib.sha256(Path(a.compiler).read_bytes()).hexdigest(),'kernel_sha256':hashlib.sha256(kernel).hexdigest(),'image_sha256':hashlib.sha256((out/'combined.bin').read_bytes()).hexdigest()}
         (out/'report.json').write_text(json.dumps(report,indent=2)+'\n')

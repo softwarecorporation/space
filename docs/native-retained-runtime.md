@@ -55,9 +55,28 @@ state after warmup. Run `scripts/check-native-retained.py --in /path/to/in --out
 /new/output` to repeat it. GUI close/fence integration and its actual product
 session stress are a further gate, owned by the GUI supervisor.
 
-With an Inauguration build that provides `in_buffer_crc32fast_hash`, run
-`in build --path fixtures/runtime-failure/checksum --out /tmp/checksum` and
-then `/tmp/checksum`. The host passes one initialized buffer to the `sum`
-app's `.in` routine and Rust's `crc32fast`. Exit 0 means they agree on all
-25 prefixes, including the empty slice, and the full 24 bytes match the
-guest's expected result of 1734147188. The Rust crate runs only on the host.
+## Compare the guest with Rust
+
+The optional `--rust-checksum` check links `crc32fast` 1.5.0 into the test
+kernel with Cargo's default features disabled. Before the first cycle the
+kernel runs the [same reference](../fixtures/runtime-failure/checksum/reference.in)
+as the host. It checks the `sum` app's `.in` routine against Rust on each
+prefix from 0 through 24 bytes. The serial log must contain
+`retained-contract: crc32fast 1734147188` and cycles 1 through 70 in order.
+Each resumed SCI computes its own CRC from its private heap. Neither SCI
+links Rust or receives a new import. The default check still needs no Cargo.
+
+Use an Inauguration compiler that supports `bytes-u32` buffer bindings and
+`build.default-features`. The guest build needs the `x86_64-unknown-none`
+Rust target, GNU `ld` with `elf_x86_64` support and GNU `objcopy` on `PATH`.
+Use an empty output directory for each run.
+
+```sh
+"$IN" build --path fixtures/runtime-failure/checksum --out /tmp/checksum
+/tmp/checksum
+python3 scripts/check-native-retained.py --in "$IN" --rust-checksum --out /tmp/retained-rust
+```
+
+On `qemu64` both modes passed and emitted byte-identical SCI payloads.
+As a negative control, passing only 16 bytes to Rust for the 17-byte prefix
+made the host exit 19 and the kernel report −19 and halt before cycle 1.
