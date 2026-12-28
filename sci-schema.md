@@ -182,7 +182,12 @@ denied (`SCI: DENIED unresolved import ...`) and boot continues — see
 
 That gate packs a separate [consumer](components/guests/dyn-consumer.in) in
 the test image's calculator slot. `runapp calc` calls the boot module's
-`dyn-mod-entry` and returns its result plus one. The consumer explicitly
+`dyn-mod-entry` and returns its result plus one (`0xda`). Before returning,
+the consumer calls the same provider's `dyn-mod-fold(acc, byte)` twice. Each
+call returns `acc * 33 + byte`. Starting with `0x100000001`, the consumer folds
+`0x41` into the seed and `0x62` into the first result. The gate checks both
+printed values (`0x2100000062`, `0x44100000d04`) so swapped arguments, a stale
+return or truncation to 32 bits cannot pass. The consumer explicitly
 imports `libspace` because the loader maps direct providers, not their
 transitive dependencies. Rejecting the boot module's grants leaves its
 export unavailable: the same consumer fails before entry and the shell

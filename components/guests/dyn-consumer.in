@@ -18,10 +18,20 @@ interface DebugConsole {
 }
 
 interrupt fn dyn-mod-entry(cap-info: Int) -> Int {}
+interrupt fn dyn-mod-fold(acc: Int, byte: Int) -> Int {}
 interrupt fn lib-write(port: Int, addr: Int) -> void {}
+interrupt fn lib-write-hex(port: Int, value: Int) -> void {}
 
 fn app-calc-entry(cap-info: Int) -> Int {
   // Shared code runs in this domain, so import libspace here as well.
   lib-write(0x3F8, "consumer: calling dynmod\n")
-  return dyn-mod-entry(cap-info) + 1
+  let marker = dyn-mod-entry(cap-info)
+  let first = dyn-mod-fold(0x100000001, 0x41)
+  let second = dyn-mod-fold(first, 0x62)
+  lib-write(0x3F8, "consumer: fold 0x")
+  lib-write-hex(0x3F8, first)
+  lib-write(0x3F8, " 0x")
+  lib-write-hex(0x3F8, second)
+  lib-write(0x3F8, "\n")
+  return marker + 1
 }

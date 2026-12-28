@@ -119,6 +119,7 @@ for marker in \
   "SCI: bound 7 imports" \
   "dynmod: kernel services bound, marker 0x00000000000000d9" \
   "consumer: calling dynmod" \
+  "consumer: fold 0x0000002100000062 0x0000044100000d04" \
   "runapp: app-calc returned 0x00000000000000da"; do
   grep -qF "$marker" "$SERIAL" || { echo "MISSING: $marker" >&2; exit 1; }
 done
