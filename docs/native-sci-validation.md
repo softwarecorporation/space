@@ -37,12 +37,19 @@ images. Guarded loads independently detect reads outside the supplied extent.
 Cases include truncated headers, negative and excessive counts, arithmetic/range
 limits, overlapping tables and import patches, empty/unterminated/oversized
 names, invalid opcodes, metadata-target exports and valid zero-table images.
+The paired order cases cover adjacent tables and tables with an eight-byte
+gap. A single empty table can still bound the payload: the suite checks
+whether its offset cuts through an export target or an import instruction.
 All three profiles return the expected acceptance result without an out-of-extent
 read. This first result is an owning-function proof. Subsequent actual loader
 integration is recorded below.
 
 `bash scripts/check-dynamic-modules.sh` boots a compiler-emitted provider and
-consumer in QEMU. The provider prints `0xd9` and `runapp calc` returns `0xda`.
+two consumers in QEMU. The provider prints `0xd9` and `runapp calc` returns `0xda`.
+`runapp sysinfo` uses the [cross-page data consumer](../components/guests/dyn-data-consumer.in)
+to check non-overlapping and overlapping copies, both comparison directions
+and an imported byte fold. Its two printed folds differ after one byte changes.
+Their XOR is the command result, `0x88c9071d9`.
 The order test moves both intact tables and updates their offsets in the packed
 provider, preserving grants, names, targets and call sites. Before the order
 check, this image also returned `0xda`. Boot discovery now skips the provider,
@@ -51,10 +58,11 @@ and the shell still accepts `halt`. This tests the native boot path, not the
 legacy raw-address helpers.
 
 All five denial boots must reach the shell and acknowledge `halt` without
-starting the provider or consumer. The unresolved-service image has no
-consumer. In the other four images, `runapp calc` must report the missing
-provider import and return `0xffffffffffffffff`. A bad entry, bad magic or
-reversed tables must also prevent `SCI: loading dynmod`.
+starting the provider or either consumer. The unresolved-service image has no
+consumers. In the other four images, `runapp calc` and `runapp sysinfo` must
+report their respective missing imports (`dyn-mod-entry` and `dyn-mod-fold-bytes`)
+and return `0xffffffffffffffff`. A bad entry, bad magic or reversed tables
+must also prevent `SCI: loading dynmod`.
 
 Set `QEMU_STARTUP_TIMEOUT` to change the host's 300-second wait for QEMU's
 pidfile. After startup each boot has 40 seconds to reach the shell, and each
