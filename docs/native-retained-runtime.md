@@ -64,6 +64,17 @@ state after warmup. Run `scripts/check-native-retained.py --in /path/to/in --out
 /new/output` to repeat it. GUI close/fence integration and its actual product
 session stress are a further gate, owned by the GUI supervisor.
 
+The checker requires one recovery line immediately before each numbered cycle
+in the retained event stream, then the final PASS and shell greeting. It rejects
+missing, duplicate and out-of-order events even under `python3 -O`. In
+`report.json`, `cycles` and `cumulative_quota_recoveries` count serial events.
+`derived_from_cycles` lists the totals calculated from the fixture's fixed
+entry and abort counts per cycle.
+
+The host has 300 seconds to start QEMU before the 90-second guest deadline
+begins. On a slow host, set `QEMU_STARTUP_TIMEOUT` to the number of seconds
+to wait for QEMU's pidfile. This does not extend the guest deadline.
+
 ## Compare the guest with Rust
 
 The optional `--rust-checksum` check links `crc32fast` 1.5.0 into the test
