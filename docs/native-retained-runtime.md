@@ -100,8 +100,9 @@ as the host. It checks the `sum` app's `.in` routine against Rust on each
 prefix from 0 through 24 bytes. The serial log must contain
 `retained-contract: crc32fast 1734147188` and cycles 1 through 70 in order.
 The recovered allocator computes the 24-byte CRC from its private heap.
-Native CI runs the default guest first, then the checksum guest, and compares
-`counter.sci` and `allocation.sci` byte for byte. Only the kernel links Rust.
+Native CI runs the default guest, builds and runs the host reference, then
+runs the checksum guest. It compares `counter.sci` and `allocation.sci`
+byte for byte across the two guest builds. Only the kernel links Rust there.
 The default check still needs no Cargo.
 
 Use an Inauguration compiler that supports `bytes-u32` buffer bindings and

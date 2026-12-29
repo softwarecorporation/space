@@ -24,7 +24,9 @@ turn trusted CPL0 SCI applications into isolated processes. Capability/name
 binding, displacement range, provider lifetime and optional GUI profile admission
 remain separate loader responsibilities.
 
-The first proof executes 63 cases in default, lean and harden compiler profiles:
+Native CI runs 65 format cases plus the seven SCI files from the successful
+dynamic-module boot in each of the default, lean and harden compiler profiles.
+To check a different image, pass its path after `--artifacts`:
 
 ```sh
 python3 scripts/check-sci-validation.py --in /path/to/in \
