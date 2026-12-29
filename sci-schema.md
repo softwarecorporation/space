@@ -75,6 +75,9 @@ Sections in order: manifest (64 B), code, pad, data, export table, import
 table, name strings. When both tables are nonempty, the import table must
 start at or after the end of the export table. The bounded loader rejects
 reversed tables even if their records are otherwise valid and disjoint.
+An empty table may use offset zero or an offset from 64 through the image
+size. The first nonzero table offset ends the payload, even when the table
+is empty. The payload must contain at least one byte.
 Each table entry is 16 bytes:
 
 - **Export**: `[name image offset][code offset]` — the exported symbol's
@@ -203,6 +206,15 @@ transitive dependencies. Rejecting the boot module's grants leaves its
 export unavailable: the same consumer fails before entry and the shell
 still accepts `halt`. This tests binding in the caller's domain, not CPL3
 isolation or a change to the shipped calculator.
+
+The same gate uses the serial sysinfo slot (kind 19) for a second
+[consumer](components/guests/dyn-data-consumer.in). It calls `appapi` to
+locate its heap, the kernel to move and compare 12 bytes across page edges,
+the boot module to fold them, and `libspace` to print the two results.
+The copy must preserve both guard bytes and the fold, including when the
+ranges overlap. Flipping bits in byte five must change the fold from
+`0x1befd195863acf80` to `0x1befd19d0aaabe59`. The test image alone uses
+this slot for the consumer.
 
 ### Desktop window images
 

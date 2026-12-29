@@ -29,6 +29,13 @@ def add(name,data,expected=0,available=None):cases.append((name,bytes(data),expe
 add('valid-v2',image(),1)
 b=image();b[80:112]=b[96:112]+b[80:96];put(b,40,96);put(b,56,80)
 add('imports-before-exports',b)
+# Non-adjacent nonempty tables (8-byte gap at 96..104): ordered passes, reversed fails.
+b=image();b[96:144]=bytes(48);put(b,40,80);put(b,56,104)
+put(b,80,120);put(b,88,0);put(b,104,126);put(b,112,8)
+b[120:126]=b'entry\0';b[126:137]=b'serial-put\0'
+add('exports-before-imports-gap',b,1)
+r=bytearray(b);r[80:96]=b[104:120];r[104:120]=b[80:96];put(r,40,104);put(r,56,80)
+add('imports-before-exports-gap',r)
 v1=bytearray(40)
 for offset,value in enumerate([0x5343490000000001,0,0x48000020,40]):put(v1,offset*8,value)
 v1[32]=0xc3;add('valid-v1',v1,1)
@@ -55,6 +62,19 @@ for count,expected in [(255,1),(256,0)]:
 b=bytearray(72)
 for offset,value in enumerate([0x5343490000000002,0,0x48000040,72,0,0,0,0]):put(b,offset*8,value)
 b[64]=0xc3;add('valid-zero-tables',b,1)
+# Single-empty-table header offset and payload-end boundary controls.
+for label,offset,expected in [
+ ('negative',-1,0),('zero',0,1),('in-header-1',1,0),('in-header-63',63,0),
+ ('at-header-end',64,0),('before-exports',72,1),('at-export-end',96,1),
+ ('at-size',144,1),('past-size',145,0)]:
+ b=image();put(b,48,0);put(b,56,offset);add('exports-only-import-'+label,b,expected)
+for label,offset,expected in [('zero-keeps-target',0,1),('before-exports-cuts-target',72,0)]:
+ b=image();put(b,48,0);put(b,56,offset);put(b,88,8);add('exports-only-import-'+label,b,expected)
+for label,offset,expected in [
+ ('negative',-1,0),('zero',0,1),('in-header-1',1,0),('in-header-63',63,0),
+ ('at-header-end',64,0),('cuts-import-site',72,0),('before-imports',80,1),
+ ('at-import-table',96,1),('after-imports-at-size',144,1),('past-size',145,0)]:
+ b=image();put(b,32,0);put(b,40,offset);add('imports-only-export-'+label,b,expected)
 artifacts=[]
 for path in a.artifacts:
  data=path.read_bytes();add('compiler-'+path.name,data,1)

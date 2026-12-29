@@ -43,6 +43,16 @@ fn dyn-mod-fold(acc: Int, byte: Int) -> Int {
   return acc * 33 + byte
 }
 
+fn dyn-mod-fold-bytes(buf: Int, len: Int, seed: Int) -> Int {
+  let acc = seed
+  let i = 0
+  while i < len {
+    acc = dyn-mod-fold(acc & 0x00FFFFFFFFFFFFFF, load8(buf + i))
+    i = i + 1
+  }
+  return acc
+}
+
 fn dyn-mod-entry(cap-info: Int) -> Int {
   let port = COM1
   serial-write-cstr(port, "dynmod: kernel services bound, marker 0x")

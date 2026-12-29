@@ -11,9 +11,19 @@ interface DebugConsole { fn write(msg:String)->void }
 interface RetainedEntry { fn retained-entry(info:Int)->Int }
 interrupt fn malloc(size:Int)->Int{}
 interrupt fn calloc(n:Int,size:Int)->Int{}
+interrupt fn realloc(pointer:Int,size:Int)->Int{}
+interrupt fn free(pointer:Int)->void{}
 interrupt fn abort()->void{}
 var retained-calls:Int=0
 var retained-values:Int=0
+var retained-scratch:Int=0
+var retained-second:Int=0
+var retained-third:Int=0
+// The second byte distinguishes the three normal-release arguments.
+const REUSE = 101  // reuse
+const HOLD = 104   // rhold
+const PEER = 112   // rpeer
+
 fn retained-entry(info:Int)->Int{
  retained-calls=retained-calls+1;
  // Exercise the same quota failure on initial entry or after a valid resume.
@@ -29,6 +39,92 @@ fn retained-entry(info:Int)->Int{
   }
   store64(block,retained-calls);
   return load64(block);
+ }
+ if args!=0 && load8(args)==114{
+  let mode=load8(args+1);
+  if mode==PEER{
+   if retained-calls==2{
+    let values=calloc(3,8);
+    if values==0 || load64(values)!=0 || load64(values+8)!=0 || load64(values+16)!=0{return -19;}
+    store64(values,13);store64(values+8,17);store64(values+16,29);
+    retained-values=values;
+    return load64(values)+load64(values+8)+load64(values+16);
+   }
+   if retained-calls==3{
+    if retained-values==0 || load64(retained-values)!=13 || load64(retained-values+8)!=17 || load64(retained-values+16)!=29{return -20;}
+    let grown=realloc(retained-values,32);
+    if grown==0 || load64(grown)!=13 || load64(grown+8)!=17 || load64(grown+16)!=29{return -21;}
+    store64(grown+24,31);
+    retained-values=grown;
+    return load64(grown)+load64(grown+8)+load64(grown+16)+load64(grown+24);
+   }
+   if retained-calls==4{
+    if retained-values==0 || load64(retained-values)!=13 || load64(retained-values+8)!=17 || load64(retained-values+16)!=29 || load64(retained-values+24)!=31{return -22;}
+    let shrunk=realloc(retained-values,16);
+    if shrunk==0 || load64(shrunk)!=13 || load64(shrunk+8)!=17{return -23;}
+    retained-values=shrunk;
+    return load64(shrunk)+load64(shrunk+8);
+   }
+   return -24;
+  }
+  if mode!=REUSE && mode!=HOLD{return -27;}
+  if retained-calls==2{
+   let values=calloc(2,8);
+   if values==0 || load64(values)!=0 || load64(values+8)!=0{return -1;}
+   store64(values,7);store64(values+8,11);
+   retained-values=values;
+   // The small live buffer leaves room for three 512 KiB charges, not four.
+   let b0=malloc(0x80000 - 24);
+   let b1=malloc(0x80000 - 24);
+   let b2=malloc(0x80000 - 24);
+   if b0==0 || b1==0 || b2==0{return -2;}
+   store64(b0,101);store64(b0 + 0x80000 - 32,1001);
+   store64(b1,202);store64(b1 + 0x80000 - 32,2002);
+   store64(b2,303);store64(b2 + 0x80000 - 32,3003);
+   retained-scratch=b0;retained-second=b1;retained-third=b2;
+   if malloc(0x80000 - 24)!=0{return -3;}
+   return load64(values)+load64(values+8);
+  }
+  if retained-calls==3{
+   if retained-values==0 || retained-scratch==0 || retained-second==0 || retained-third==0{return -4;}
+   if load64(retained-values)!=7 || load64(retained-values+8)!=11{return -5;}
+   if load64(retained-scratch)!=101 || load64(retained-scratch + 0x80000 - 32)!=1001{return -6;}
+   if load64(retained-second)!=202 || load64(retained-second + 0x80000 - 32)!=2002{return -7;}
+   if load64(retained-third)!=303 || load64(retained-third + 0x80000 - 32)!=3003{return -8;}
+   free(retained-scratch);free(retained-scratch);free(0);free(1);
+   if realloc(retained-scratch,16)!=0{return -26;}
+   let grown=realloc(retained-values,24);
+   if grown==0 || load64(grown)!=7 || load64(grown+8)!=11{return -9;}
+   if realloc(grown,0x200001)!=0 || realloc(1,16)!=0{return -10;}
+   if load64(grown)!=7 || load64(grown+8)!=11{return -11;}
+   store64(grown+16,24);
+   retained-values=grown;
+   let reused=0;
+   if mode==HOLD{reused=realloc(0,0x80000 - 24);}else{reused=malloc(0x80000 - 24);}
+   if reused==0{return -12;}
+   store64(reused,404);store64(reused + 0x80000 - 32,4004);
+   retained-scratch=reused;
+   if malloc(0x80000 - 24)!=0{return -13;}
+   return load64(grown)+load64(grown+8)+load64(grown+16);
+  }
+  if retained-calls==4{
+   if load64(retained-scratch)!=404 || load64(retained-scratch + 0x80000 - 32)!=4004{return -14;}
+   if load64(retained-second)!=202 || load64(retained-second + 0x80000 - 32)!=2002{return -15;}
+   if load64(retained-third)!=303 || load64(retained-third + 0x80000 - 32)!=3003{return -16;}
+   let digest=crc32(retained-values,24);
+   free(retained-scratch);free(retained-second);free(retained-third);
+   retained-scratch=0;retained-second=0;retained-third=0;
+   if mode==REUSE{
+    if realloc(retained-values,0)!=0 || realloc(retained-values,16)!=0{return -17;}
+    retained-values=0;
+   }
+   return digest;
+  }
+  if retained-calls==5 && mode==HOLD{
+   if retained-values==0{return -18;}
+   return crc32(retained-values,24);
+  }
+  return -25;
  }
  if retained-calls==3{
   if retained-values==0{return -1;}

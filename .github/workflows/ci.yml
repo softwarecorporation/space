@@ -65,6 +65,8 @@ jobs:
         python3 scripts/check-spdp-lifetime.py --in "$IN_BIN"
         python3 scripts/check-sci-resume.py --in "$IN_BIN"
         python3 scripts/check-native-retained.py --in "$IN_BIN" --out /tmp/space-native-retained-ci
+        "$IN_BIN" build --path fixtures/runtime-failure/checksum --out /tmp/space-checksum-ci
+        /tmp/space-checksum-ci
         rustup target add x86_64-unknown-none
         python3 scripts/check-native-retained.py --in "$IN_BIN" --rust-checksum --out /tmp/space-native-retained-rust-ci
         cmp /tmp/space-native-retained-ci/counter.sci /tmp/space-native-retained-rust-ci/counter.sci
@@ -95,6 +97,7 @@ jobs:
         BZIP2_DIR=/tmp/space-bzip2 MQUICKJS_DIR=/tmp/space-mquickjs IN="$IN_BIN" KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-personalities.sh
         IN="$IN_BIN" KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-runtime-components.sh
         IN="$IN_BIN" BUILD_DIR=/tmp/space-dynmod-ci bash scripts/check-dynamic-modules.sh
+        python3 scripts/check-sci-validation.py --in "$IN_BIN" --out /tmp/space-sci-validation-ci --artifacts /tmp/space-dynmod-ci/{dynmod,consumer,data-consumer,appapi,libspace,user-echo,user-hello}.sci
         IN="$IN_BIN" BUILD_DIR=/tmp/space-user-sci-ci bash scripts/check-user-sci.sh
         IN="$IN_BIN" BUILD_DIR=/tmp/space-images-ci bash scripts/check-image-variants.sh
         IN="$IN_BIN" BUILD_DIR=/tmp/space-images-ci bash scripts/check-window-isolation.sh

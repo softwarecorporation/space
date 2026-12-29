@@ -43,7 +43,9 @@ struct.pack_into("<Q", badcap, 8, 0xFF)
 (build / "dyn-badcap.sci").write_bytes(badcap)
 subprocess.run(
     [sys.executable, packer, str(build / "kernel.bin"), str(build / "deny-cap.bin"),
-     f"7:{build / 'libspace.sci'}", f"8:{build / 'dyn-badcap.sci'}", f"9:{build / 'consumer.sci'}"],
+     f"7:{build / 'libspace.sci'}", f"14:{build / 'appapi.sci'}",
+     f"8:{build / 'dyn-badcap.sci'}", f"9:{build / 'consumer.sci'}",
+     f"19:{build / 'data-consumer.sci'}"],
     check=True, stdout=subprocess.DEVNULL,
 )
 
@@ -128,6 +130,8 @@ boot_image() (
   if [[ "$3" != deny ]]; then
     echo "runapp calc" >&3
     wait_for 'runapp: app-calc returned' 10
+    echo "runapp sysinfo" >&3
+    wait_for 'runapp: app-sysinfo returned' 10
   fi
   echo "halt" >&3
   wait_for 'halting on request' 10
@@ -144,11 +148,14 @@ boot_image "$BUILD_DIR/deny-order.bin" "$DENY_ORDER" denyorder
 
 for marker in \
   "SCI: library registered at 0x000000003f000040" \
+  "SCI: library registered at 0x000000003e000040" \
   "SCI: bound 7 imports" \
   "dynmod: kernel services bound, marker 0x00000000000000d9" \
   "consumer: calling dynmod" \
   "consumer: fold 0x0000002100000062 0x0000044100000d04" \
-  "runapp: app-calc returned 0x00000000000000da"; do
+  "runapp: app-calc returned 0x00000000000000da" \
+  "data-consumer: crosspage 0x1befd195863acf80 0x1befd19d0aaabe59" \
+  "runapp: app-sysinfo returned 0x000000088c9071d9"; do
   grep -qF "$marker" "$SERIAL" || { echo "MISSING: $marker" >&2; exit 1; }
 done
 
@@ -163,7 +170,7 @@ grep -qF "SCI: DENIED undeclared cap 0x00000000000000fe" "$DENY_CAP" \
   || { echo "MISSING: undeclared-cap deny" >&2; exit 1; }
 
 for log in "$DENY" "$DENY_CAP" "$DENY_ENTRY" "$DENY_MAGIC" "$DENY_CALL" "$DENY_ORDER"; do
-  if grep -qE 'SCI: starting (dynmod|app-calc)|SCI: dynmod thread|dynmod: kernel services bound|consumer: ' "$log"; then
+  if grep -qE 'SCI: starting (dynmod|app-calc|app-sysinfo)|SCI: dynmod thread|dynmod: kernel services bound|consumer: |data-consumer: ' "$log"; then
     echo "FAIL: provider or consumer started in $log" >&2; exit 1
   fi
 
@@ -173,6 +180,10 @@ for log in "$DENY" "$DENY_CAP" "$DENY_ENTRY" "$DENY_MAGIC" "$DENY_CALL" "$DENY_O
     || { echo "MISSING: consumer denial in $log" >&2; exit 1; }
   grep -qF 'runapp: app-calc returned 0xffffffffffffffff' "$log" \
     || { echo "MISSING: failed consumer result in $log" >&2; exit 1; }
+  grep -qF 'SCI: DENIED unresolved import dyn-mod-fold-bytes' "$log" \
+    || { echo "MISSING: data-consumer denial in $log" >&2; exit 1; }
+  grep -qF 'runapp: app-sysinfo returned 0xffffffffffffffff' "$log" \
+    || { echo "MISSING: failed data-consumer result in $log" >&2; exit 1; }
 done
 
 # The boot reader rejects malformed images before the loader sees them.

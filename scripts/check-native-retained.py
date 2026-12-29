@@ -58,6 +58,26 @@ received=bytearray()
 # run the guest, and a filesystem socket also limits the output path length.
 serial,guest=socket.socketpair()
 pidfile = out/'qemu.pid'
+
+def receive_until(pattern, seconds, event):
+    start = len(received)
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        try:
+            block = serial.recv(65536)
+        except socket.timeout:
+            if qemu.poll() is not None:
+                break
+            continue
+        if not block:
+            break
+        received.extend(block)
+        if b'nanokernel fault handler halting' in received or re.search(rb'PANIC:.*\n', received):
+            raise SystemExit(f'guest fault before {event}; see {out / "serial.log"}')
+        if re.search(pattern, received[start:]):
+            return
+    raise SystemExit(f'missing {event}; see {out / "serial.log"}')
+
 with serial,guest,(out/'qemu.log').open('w') as qlog:
     qemu=subprocess.Popen(['qemu-system-x86_64','-kernel',str(out/'combined.bin'),'-m','512M','-cpu',a.cpu,'-display','none','-no-reboot',
                            '-pidfile',str(pidfile),'-chardev',f'socket,id=guest,fd={guest.fileno()}','-serial','chardev:guest'],
@@ -71,39 +91,32 @@ with serial,guest,(out/'qemu.log').open('w') as qlog:
                 raise SystemExit(f'QEMU did not start; see {out / "qemu.log"}')
             time.sleep(.1)
         serial.settimeout(.2)
-        deadline=time.monotonic()+90
-        while time.monotonic()<deadline:
-            try:
-                block=serial.recv(65536)
-                if not block:break
-                received.extend(block)
-                if b'nanokernel fault handler halting' in received or re.search(rb'PANIC:.*\n', received):
-                    raise SystemExit(f'guest fault; see {out / "serial.log"}')
-                if re.search(rb'space interactive shell.*\n', received):
-                    break
-            except socket.timeout:
-                if qemu.poll() is not None:break
+        receive_until(rb'space interactive shell.*\n', 90, 'shell greeting')
+        serial.sendall(b'halt\n')
+        receive_until(rb'halting on request', 20, 'halt acknowledgment')
         lines = received.decode(errors='replace').replace('\r\n', '\n').split('\n')
         transcript = [line for line in lines[:-1] if 'retained-contract:' in line or 'space interactive shell' in line]
         expected = ['retained-contract: crc32fast 1734147188'] if a.rust_checksum else []
         recovery = 'retained-contract: cumulative quota recovered 4'
+        reuse = 'retained-contract: allocator release reuse 1734147188'
         for cycle in range(1, 71):
-            expected.extend((recovery, f'retained-contract: cycle {cycle}'))
+            expected.extend((reuse, recovery, f'retained-contract: cycle {cycle}'))
         expected.extend(('retained-contract: private globals generation stale denial varied close order and stable resources PASS',
                          "space interactive shell -- type 'help'"))
         for index, (want, got) in enumerate(zip_longest(expected, transcript), 1):
             if got != want:
                 raise SystemExit(f'retained event {index}: expected {want!r}, got {got!r}; see {out / "serial.log"}')
-        serial.sendall(b'halt\n')
         cycles = sum(line.startswith('retained-contract: cycle ') for line in transcript)
-        derived = {'initial_activations':6*cycles,'resumed_activations':13*cycles,
-                   'heap_reads_after_resume':cycles,'quota_aborts':3*cycles,
+        derived = {'initial_activations':9*cycles,'resumed_activations':23*cycles,
+                   'heap_reads_after_resume':8*cycles,'normal_allocator_releases':3*cycles,
+                   'allocator_quota_reuses':2*cycles,'quota_aborts':3*cycles,
                    'initial_entry_aborts':cycles,'resumed_entry_aborts':2*cycles,
                    'oversize_aborts':2*cycles,'cumulative_quota_aborts':cycles}
         report={'status':'passed','cycles':cycles,'cumulative_quota_recoveries':transcript.count(recovery),
+                'allocator_release_reuses':transcript.count(reuse),'halt_acknowledged':True,
                 'derived_from_cycles':list(derived),**derived,
                 'checksum_reference':'crc32fast in guest kernel' if a.rust_checksum else 'known CRC-32',
-                'initial_abort_no_handle':True,'initial_abort_exact_cap_domain_bytes':True,'initial_abort_peer_survives':True,'next_valid_same_image_fresh':True,'resumed_allocator_context':True,'source_images_byte_identical':True,'same_image_private_globals':True,'stale_generation_denied':True,'resource_invariants':['free-frame count','heap high water','domain count','capability count','object arena','exports','clone ownership'],'compiler':a.compiler,'compiler_sha256':hashlib.sha256(Path(a.compiler).read_bytes()).hexdigest(),'kernel_sha256':hashlib.sha256(kernel).hexdigest(),'image_sha256':hashlib.sha256((out/'combined.bin').read_bytes()).hexdigest()}
+                'initial_abort_no_handle':True,'initial_abort_exact_cap_domain_bytes':True,'initial_abort_peer_survives':True,'next_valid_same_image_fresh':True,'resumed_allocator_context':True,'allocator_free_realloc_reuse':True,'normal_allocator_release_reuse':True,'concurrent_allocator_peers_isolated':True,'source_images_byte_identical':True,'same_image_private_globals':True,'stale_generation_denied':True,'resource_invariants':['free-frame count','heap high water','domain count','capability count','object arena','exports','clone ownership'],'compiler':a.compiler,'compiler_sha256':hashlib.sha256(Path(a.compiler).read_bytes()).hexdigest(),'kernel_sha256':hashlib.sha256(kernel).hexdigest(),'image_sha256':hashlib.sha256((out/'combined.bin').read_bytes()).hexdigest()}
         (out/'report.json').write_text(json.dumps(report,indent=2)+'\n')
         print(f'PASS: retained SCI ownership and independent instance globals; {out}')
     finally:
