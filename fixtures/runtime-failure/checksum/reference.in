@@ -1,0 +1,18 @@
+import "../../../components/apps/crc32.in"
+
+extern c fn in_buffer_crc32fast_hash(address: Int, capacity: Int, count: Int) -> Int;
+
+// The caller owns 24 writable bytes. Keep the test helper out of the SCI registry.
+fn runtime-instance-checksum(buf: Int) -> Int {
+  store64(buf, 7);
+  store64(buf + 8, 11);
+  store64(buf + 16, 24);
+  let count = 0;
+  let expected = 0;
+  while count <= 24 {
+    expected = in_buffer_crc32fast_hash(buf, 24, count);
+    if crc32(buf, count) != expected { return -2 - count; }
+    count += 1;
+  }
+  return expected;
+}

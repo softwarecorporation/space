@@ -10,7 +10,8 @@ legacy raw-address staging helpers: those require trusted valid backing and do
 not independently establish a readable extent.
 
 The bounded profile admits SCI v1/v2 images up to 2 MiB, with aligned virtual
-image ranges below 4 GiB. V2 checks both 16-byte record tables, disjoint metadata,
+image ranges below 4 GiB. V2 checks both 16-byte record tables in
+[export-before-import order](../sci-schema.md#v2-image-layout) when both are nonempty,
 bounded nonempty NUL-terminated names (255 bytes), export offsets into the payload,
 and five-byte `call rel32` import patches wholly inside the payload. Import patch
 sites cannot overlap. Counts are limited to 4096 exports and 512 imports; every
@@ -39,6 +40,25 @@ names, invalid opcodes, metadata-target exports and valid zero-table images.
 All three profiles return the expected acceptance result without an out-of-extent
 read. This first result is an owning-function proof. Subsequent actual loader
 integration is recorded below.
+
+`bash scripts/check-dynamic-modules.sh` boots a compiler-emitted provider and
+consumer in QEMU. The provider prints `0xd9` and `runapp calc` returns `0xda`.
+The order test moves both intact tables and updates their offsets in the packed
+provider, preserving grants, names, targets and call sites. Before the order
+check, this image also returned `0xda`. Boot discovery now skips the provider,
+the consumer reports `DENIED unresolved import dyn-mod-entry` before entry,
+and the shell still accepts `halt`. This tests the native boot path, not the
+legacy raw-address helpers.
+
+All five denial boots must reach the shell and acknowledge `halt` without
+starting the provider or consumer. The unresolved-service image has no
+consumer. In the other four images, `runapp calc` must report the missing
+provider import and return `0xffffffffffffffff`. A bad entry, bad magic or
+reversed tables must also prevent `SCI: loading dynmod`.
+
+Set `QEMU_STARTUP_TIMEOUT` to change the host's 300-second wait for QEMU's
+pidfile. After startup each boot has 40 seconds to reach the shell, and each
+command has 10 seconds to produce its response.
 
 `runtime-image-view.in` looks up extent by the exact boot image address; it does
 not retain a mutable "last size" when multiple images are live. The file edges

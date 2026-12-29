@@ -43,12 +43,63 @@ syscall translation and asynchronous volume lifetimes remain separate contracts.
 Retained clients publish no free-form exports; future retained service providers
 need explicit owned export leases before they can participate in that registry.
 
-The independent core check passed 70 cycles, 350 initial and 490 resumed
-activations. Each cycle tests a quota abort on initial entry and another
-after a successful allocation during resume, plus
-byte-identical comparison of both original boot images after every cycle. It
+The QEMU `qemu64` check requires 70 cycles. Each cycle includes six initial
+entries (five normal returns and one abort) and thirteen resumed entries
+(eleven normal returns and two aborts). Rejected calls do not enter the guest.
+
+The quota fixture keeps four allocations live across four resumes. Each
+524,264-byte payload costs 512 KiB with the 8-byte size and 16-byte channel
+headers. The fourth fits exactly in 2 MiB. The fifth identical request must
+fail and trigger abort 134. The kernel checks that the handle refuses another
+resume and releases it without an explicit retire. It then loads the same
+image with a fresh generation. On one resume the guest allocates three words
+(7, 11, 24) and returns 42. On the next it calls the `sum` app's CRC-32 routine on the
+same 24 bytes through a saved pointer. The expected result is 1734147188.
+Only then does the kernel print `retained-contract: cumulative quota recovered 4`.
+Each cycle also checks single-request oversize aborts on initial entry and
+after that read, and compares both original boot images byte for byte. It
 checks independent globals of simultaneous copies of the same image, interleaved close/reuse, continued peer execution,
 stale-generation refusal and stable frame/heap/domain/capability/object/export
 state after warmup. Run `scripts/check-native-retained.py --in /path/to/in --out
 /new/output` to repeat it. GUI close/fence integration and its actual product
 session stress are a further gate, owned by the GUI supervisor.
+
+The checker requires one recovery line immediately before each numbered cycle
+in the retained event stream, then the final PASS and shell greeting. It rejects
+missing, duplicate and out-of-order events even under `python3 -O`. In
+`report.json`, `cycles` and `cumulative_quota_recoveries` count serial events.
+`derived_from_cycles` lists the totals calculated from the fixture's fixed
+entry and abort counts per cycle.
+
+The host has 300 seconds to start QEMU before the 90-second guest deadline
+begins. On a slow host, set `QEMU_STARTUP_TIMEOUT` to the number of seconds
+to wait for QEMU's pidfile. This does not extend the guest deadline.
+
+## Compare the guest with Rust
+
+The `--rust-checksum` check links `crc32fast` 1.5.0 into the test
+kernel with Cargo's default features disabled. Before the first cycle the
+kernel runs the [same reference](../fixtures/runtime-failure/checksum/reference.in)
+as the host. It checks the `sum` app's `.in` routine against Rust on each
+prefix from 0 through 24 bytes. The serial log must contain
+`retained-contract: crc32fast 1734147188` and cycles 1 through 70 in order.
+The recovered allocator computes the 24-byte CRC from its private heap.
+Native CI runs the default guest first, then the checksum guest, and compares
+`counter.sci` and `allocation.sci` byte for byte. Only the kernel links Rust.
+The default check still needs no Cargo.
+
+Use an Inauguration compiler that supports `bytes-u32` buffer bindings and
+`build.default-features`. The guest build needs the `x86_64-unknown-none`
+Rust target, GNU `ld` with `elf_x86_64` support and GNU `objcopy` on `PATH`.
+Use an empty output directory for each run.
+
+```sh
+rustup target add x86_64-unknown-none
+"$IN" build --path fixtures/runtime-failure/checksum --out /tmp/checksum
+/tmp/checksum
+python3 scripts/check-native-retained.py --in "$IN" --rust-checksum --out /tmp/retained-rust
+```
+
+On `qemu64` both modes passed and emitted byte-identical SCI payloads.
+As a negative control, passing only 16 bytes to Rust for the 17-byte prefix
+made the host exit 19 and the kernel report −19 and halt before cycle 1.

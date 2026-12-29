@@ -11,8 +11,8 @@ jobs:
     uses: softwarecorporation/ci-recipes/.github/workflows/inauguration-ci.yml@40a181a4b2ed35f57d6352b92262931217b77894
     with:
       inauguration-path: inauguration
-      # Both builds need the x86_64 CPU intrinsics and hash-bound SCI page layout.
-      inauguration-ref: 17ea8b8f580f8775677c3ba51ce408e1a58fa4b1
+      # The checksum kernel needs caller buffers and no_std Cargo dependencies.
+      inauguration-ref: 77543da377f9afd335739d1842f095cb1c035a20
       install-deps: "nasm qemu-system-x86 llvm libxkbcommon-x11-0 python3-venv"
       build-command: bash scripts/select-kernel.sh /tmp/space-boot
       test-command: |
@@ -64,6 +64,11 @@ jobs:
         python3 scripts/check-spdp-page-frames.py --in "$IN_BIN"
         python3 scripts/check-spdp-lifetime.py --in "$IN_BIN"
         python3 scripts/check-sci-resume.py --in "$IN_BIN"
+        python3 scripts/check-native-retained.py --in "$IN_BIN" --out /tmp/space-native-retained-ci
+        rustup target add x86_64-unknown-none
+        python3 scripts/check-native-retained.py --in "$IN_BIN" --rust-checksum --out /tmp/space-native-retained-rust-ci
+        cmp /tmp/space-native-retained-ci/counter.sci /tmp/space-native-retained-rust-ci/counter.sci
+        cmp /tmp/space-native-retained-ci/allocation.sci /tmp/space-native-retained-rust-ci/allocation.sci
         python3 scripts/check-sci-import-bounds.py --in "$IN_BIN"
         python3 scripts/check-sci-negative.py --in "$IN_BIN"
         python3 scripts/check-component-graph.py --in "$IN_BIN"

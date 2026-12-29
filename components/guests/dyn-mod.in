@@ -39,6 +39,10 @@ fn serial-nl(port: Int) -> void {
 fn lib-put(port: Int, ch: Int) -> void {
 }
 
+fn dyn-mod-fold(acc: Int, byte: Int) -> Int {
+  return acc * 33 + byte
+}
+
 fn dyn-mod-entry(cap-info: Int) -> Int {
   let port = COM1
   serial-write-cstr(port, "dynmod: kernel services bound, marker 0x")
@@ -50,4 +54,3 @@ fn dyn-mod-entry(cap-info: Int) -> Int {
   serial-nl(port)
   return 0xD9
 }
-
