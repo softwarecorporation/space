@@ -33,6 +33,28 @@ python3 scripts/check-sci-validation.py --in /path/to/in \
   --out /tmp/sci-validation --artifacts /path/to/compiled.sci
 ```
 
+On macOS arm64, `--bootstrap` also runs the same cases on QEMU's AArch64
+`virt` machine. Use a source checkout of Inauguration with the native
+bootstrap gate and put `clang`, `ld.lld` and `qemu-system-aarch64` on `PATH`.
+Export `INAUGURATION_DIR` for that checkout and `IN` for its source-built CLI.
+From the Space root, run:
+
+```sh
+export BUILD_DIR="$(mktemp -d)"
+IN_BIN="$IN" bash "$INAUGURATION_DIR/scripts/check-native-bootstrap.sh" --out "$BUILD_DIR/compiler"
+bash scripts/check-dynamic-modules.sh
+python3 scripts/check-sci-validation.py --in "$IN" --bootstrap "$BUILD_DIR/compiler" \
+  --out "$BUILD_DIR/validation" --artifacts "$BUILD_DIR"/{dynmod,consumer,data-consumer,appapi,libspace,user-echo,user-hello}.sci
+```
+
+The stage-three `.in` compiler reads the unmodified validator plus a driver
+with no toolchain on its search path. The guest reads the bytes with native
+loads and prints one decision per case to the serial port. The host checks
+the exact sequence and final newline, and records the compiler and kernel
+hashes in `validation/report.json`. This checks the validator's decisions,
+not execution of x86 payloads on ARM. The three JIT runs still check every
+load against the trusted extent. The x86 boot below checks guest execution.
+
 `/tmp/space-sci-validation-first/report.json` records the exact tested source,
 compiler and real compiled artifacts, including readable calculator/editor
 images. Guarded loads independently detect reads outside the supplied extent.

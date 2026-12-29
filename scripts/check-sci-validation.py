@@ -12,10 +12,12 @@ p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--in',dest='compiler',type=Path,required=True)
 p.add_argument('--out',type=Path,required=True)
 p.add_argument('--artifacts',type=Path,nargs='*',default=[])
+p.add_argument('--bootstrap',type=Path,help='also run the native .in compiler output on AArch64 QEMU')
 a=p.parse_args();a.out=a.out.resolve();a.compiler=a.compiler.resolve()
 if a.out.exists() and any(a.out.iterdir()):p.error('--out must be new or empty')
 a.out.mkdir(parents=True,exist_ok=True)
-source=(ROOT/'components/sci-validate.in').read_text().replace('package space.kernel','')
+validator=(ROOT/'components/sci-validate.in').read_bytes()
+source=validator.decode().replace('package space.kernel','')
 def put(data,offset,value):struct.pack_into('<Q',data,offset,value&0xffffffffffffffff)
 def image():
  b=bytearray(144)
@@ -97,7 +99,7 @@ source+='''model-bad-read=0;model-reads=0;
  return 42;}
 '''
 fixture=a.out/'validation.in';fixture.write_text(source)
-report={'source_sha256':hashlib.sha256((ROOT/'components/sci-validate.in').read_bytes()).hexdigest(),'compiler_sha256':hashlib.sha256(a.compiler.read_bytes()).hexdigest(),'cases':[{'name':n,'expected':e,'available':v,'actual_bytes':len(d)} for n,d,e,v in cases],'artifacts':artifacts,'profiles':[]}
+report={'source_sha256':hashlib.sha256(validator).hexdigest(),'compiler_sha256':hashlib.sha256(a.compiler.read_bytes()).hexdigest(),'cases':[{'name':n,'expected':e,'available':v,'actual_bytes':len(d)} for n,d,e,v in cases],'artifacts':artifacts,'profiles':[]}
 for profile in ['default','lean','harden']:
  command=[str(a.compiler),'compile','--path',str(fixture),'--target','jit','--profile',profile,'--out',str(a.out/profile),'--json']
  result=subprocess.run(command,capture_output=True,text=True,timeout=120)
@@ -107,3 +109,88 @@ for profile in ['default','lean','harden']:
  (a.out/'report.json').write_text(json.dumps(report,indent=2)+'\n')
  if not passed:raise SystemExit('FAIL '+profile+': '+str(data.get('eval_result') or data.get('error')))
  print(f'PASS {profile}: {len(cases)} SCI cases; no reads outside trusted extent')
+
+if a.bootstrap:
+    # Keep the oracle on the host. The guest gets only the stride, extent and bytes.
+    with (a.out/'images.bin').open('wb') as images:
+        images.write(struct.pack('<Q',len(cases)))
+        for _,data,_,extent in cases:
+            padding = -len(data) % 8
+            images.write(struct.pack('<QQ',16+len(data)+padding,extent))
+            images.write(data)
+            images.write(b'\xa5'*padding)
+    program = validator + b'''
+extern c fn fixtures() -> Int;
+extern c fn uart(value: Int) -> Int;
+fn main() -> Int {
+  let p = fixtures()
+  let count = load64(p)
+  p = p + 8
+  while count > 0 {
+    let stride = load64(p)
+    let extent = load64(p + 8)
+    let valid = runtime-instance-image-valid(p + 16, extent)
+    if valid != 0 && valid != 1 { return 1 }
+    uart(48 + valid)
+    p = p + stride
+    count = count - 1
+  }
+  uart(10)
+  return 0
+}
+'''
+    bootstrap = a.bootstrap.resolve(strict=True)
+    (a.out/'guest.in').write_bytes(program)
+    with (a.out/'guest.s').open('wb') as assembly:
+        subprocess.run([bootstrap],env={'PATH':'/no-toolchain'},input=program,
+                       stdout=assembly,check=True,timeout=30)
+    # QEMU virt: set the stack in RAM, write PL011, then issue PSCI SYSTEM_OFF.
+    (a.out/'start.s').write_text('''
+.text
+.globl _start, _fixtures, _uart
+_start:
+  ldr x0, =0x47000000
+  mov sp, x0
+  bl _main
+  ldr x0, =0x84000008
+  hvc #0
+1: b 1b
+_uart:
+  mov x1, #0x09000000
+2: ldr w2, [x1, #24]
+  tbnz w2, #5, 2b
+  str w0, [x1]
+  ret
+_fixtures:
+  ldr x0, =images
+  ret
+.section .rodata
+.balign 8
+images:
+  .incbin "images.bin"
+''')
+    for name in ('start','guest'):
+        subprocess.run(['clang','--target=aarch64-none-elf','-c',name+'.s','-o',name+'.o'],
+                       cwd=a.out,check=True,timeout=30)
+    subprocess.run(['ld.lld','-m','aarch64elf','-Ttext=0x40080000','-e','_start',
+                    '--oformat=binary','start.o','guest.o','-o','kernel.bin'],
+                   cwd=a.out,check=True,timeout=30)
+    kernel = a.out/'kernel.bin'
+    if kernel.stat().st_size >= 0x47000000 - 0x40080000 - 0x100000:
+        raise SystemExit('FAIL bootstrap: images overlap the guest stack')
+    command = ['qemu-system-aarch64','-machine','virt','-cpu','cortex-a57','-m','128M',
+               '-nodefaults','-display','none','-monitor','none','-serial','stdio',
+               '-no-reboot','-kernel','kernel.bin']
+    serial = subprocess.run(command,cwd=a.out,stdout=subprocess.PIPE,timeout=30,check=True).stdout
+    (a.out/'serial.log').write_bytes(serial)
+    expected = bytes(48+answer for _,_,answer,_ in cases) + b'\n'
+    report['bootstrap'] = {'compiler_sha256':hashlib.sha256(bootstrap.read_bytes()).hexdigest(),
+                           'kernel_sha256':hashlib.sha256(kernel.read_bytes()).hexdigest(),
+                           'command':command,'passed':serial==expected}
+    (a.out/'report.json').write_text(json.dumps(report,indent=2)+'\n')
+    for i,(name,_,_,_) in enumerate(cases):
+        if serial[i:i+1] != expected[i:i+1]:
+            raise SystemExit(f'FAIL bootstrap: {name}: expected {expected[i:i+1]!r}, got {serial[i:i+1]!r}')
+    if serial != expected:
+        raise SystemExit('FAIL bootstrap: missing terminator or unexpected output')
+    print(f'PASS bootstrap: {len(cases)} SCI cases on AArch64 QEMU')
