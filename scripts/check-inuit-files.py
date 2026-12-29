@@ -36,21 +36,13 @@ def reference(inuit, out, title, width, selected):
         return image.convert('RGB')
 
 
-def exercise(serial, monitor, out, refs, ppm):
-    def wait(marker):
-        buf = ['']
-        try:
-            shells['wait_for'](serial, buf, marker, timeout=35)
-            for line in buf[0].splitlines():
-                if line.startswith('window: CPL3 activation '):
-                    raise RuntimeError(f'{line} while waiting for {marker!r}')
-        finally:
-            with (out / 'serial.log').open('a') as log:
-                log.write(buf[0])
+def exercise(serial, monitor, out, refs, ppm, log):
+    console = shells['DesktopConsole'](serial, log)
+    wait = console.expect
 
     def mouse(command, marker='desktop-sci: frame done'):
         shells['mon_cmd'](monitor, command)
-        wait(marker)
+        console.expect_line(marker)
 
     def capture(name):
         return shells['capture'](monitor, ppm, out / f'{shell}-{name}.png')
@@ -84,13 +76,15 @@ def exercise(serial, monitor, out, refs, ppm):
 
     wait('space> ')
     errors = []
+    readme = 'focus=Files ws=0 placement=0 selected=1 '
+    reader = 'focus=Reader ws=0 placement=0 read=89 scroll=0 '
+    binary = 'focus=Hex Inspector ws=0 placement=0 hex=0 bytes=40 '
     # Default 1920x1080 Files window right edge and top, before opening the editor.
     for shell, search, right, top in [('orbit', b'\x0fREADME.md\r', 1100, 440),
                                       ('alpenglowed', b'/README.md\r', 1906, 46)]:
-        serial.sendall(f'desktop {shell}\n'.encode())
-        wait('desktop-sci: frame ready')
+        console.launch(shell, timeout=35)
         serial.sendall(search)
-        wait('focus=Files ws=0 placement=0 selected=1')
+        wait(readme)
         # One pixel border, 32px header, then window-files.in files-actions.
         x, y = right - 1 - 224 + 52, top + 33 + 16 + 3
         px, py = 960, 540
@@ -126,22 +120,22 @@ def exercise(serial, monitor, out, refs, ppm):
         print(f'{shell}: clicked Edit on README.md, Text Editor focused with 89 unmodified bytes')
         # Alpenglowed retains the last command when Tab reopens the bar.
         serial.sendall(search if shell == 'orbit' else b'\t\r')
-        wait('focus=Files ws=0 placement=0 selected=1')
+        wait(readme)
         shells['mon_cmd'](monitor, 'sendkey ctrl-r')
-        wait('focus=Reader ws=0 placement=0 read=89 ')
+        wait(reader)
         capture('reader')
         serial.sendall(b'\x11')
+        wait('desktop-sci: exited')
         wait('space> ')
         # Start with the original window geometry and switch the same button
         # between binary and editable selections before clicking it.
-        for action, marker in [('Read', 'read=89 scroll=0'), ('Open', 'hex=0 bytes=40')]:
-            serial.sendall(f'desktop {shell}\n'.encode())
-            wait('desktop-sci: frame ready')
+        for action, marker in [('Read', reader), ('Open', binary)]:
+            console.launch(shell, timeout=35)
             serial.sendall(search)
-            wait('focus=Files ws=0 placement=0 selected=1')
+            wait(readme)
             px, py = 960, 540
             shells['mon_cmd'](monitor, 'sendkey up')
-            wait('focus=Files ws=0 placement=0 selected=0')
+            wait('focus=Files ws=0 placement=0 selected=0 ')
             deadline = time.monotonic() + 10
             while True:
                 frame = capture('binary')
@@ -152,7 +146,7 @@ def exercise(serial, monitor, out, refs, ppm):
             compare(frame, 'binary', 'Open', x - 52, y - 3)
             if action == 'Read':
                 shells['mon_cmd'](monitor, 'sendkey down')
-                wait('focus=Files ws=0 placement=0 selected=1')
+                wait(readme)
                 frame = capture('restored')
                 compare(frame, 'restored', 'Edit', x - 52, y - 3)
                 compare(frame, 'restored', 'Read', x - 160, y - 3)
@@ -160,6 +154,7 @@ def exercise(serial, monitor, out, refs, ppm):
             mouse('mouse_button 1', marker)
             mouse('mouse_button 0')
             serial.sendall(b'\x11')
+            wait('desktop-sci: exited')
             wait('space> ')
     if errors:
         raise AssertionError('\n'.join(errors))
@@ -178,9 +173,8 @@ def main():
             for key, width in [('Enter', 44), ('Ctrl', 32), ('R', 20)] for selected in (False, True)}
     for title, width in [('Read', 38), ('Edit', 48), ('Open', 48)]:
         refs[title, False] = reference(args.inuit, out, title, width, False)
-    (out / 'serial.log').write_text('')
     with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as serial, \
-            socket.socket(socket.AF_UNIX) as monitor:
+            socket.socket(socket.AF_UNIX) as monitor, (out / 'serial.log').open('wb') as log:
         proc = subprocess.Popen(['qemu-system-x86_64', '-kernel', args.image.resolve(), '-m', '512M',
                                  '-display', 'none', '-vga', 'std', '-no-reboot',
                                  '-serial', 'unix:serial,server=on,wait=on',
@@ -192,7 +186,7 @@ def main():
                 while not path.exists() and proc.poll() is None and time.monotonic() < deadline:
                     time.sleep(.05)
                 sock.connect(str(path))
-            exercise(serial, monitor, out, refs, Path(tmp) / 'frame.ppm')
+            exercise(serial, monitor, out, refs, Path(tmp) / 'frame.ppm', log)
         finally:
             proc.kill()
             proc.wait()

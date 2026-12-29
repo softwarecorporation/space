@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""Run after INUIT_PAYLOAD=... bash scripts/build-images.sh, with the same IN and BUILD_DIR."""
+"""Run after build-images.sh with the same INUIT_PAYLOAD, IN and BUILD_DIR."""
 import os
 from pathlib import Path
 import runpy
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
 
-wait_for = runpy.run_path(str(Path(__file__).with_name('check-desktop-shells.py')))['wait_for']
+from inuit_payload import boot_record
+
+DesktopConsole = runpy.run_path(str(Path(__file__).with_name('check-desktop-shells.py')))['DesktopConsole']
 
 # Check before the first DRAW can use scratch. Dirty it immediately before
 # each fault, not on DRAW: the renderer is free to overwrite its own arena.
@@ -42,6 +45,52 @@ CALC = '''
 '''
 
 
+def verified_renderer(build):
+    manifest = os.environ.get('INUIT_PAYLOAD')
+    if not manifest:
+        raise ValueError('INUIT_PAYLOAD must name the manifest used to build standard.bin')
+    expected = boot_record(Path(manifest))
+    if (build / 'inuit.bin').read_bytes() != expected:
+        raise ValueError('inuit.bin does not match INUIT_PAYLOAD')
+
+    # Follow the handoff and validate the complete table as boot-image-record
+    # does. A previous opt-in build can leave inuit.bin beside a native image.
+    image = (build / 'standard.bin').read_bytes()
+    base = 0x100000
+    if len(image) < 4096:
+        raise ValueError('standard.bin: incomplete trampoline')
+    table = struct.unpack_from('<Q', image, 0xf00)[0] - base
+    if table % 4096 or not 4096 <= table <= len(image) - 16:
+        raise ValueError('standard.bin: invalid boot table offset')
+    magic, count = struct.unpack_from('<2Q', image, table)
+    if magic != 0x5350414345424f4f or count > 64 or table + 16 + count * 32 != len(image):
+        raise ValueError('standard.bin: invalid boot table header or length')
+    floor = 4096
+    if image[0xf08:0xf10] == b'SPBOOTX1':
+        if table < 0x1050:
+            raise ValueError('standard.bin: missing kernel data boundary')
+        end, = struct.unpack_from('<I', image, 20)
+        data, size = struct.unpack_from('<2Q', image, 0x1040)
+        if end != base + len(image) or data < 0x200000 or data % 4096 or not size:
+            raise ValueError('standard.bin: invalid kernel extent')
+        floor = data + size - base
+    found = False
+    for kind, physical, size, flags in struct.iter_unpack('<4Q', image[table + 16:]):
+        offset = physical - base
+        if offset < floor or offset % 4096 or not 32 <= size <= 0x200000 or offset + size > table:
+            raise ValueError(f'standard.bin: invalid boot record bounds for kind {kind}')
+        floor = offset + size
+        if kind == 67:
+            if found:
+                raise ValueError('standard.bin: duplicate Inuit boot record 67')
+            if flags or image[offset:floor] != expected:
+                raise ValueError('standard.bin: boot record 67 does not match INUIT_PAYLOAD')
+            found = True
+    if not found:
+        raise ValueError('standard.bin: missing Inuit boot record 67')
+    return expected
+
+
 def pack(build, out):
     for directory in ('protocol', 'components/desktop', 'components/text', 'components'):
         (out / directory).mkdir(parents=True, exist_ok=True)
@@ -68,25 +117,18 @@ def pack(build, out):
         directory = out if name in ('files', 'calc') else build
         records.append(f'{kind}:{directory}/window-{name}.sci')
     subprocess.run([sys.executable, '-B', 'scripts/pack-sci-image.py', build / 'kernel-standard.bin',
-                    out / 'image.bin', *records, f'67:{build}/inuit.bin'], check=True)
+                    out / 'image.bin', *records, f'67:{out}/inuit.bin'], check=True)
 
 
 def exercise(serial, shell):
-    pending = ['']
-
-    def expect(marker):
-        wait_for(serial, pending, marker, timeout=35)
-        before, pending[0] = pending[0].split(marker, 1)
-        if 'window: CPL3 activation' in before:
-            raise AssertionError(f'{shell}: unexpected activation failure: {before[-800:]}')
-
+    console = DesktopConsole(serial)
+    expect = console.expect
     expect('space> ')
     for key in (b'!', b'@', b'$', b'#'):
         # Re-enter the same kernel's desktop to reopen the revoked Files slot.
-        serial.sendall(f'desktop {shell}\n'.encode())
-        expect('desktop-sci: frame ready')
+        console.launch(shell, timeout=35)
         serial.sendall(b'\x0fREADME.md\r' if shell == 'orbit' else b'/README.md\r')
-        expect('focus=Files')
+        expect('focus=Files ws=0 placement=0 selected=1 ')
         serial.sendall(key)
         if key == b'#':
             # A deliberate invalid reply proves the final reopen reached KEY.
@@ -130,9 +172,12 @@ def check(out, shell):
 
 if __name__ == '__main__':
     build = Path(os.environ['BUILD_DIR']).resolve()
-    if not (build / 'inuit.bin').is_file():
-        sys.exit('BUILD_DIR must contain an opt-in build with inuit.bin')
+    try:
+        renderer = verified_renderer(build)
+    except (OSError, ValueError) as error:
+        sys.exit(str(error))
     with tempfile.TemporaryDirectory(dir=build, prefix='inuit-probe-') as tmp:
+        (Path(tmp) / 'inuit.bin').write_bytes(renderer)
         pack(build, Path(tmp))
         for shell in ('orbit', 'alpenglowed'):
             check(Path(tmp), shell)
