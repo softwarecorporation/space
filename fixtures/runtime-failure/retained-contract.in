@@ -52,6 +52,8 @@ fn retained-contract-run(port: Int, expected-crc: Int) -> void {
   let cycle = 0
   let seen = 0
   while cycle < 70 {
+    // Warm both slots with the larger image before measuring exact abort cleanup.
+    seen = retained-contract-reuse(port,allocation-image,expected-crc,seen)
     if runtime-instance-can-admit(2) != 1 { panic("retained admission") }
     if sci-load-retained-component(port,image,"counter-left",1,0) != 1 { panic("retained initial left global") }
     let left = runtime-instance-last-handle
@@ -136,4 +138,47 @@ fn retained-contract-run(port: Int, expected-crc: Int) -> void {
     cycle = cycle + 1
   }
   serial-write-cstr(port,"retained-contract: private globals generation stale denial varied close order and stable resources PASS");serial-nl(port)
+}
+
+fn retained-contract-reuse(port: Int, image: Int, expected-crc: Int, seen: Int) -> Int {
+  if runtime-instance-can-admit(2) != 1 { panic("retained reuse admission") }
+  if sci-load-retained-component(port,image,"retained-reuse-first",1,"reuse") != 1 { panic("retained reuse first initial") }
+  let first = runtime-instance-last-handle
+  if first <= seen { panic("retained reuse first generation") }
+  let first-info = sci-sync-info
+  let first-entry = sci-sync-entry
+  if runtime-instance-release(first) != -1 { panic("retained reuse live release accepted") }
+  if runtime-instance-resume(first,first-entry,first-info) != 18 || runtime-aborted != 0 { panic("retained reuse first allocate") }
+  if runtime-instance-resume(first,first-entry,first-info) != 42 || runtime-aborted != 0 { panic("retained reuse first free realloc") }
+  if runtime-instance-resume(first,first-entry,first-info) != expected-crc || runtime-aborted != 0 { panic("retained reuse first crc") }
+  if runtime-instance-retire(first) != 0 || runtime-instance-retire(first) != 0 { panic("retained reuse first retire") }
+  if runtime-instance-resume(first,first-entry,first-info) != -1 { panic("retained reuse retired resume accepted") }
+  if runtime-instance-release(first) != 0 || runtime-instance-live != 0 || runtime-instance-record(first,2) != 0 { panic("retained reuse first release") }
+
+  if sci-load-retained-component(port,image,"retained-reuse-second",1,"rhold") != 1 { panic("retained reuse second initial") }
+  let second = runtime-instance-last-handle
+  if second <= first { panic("retained reuse second generation") }
+  let second-info = sci-sync-info
+  let second-entry = sci-sync-entry
+  if runtime-instance-resume(first,first-entry,first-info) != -1 || runtime-instance-retire(first) != -1 || runtime-instance-release(first) != -1 { panic("retained reuse stale token accepted") }
+  if runtime-instance-resume(second,second-entry,second-info) != 18 || runtime-aborted != 0 { panic("retained reuse second allocate") }
+  if runtime-instance-resume(second,second-entry,second-info) != 42 || runtime-aborted != 0 { panic("retained reuse second free realloc") }
+  if runtime-instance-resume(second,second-entry,second-info) != expected-crc || runtime-aborted != 0 { panic("retained reuse second crc") }
+
+  if sci-load-retained-component(port,image,"retained-reuse-peer",1,"rpeer") != 1 { panic("retained reuse peer initial") }
+  let peer = runtime-instance-last-handle
+  if peer <= second { panic("retained reuse peer generation") }
+  let peer-info = sci-sync-info
+  let peer-entry = sci-sync-entry
+  if runtime-instance-resume(second,second-entry,peer-info) != -1 { panic("retained reuse foreign context accepted") }
+  if runtime-instance-resume(peer,peer-entry,peer-info) != 59 || runtime-aborted != 0 { panic("retained reuse peer allocate") }
+  if runtime-instance-resume(second,second-entry,second-info) != expected-crc || runtime-aborted != 0 { panic("retained reuse peer corrupted holder") }
+  if runtime-instance-retire(second) != 0 || runtime-instance-release(second) != 0 || runtime-instance-live != 1 || runtime-instance-record(second,2) != 0 { panic("retained reuse second release") }
+  if runtime-instance-resume(second,second-entry,second-info) != -1 || runtime-instance-retire(second) != -1 || runtime-instance-release(second) != -1 { panic("retained reuse second stale token accepted") }
+  if runtime-instance-resume(peer,peer-entry,peer-info) != 90 || runtime-aborted != 0 { panic("retained reuse peer grow") }
+  if runtime-instance-resume(peer,peer-entry,peer-info) != 30 || runtime-aborted != 0 { panic("retained reuse peer shrink") }
+  if runtime-instance-retire(peer) != 0 || runtime-instance-release(peer) != 0 || runtime-instance-live != 0 || runtime-instance-record(peer,2) != 0 { panic("retained reuse peer release") }
+  if runtime-instance-resume(peer,peer-entry,peer-info) != -1 || runtime-instance-retire(peer) != -1 || runtime-instance-release(peer) != -1 { panic("retained reuse peer stale token accepted") }
+  serial-write-cstr(port,"retained-contract: allocator release reuse ");serial-write-dec-wide(port,expected-crc);serial-nl(port)
+  return peer
 }

@@ -1,0 +1,119 @@
+package space.dyn
+
+// Dynamic-module cross-page data consumer (packed in the serial sysinfo slot,
+// boot kind 19, by build-dynamic-modules.sh). Imports across all four provider
+// layers: dynmod (kind 8), appapi (kind 14), libspace (kind 7), and kernel
+// memory helpers (memmove, memcmp), operating on unequal byte spans straddling
+// 4096-byte page boundaries in the component's per-domain heap.
+component DynDataConsumer {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+  capability serial: DebugConsole(write)
+  export entry: DynDataConsumerEntry
+}
+
+interface DynDataConsumerEntry {
+  fn app-sysinfo-entry(cap-info: Int) -> Int
+}
+
+interface DebugConsole {
+  fn write(msg: String) -> void
+}
+
+const COM1 = 0x3F8
+
+interrupt fn dyn-mod-fold-bytes(buf: Int, len: Int, seed: Int) -> Int {}
+interrupt fn api-heap-base(cap-info: Int) -> Int {}
+interrupt fn api-heap-size(cap-info: Int) -> Int {}
+interrupt fn api-bytes-eq(a: Int, b: Int, n: Int) -> Int {}
+interrupt fn memmove(dst: Int, src: Int, n: Int) -> void {}
+interrupt fn memcmp(a: Int, b: Int, n: Int) -> Int {}
+interrupt fn lib-write(port: Int, addr: Int) -> void {}
+interrupt fn lib-write-hex(port: Int, value: Int) -> void {}
+
+fn app-sysinfo-entry(cap-info: Int) -> Int {
+  let heap = api-heap-base(cap-info)
+  let heap-size = api-heap-size(cap-info)
+  if heap == 0 || heap-size < 16384 {
+    return 0xBAD00001
+  }
+
+  // Span 12 distinct bytes across page 0 -> page 1 (offsets 4091..4102) and
+  // copy across page 1 -> page 2 (offsets 8189..8200) at a different alignment.
+  let src = heap + 4091
+  let dst = heap + 8189
+
+  store8(src - 1, 0xDD)
+  store8(src + 14, 0xDD)
+  store8(dst - 1, 0xEE)
+  store8(dst + 12, 0xEE)
+
+  // Page 0 tail (4091..4095)
+  store8(src + 0, 0x11)
+  store8(src + 1, 0x29)
+  store8(src + 2, 0x37)
+  store8(src + 3, 0x4E)
+  store8(src + 4, 0x5A)
+  // Page 1 head (4096..4102)
+  store8(src + 5, 0x63)
+  store8(src + 6, 0x7D)
+  store8(src + 7, 0x84)
+  store8(src + 8, 0x9F)
+  store8(src + 9, 0xA2)
+  store8(src + 10, 0xB8)
+  store8(src + 11, 0xC5)
+
+  let seed = 0x100000005
+  let d-src = dyn-mod-fold-bytes(src, 12, seed)
+
+  // Non-overlapping cross-page copy (page 0/1 -> page 1/2).
+  memmove(dst, src, 12)
+  if load8(dst - 1) != 0xEE || load8(dst + 12) != 0xEE {
+    return 0xBAD00002
+  }
+
+  // Overlapping forward move across the 4096-byte page boundary.
+  memmove(src + 2, src, 12)
+  if load8(src - 1) != 0xDD || load8(src + 14) != 0xDD {
+    return 0xBAD00003
+  }
+
+  let d-dst = dyn-mod-fold-bytes(dst, 12, seed)
+  if d-dst != d-src {
+    return 0xBAD00004
+  }
+  let d-moved = dyn-mod-fold-bytes(src + 2, 12, seed)
+  if d-moved != d-src {
+    return 0xBAD00005
+  }
+  if api-bytes-eq(dst, src + 2, 12) != 1 {
+    return 0xBAD00006
+  }
+  if memcmp(dst, src + 2, 12) != 0 {
+    return 0xBAD00007
+  }
+
+  // Mutate one byte on page 2 (offset 8194) to verify unequal cross-page data.
+  store8(dst + 5, load8(dst + 5) ^ 0x1F)
+  let d-mut = dyn-mod-fold-bytes(dst, 12, seed)
+  if d-mut == d-src {
+    return 0xBAD00008
+  }
+  if api-bytes-eq(dst, src + 2, 12) != 0 {
+    return 0xBAD00009
+  }
+  if memcmp(dst, src + 2, 12) != 1 {
+    return 0xBAD0000A
+  }
+  if memcmp(src + 2, dst, 12) != -1 {
+    return 0xBAD0000B
+  }
+
+  lib-write(COM1, "data-consumer: crosspage 0x")
+  lib-write-hex(COM1, d-src)
+  lib-write(COM1, " 0x")
+  lib-write-hex(COM1, d-mut)
+  lib-write(COM1, "\n")
+  return d-src ^ d-mut
+}
