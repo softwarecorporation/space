@@ -77,14 +77,16 @@ to wait for QEMU's pidfile. This does not extend the guest deadline.
 
 ## Compare the guest with Rust
 
-The optional `--rust-checksum` check links `crc32fast` 1.5.0 into the test
+The `--rust-checksum` check links `crc32fast` 1.5.0 into the test
 kernel with Cargo's default features disabled. Before the first cycle the
 kernel runs the [same reference](../fixtures/runtime-failure/checksum/reference.in)
 as the host. It checks the `sum` app's `.in` routine against Rust on each
 prefix from 0 through 24 bytes. The serial log must contain
 `retained-contract: crc32fast 1734147188` and cycles 1 through 70 in order.
 The recovered allocator computes the 24-byte CRC from its private heap.
-Enabling Rust changes neither SCI's imports. The default check still needs no Cargo.
+Native CI runs the default guest first, then the checksum guest, and compares
+`counter.sci` and `allocation.sci` byte for byte. Only the kernel links Rust.
+The default check still needs no Cargo.
 
 Use an Inauguration compiler that supports `bytes-u32` buffer bindings and
 `build.default-features`. The guest build needs the `x86_64-unknown-none`
@@ -92,6 +94,7 @@ Rust target, GNU `ld` with `elf_x86_64` support and GNU `objcopy` on `PATH`.
 Use an empty output directory for each run.
 
 ```sh
+rustup target add x86_64-unknown-none
 "$IN" build --path fixtures/runtime-failure/checksum --out /tmp/checksum
 /tmp/checksum
 python3 scripts/check-native-retained.py --in "$IN" --rust-checksum --out /tmp/retained-rust
