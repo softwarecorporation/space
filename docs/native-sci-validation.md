@@ -50,6 +50,16 @@ the consumer reports `DENIED unresolved import dyn-mod-entry` before entry,
 and the shell still accepts `halt`. This tests the native boot path, not the
 legacy raw-address helpers.
 
+All five denial boots must reach the shell and acknowledge `halt` without
+starting the provider or consumer. The unresolved-service image has no
+consumer. In the other four images, `runapp calc` must report the missing
+provider import and return `0xffffffffffffffff`. A bad entry, bad magic or
+reversed tables must also prevent `SCI: loading dynmod`.
+
+Set `QEMU_STARTUP_TIMEOUT` to change the host's 300-second wait for QEMU's
+pidfile. After startup each boot has 40 seconds to reach the shell, and each
+command has 10 seconds to produce its response.
+
 `runtime-image-view.in` looks up extent by the exact boot image address; it does
 not retain a mutable "last size" when multiple images are live. The file edges
 use their actual read count and compare the complete file header against any
