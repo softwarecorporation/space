@@ -78,6 +78,9 @@ const COMP-HEAP-SIZE = 0x200000
 const COMP-SHARED-VIRT = 0x70000000
 const COMP-PIXEL-VIRT = 0x70001000
 
+// Armed by the seat driver only while claimed. Minimal has no input driver.
+var sci-seat-close-hook: Int = 0
+
 // Last successful synchronous launch page, retained by its live domain.
 var sci-sync-ring-unit: Int = 4
 var sci-sync-page: Int = 0
@@ -1093,6 +1096,7 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
     if prev == 0 && cap-check(current-cap, root-realm, cap-graph()) != 0 && load-addr == boot-image-find(BOOT-IMAGE-APP-DESKTOP) {
       graph-reader = component
     }
+    let component-id = obj-id(component)
     domain-switch(domain)
     store64(component + 56, 2)
     runtime-instance-active = lifecycle
@@ -1102,6 +1106,8 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
     }
     let rc = runtime-invoke-entry(entry, cap-info)
     if sync == 2 && runtime-instance-launch-guard == 2 { cli(); runtime-instance-launch-guard = 1 }
+    // An abort skips desktop close. Both input drivers still need the owner's domain.
+    if sci-seat-close-hook != 0 { invoke1(sci-seat-close-hook, component-id) }
     runtime-instance-active = 0
     store64(component + 56, 3)
     graph-reader = reader

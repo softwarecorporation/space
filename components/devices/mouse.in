@@ -26,6 +26,7 @@ var ps2-ring: Int = 0
 var ps2-head: Int = 0
 var ps2-tail: Int = 0
 var ps2-owner: Int = 0
+var ps2-owner-id: Int = 0
 var ps2-master-mask: Int = 0
 var ps2-slave-mask: Int = 0
 
@@ -52,6 +53,8 @@ fn ps2-seat-open() -> Int {
   ps2-head = 0
   ps2-tail = 0
   ps2-owner = caller
+  ps2-owner-id = obj-id(load64(cap-table-base + current-cap * 16))
+  sci-seat-close-hook = runtime-instance-close-seat
   ps2-master-mask = inb(0x21)
   ps2-slave-mask = inb(0xA1)
   ps2-capture()
@@ -85,7 +88,15 @@ fn ps2-seat-close() -> void {
   outb(0x21, ps2-master-mask)
   outb(0xA1, ps2-slave-mask)
   ps2-owner = 0
+  ps2-owner-id = 0
+  sci-seat-close-hook = 0
   irq-restore(flags)
+}
+
+// Domain slots are reusable. Only the acquiring component may unwind this seat.
+fn runtime-instance-close-seat(component-id: Int) -> Int {
+  if component-id == ps2-owner-id { ps2-seat-close() }
+  return 0
 }
 
 // --- mouse state ------------------------------------------------------------

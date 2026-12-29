@@ -21,6 +21,7 @@ args = parser.parse_args()
 
 root = Path(__file__).resolve().parent.parent
 loader = (root / "components/runtime/sci-loader.in").read_text()
+mouse = (root / "components/devices/mouse.in").read_text()
 libc = (root / "components/core/libc.in").read_text()
 objects = (root / "components/core/object.in").read_text()
 instance = (root / "components/runtime-instance.in").read_text()
@@ -31,6 +32,9 @@ names = [
     "strcmp",
     "cap-mint",
     "cap-revoke",
+    "ps2-seat-open",
+    "ps2-seat-close",
+    "runtime-instance-close-seat",
     "dyn-str-eq",
     "runtime-instance-new",
     "runtime-instance-dispose",
@@ -50,10 +54,12 @@ names = [
     "sci-load",
 ]
 
-functions = [validation, bindings]
+functions = [validation, bindings, mouse[mouse.index("var ps2-ring:"):mouse.index("fn ps2-capture(")]]
 for name in names:
     module = libc if name == "strcmp" else loader
-    if name.startswith("runtime-instance-"):
+    if name.startswith("ps2-") or name == "runtime-instance-close-seat":
+        module = mouse
+    elif name.startswith("runtime-instance-"):
         module = instance
     elif name.startswith("cap-"):
         module = objects
@@ -223,12 +229,36 @@ fn domain-set-cap(d: Int, c: Int) -> Void {
 }
 fn domain-map-user-code(d: Int, v: Int, p: Int) -> Void { return; }
 fn domain-map-user-data(d: Int, v: Int, p: Int) -> Void { return; }
-fn domain-create-shared-page(a: Int, b: Int, c: Int, d: Int) -> Int { return 4096; }
+fn domain-create-shared-page(a: Int, b: Int, c: Int, d: Int) -> Int { active-frames += 1; return 4096; }
 fn sci-sync-pixels(domain: Int, pool: Int) -> Int { return 0; }
-fn domain-get-current() -> Int { return 0; }
-fn domain-switch(d: Int) -> Void { return; }
+fn domain-get-current() -> Int { return domain-current; }
+fn domain-switch(d: Int) -> Void { domain-current = d; return; }
 fn sci-display-cap-info(a: Int, b: Int) -> Void { return; }
-fn runtime-invoke-entry(entry: Int, info: Int) -> Int { invoke-calls += 1; return 0; }
+var sci-seat-close-hook: Int = 0;
+var old-owner-id: Int = 0;
+var keyboard-closes: Int = 0;
+var master: Int = 255;
+var slave: Int = 255;
+fn desktop-caller(d: Int) -> Int { return d; }
+fn irq-save() -> Int { return 0; }
+fn irq-restore(flags: Int) -> Void { return; }
+fn inb(port: Int) -> Int { if port == 0x21 { return master; } return slave; }
+fn outb(port: Int, v: Int) -> Void { if port == 0x21 { master = v; } else { slave = v; } }
+fn ps2-capture() -> Void { return; }
+fn vk-open() -> Void { return; }
+fn vk-close() -> Void { if ps2-owner != 0 && ps2-owner == domain-current { keyboard-closes += 1; } }
+fn invoke1(hook: Int, id: Int) -> Int {
+  if hook != runtime-instance-close-seat { return -1; }
+  return runtime-instance-close-seat(id);
+}
+fn runtime-invoke-entry(entry: Int, info: Int) -> Int {
+  invoke-calls += 1;
+  if ps2-ring == 0 { return 0; }
+  if ps2-seat-open() != 0 { return -1; }
+  old-owner-id = ps2-owner-id;
+  runtime-aborted = 1;
+  return 134;
+}
 fn runtime-instance-image-boot-size(image: Int) -> Int { return boot-size; }
 fn runtime-instance-image-report-import(port: Int, image: Int) -> Void { return; }
 fn runtime-instance-component(name: Int, entry: Int, req: Int) -> Int { return component-register(name,entry,req); }
@@ -392,6 +422,20 @@ fn main() -> Int {
   }
   if domain-creates != 3 || dyn-count != dyn-capacity || dyn-resolve-idx(IMG + 400) != 1 { return 39; }
 
+  // Abort after claiming the seat, then reuse the domain with a new component.
+  reset();
+  write-v2(1, ENTRY, SIZE, 0, SIZE, 0, SIZE);
+  ps2-ring = 1;
+  if sci-load-runtime-component(1, IMG, 7000, 1, 1, 0) != 134 || domain-current != 0 || active-frames != 0 { return 43; }
+  if ps2-owner != 0 || sci-seat-close-hook != 0 || keyboard-closes != 1 || master != 255 || slave != 255 { return 44; }
+  domain-switch(1);
+  current-cap = cap-mint(5000, 1);
+  if ps2-seat-open() != 0 { return 45; }
+  runtime-instance-close-seat(old-owner-id);
+  domain-switch(2); ps2-seat-close();
+  if ps2-owner != 1 || keyboard-closes != 1 || master != 0xF9 || slave != 0xEF { return 46; }
+  domain-switch(1); ps2-seat-close(); ps2-seat-close();
+  if ps2-owner != 0 || sci-seat-close-hook != 0 || keyboard-closes != 2 || master != 255 || slave != 255 { return 47; }
   return 42;
 }
 """
