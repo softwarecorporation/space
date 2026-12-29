@@ -43,9 +43,9 @@ syscall translation and asynchronous volume lifetimes remain separate contracts.
 Retained clients publish no free-form exports; future retained service providers
 need explicit owned export leases before they can participate in that registry.
 
-The QEMU `qemu64` check requires 70 cycles. Each cycle includes six initial
-entries (five normal returns and one abort) and thirteen resumed entries
-(eleven normal returns and two aborts). Rejected calls do not enter the guest.
+The QEMU `qemu64` check requires 70 cycles. Each cycle includes nine initial
+entries (eight normal returns and one abort) and 23 resumed entries
+(21 normal returns and two aborts). Rejected calls do not enter the guest.
 
 The quota fixture keeps four allocations live across four resumes. Each
 524,264-byte payload costs 512 KiB with the 8-byte size and 16-byte channel
@@ -64,16 +64,32 @@ state after warmup. Run `scripts/check-native-retained.py --in /path/to/in --out
 /new/output` to repeat it. GUI close/fence integration and its actual product
 session stress are a further gate, owned by the GUI supervisor.
 
-The checker requires one recovery line immediately before each numbered cycle
-in the retained event stream, then the final PASS and shell greeting. It rejects
-missing, duplicate and out-of-order events even under `python3 -O`. In
-`report.json`, `cycles` and `cumulative_quota_recoveries` count serial events.
-`derived_from_cycles` lists the totals calculated from the fixture's fixed
-entry and abort counts per cycle.
+Three more instances exercise normal release. Two each keep a small buffer
+and three 512 KiB charges alive across resumes. A fourth charge fails until
+the guest frees one block. The guest grows the small buffer, checks that a
+failed resize preserved it, spends the released quota once and verifies the
+same CRC. One instance frees the buffer with `realloc(p, 0)`. The other keeps
+it until release while a third instance allocates a different buffer. After
+that release the third instance grows and shrinks its own buffer, checking
+the surviving words each time. Retired handles cannot resume the new owners.
+
+These instances run first so the free list has held both copies of the larger
+image before the initial abort test. The abort must leave the free-frame count
+and heap high-water mark unchanged, even in the first cycle.
+
+The checker requires one allocator reuse line followed by one quota recovery
+before each numbered cycle, then the final PASS, shell greeting and a reply to `halt`.
+It rejects missing, duplicate and out-of-order events even under `python3 -O`.
+In `report.json`, `cycles`, `cumulative_quota_recoveries` and
+`allocator_release_reuses` count serial events. `derived_from_cycles` lists
+the totals computed from the fixture. `heap_reads_after_resume` counts the
+eight activations per cycle that read data kept from an earlier activation,
+not individual memory loads.
 
 The host has 300 seconds to start QEMU before the 90-second guest deadline
 begins. On a slow host, set `QEMU_STARTUP_TIMEOUT` to the number of seconds
-to wait for QEMU's pidfile. This does not extend the guest deadline.
+to wait for QEMU's pidfile. This does not extend the guest deadline or the
+20 seconds allowed for the shell to acknowledge `halt`.
 
 ## Compare the guest with Rust
 
