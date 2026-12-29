@@ -34,9 +34,15 @@ python3 scripts/check-sci-validation.py --in /path/to/in \
 ```
 
 On macOS arm64, `--bootstrap` also runs the same cases on QEMU's AArch64
-`virt` machine. Use a source checkout of Inauguration with the native
-bootstrap gate and put `clang`, `ld.lld` and `qemu-system-aarch64` on `PATH`.
-Export `INAUGURATION_DIR` for that checkout and `IN` for its source-built CLI.
+`virt` machine. Install the Xcode command line tools. Put `python3` and
+the tools for both guests on `PATH`:
+
+- The x86 check assembles the boot trampoline with `nasm` and boots the
+  images in `qemu-system-x86_64`.
+- The ARM check uses `clang`, `ld.lld` and `qemu-system-aarch64`.
+
+Set `INAUGURATION_DIR` to an Inauguration checkout with the native bootstrap
+gate and `IN` to its source-built CLI. Export both variables.
 From the Space root, run:
 
 ```sh
