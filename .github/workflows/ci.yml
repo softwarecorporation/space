@@ -11,9 +11,9 @@ jobs:
     uses: softwarecorporation/ci-recipes/.github/workflows/inauguration-ci.yml@40a181a4b2ed35f57d6352b92262931217b77894
     with:
       inauguration-path: inauguration
-      # Both kernel builds need view64 for the shared syscall frame.
-      inauguration-ref: 7c8e909373df76eff56a8fb81ef44d019cbb8941
-      install-deps: "nasm qemu-system-x86 llvm libxkbcommon-x11-0"
+      # The checksum kernel needs caller buffers and no_std Cargo dependencies.
+      inauguration-ref: 77543da377f9afd335739d1842f095cb1c035a20
+      install-deps: "nasm qemu-system-x86 llvm libxkbcommon-x11-0 python3-venv"
       build-command: bash scripts/select-kernel.sh /tmp/space-boot
       test-command: |
         set -eo pipefail
@@ -46,6 +46,15 @@ jobs:
         python3 scripts/check-ttf-font.py --in "$IN_BIN"
         python3 scripts/check-foreign-object-authority.py --in "$IN_BIN"
         python3 scripts/check-boot-data-reservation.py --in "$IN_BIN"
+        python3 scripts/check-boot-fixture-layout.py --out /tmp/space-fixture-layout-ci
+        python3 scripts/check-linux-poll-model.py --in "$IN_BIN" --out /tmp/space-file-control-ci
+        python3 scripts/check-terminal-session-model.py --in "$IN_BIN" --out /tmp/space-terminal-model-ci
+        python3 scripts/check-terminal-session.py --in "$IN_BIN" --out /tmp/space-terminal-native-ci
+        python3 scripts/check-terminal-session.py --in "$IN_BIN" --retained --out /tmp/space-terminal-retained-ci
+        python3 -m venv /tmp/space-terminal-oracle
+        /tmp/space-terminal-oracle/bin/pip install -r fixtures/terminal-session/oracle-requirements.txt
+        /tmp/space-terminal-oracle/bin/python scripts/check-terminal-screen.py --in "$IN_BIN" --out /tmp/space-terminal-screen-ci
+        python3 scripts/check-darwin-rune.py --in "$IN_BIN" --model-only --out /tmp/space-darwin-rune-model-ci
         python3 scripts/check-darwin-pipe-lifetime.py --in "$IN_BIN"
         python3 scripts/check-darwin-attributes.py --in "$IN_BIN"
         python3 scripts/check-darwin-import-coverage.py --in "$IN_BIN"
@@ -55,6 +64,11 @@ jobs:
         python3 scripts/check-spdp-page-frames.py --in "$IN_BIN"
         python3 scripts/check-spdp-lifetime.py --in "$IN_BIN"
         python3 scripts/check-sci-resume.py --in "$IN_BIN"
+        python3 scripts/check-native-retained.py --in "$IN_BIN" --out /tmp/space-native-retained-ci
+        rustup target add x86_64-unknown-none
+        python3 scripts/check-native-retained.py --in "$IN_BIN" --rust-checksum --out /tmp/space-native-retained-rust-ci
+        cmp /tmp/space-native-retained-ci/counter.sci /tmp/space-native-retained-rust-ci/counter.sci
+        cmp /tmp/space-native-retained-ci/allocation.sci /tmp/space-native-retained-rust-ci/allocation.sci
         python3 scripts/check-sci-import-bounds.py --in "$IN_BIN"
         python3 scripts/check-sci-negative.py --in "$IN_BIN"
         python3 scripts/check-component-graph.py --in "$IN_BIN"
@@ -66,6 +80,7 @@ jobs:
         python3 scripts/check-posix-wait-status.py --in "$IN_BIN"
         python3 scripts/check-mmap-lifetime.py --in "$IN_BIN"
         python3 scripts/check-windows-wait-result.py --in "$IN_BIN"
+        python3 scripts/check-hd-byte.py --in "$IN_BIN"
         python3 scripts/check-ps2-mouse-init.py --in "$IN_BIN"
         git clone --quiet https://github.com/bellard/mquickjs.git /tmp/space-mquickjs
         git clone --quiet --depth 1 --branch bzip2-1.0.8 https://github.com/libarchive/bzip2.git /tmp/space-bzip2
@@ -122,7 +137,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: softwarecorporation/inauguration
-          ref: 7c8e909373df76eff56a8fb81ef44d019cbb8941
+          ref: 17ea8b8f580f8775677c3ba51ce408e1a58fa4b1
           path: inauguration
           persist-credentials: false
       - name: Select stable Rust

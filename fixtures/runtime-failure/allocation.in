@@ -1,0 +1,26 @@
+package space.fixture
+
+component AllocationFailure {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+  capability serial: DebugConsole(write)
+  export entry: FailureEntry
+}
+interface DebugConsole { fn write(msg: String) -> void }
+interface FailureEntry { fn failure-entry(info: Int) -> Int }
+interrupt fn serial-write-cstr(port: Int, text: Int) -> void {}
+interrupt fn serial-nl(port: Int) -> void {}
+
+interrupt fn malloc(bytes: Int) -> Int {}
+interrupt fn abort() -> void {}
+fn failure-entry(info: Int) -> Int {
+  serial-write-cstr(0x3F8, "runtime-failure: before allocation")
+  serial-nl(0x3F8)
+  // Leave a live block for teardown, then exceed the activation's 2 MiB quota.
+  if malloc(24) == 0 { return 1 }
+  if malloc(0x200001) == 0 { abort() }
+  serial-write-cstr(0x3F8, "runtime-failure: INVALID resumed failed allocation")
+  serial-nl(0x3F8)
+  return 2
+}

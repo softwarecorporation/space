@@ -59,8 +59,10 @@ def main() -> int:
 
     print("[2/5] Domain / memory / boot...")
     check(
-        "domain-create returns -1 when the table is full",
-        re.search(r"if domain-count >= MAX-DOMAINS \{\n    return -1\n  \}", domain) is not None,
+        "domain-create reuses only free slots and rejects ids beyond MAX-DOMAINS",
+        "while id < domain-count && load64(domain-table + id * 24 + 8) != DOMAIN-FREE" in domain
+        and "if id >= MAX-DOMAINS { return -1 }" in domain
+        and "if id == domain-count { domain-count = domain-count + 1 }" in domain,
     )
     check(
         "SCI mapping helpers exist (code RX / data RW NX)",
@@ -91,7 +93,8 @@ def main() -> int:
         and "0x4058" not in boot
         and "0x4060" not in boot
         and "0x4080" not in boot
-        and "0x4158" not in boot,
+        and boot.count("0x4158") == 1
+        and "mov qword [0x4158], runtime_abort" in boot,
     )
 
     print("[3/5] Channels / storage / net...")
@@ -101,9 +104,30 @@ def main() -> int:
         is not None,
     )
     check("chan-valid exists before send/recv", "fn chan-valid" in channel)
+    io_submit = storage[storage.index("fn nvme-io-submit("):storage.index("// --- PCI initialization")]
     check(
-        "nvme-io-submit rejects count<=0 and clamps to 8 sectors",
-        "if count <= 0" in storage and "if count > 8" in storage and "count = 8" in storage,
+        "NVMe read/write reject outside 1..8 sectors before SQ publication",
+        "if opcode != NVME-CMD-READ && opcode != NVME-CMD-WRITE { return -1 }" in io_submit
+        and "if lba < 0 || count <= 0 || count > 8 || buf <= 0 { return -1 }" in io_submit
+        and io_submit.index("count > 8") < io_submit.index("let sqe =")
+        and "count = 8" not in io_submit,
+    )
+    check(
+        "NVMe FLUSH accepts only zero LBA/count/buffer and encodes no data fields",
+        "if opcode == NVME-CMD-FLUSH" in io_submit
+        and "if lba != 0 || count != 0 || buf != 0 { return -1 }" in io_submit
+        and "while i < 16" in io_submit and "store32(sqe + i * 4, 0)" in io_submit
+        and "if opcode != NVME-CMD-FLUSH {" in io_submit
+        and "store32(sqe + 4, 1)" in io_submit
+        and io_submit.index("store32(sqe + i * 4, 0)") < io_submit.index("store32(sqe + 0, opcode"),
+    )
+    check(
+        "NVMe success checks CQ CID/SQID/status before its FLUSH witness",
+        "(dw3 & 0xFFFF) != nvme-cid" in io_submit
+        and "((load32(cqe + 8) >> 16) & 0xFFFF) != 1" in io_submit
+        and "if opcode == NVME-CMD-FLUSH && status == 0" in io_submit
+        and "storage-ready = 0" in io_submit
+        and (ROOT / "scripts/check-nvme-flush.py").is_file(),
     )
     check(
         "tcp-parse-data treats RST as failure",
@@ -137,12 +161,17 @@ def main() -> int:
     )
 
     print("[5/5] Isolation honesty...")
-    shared = domain.split("fn create-shared-domain-pml4()", 1)[1].split("\n}", 1)[0]
+    clone = domain[domain.index("fn create-shared-domain-pml4()"):domain.index("fn create-user-domain-pml4()")]
     check(
-        "SCI guests use exclusive user PML4s; shared domains still copy PDPT[0..3]",
-        "while j < 4" in shared
-        and "mem-copy64(dst-pd, src-pd, 512)" in shared
-        and "store64(dst-pdpt + j * 8, dst-pd | 3)" in shared
+        "SCI guests use exclusive trees; clone PDPT[0..3] owns copied mutable leaf tables",
+        "while j < 4" in clone
+        and "let entry = load64(src-pd + k * 8)" in clone
+        and "if (entry & 1) != 0 && (entry & 128) == 0" in clone
+        and "let leaf = frame-alloc()" in clone
+        and "mem-copy64(leaf, entry & PAGE-ADDRESS-MASK, 512)" in clone
+        and "entry = leaf | (entry & (-1 ^ PAGE-ADDRESS-MASK))" in clone
+        and "store64(dst-pd + k * 8, entry)" in clone
+        and "store64(dst-pdpt + j * 8, dst-pd | 3)" in clone
         and "fn domain-enter-user" in domain
         and "fn domain-create-user" in domain
         and "fn domain-map-trampoline" in domain

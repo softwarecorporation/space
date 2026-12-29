@@ -182,7 +182,7 @@ fn linux-demo(port: Int) -> void {
 
 // Pairs of ELF offsets and invalid replacement words.
 var linux-elf-cases: [Int] = [0,0, 16,0, 32,-1, 56,65535, 72,-1, 80,-1,
-  96,-1, 104,4097, 24,0x281000, 64,0x700000001]
+  96,-1, 104,4097, 24,0x2f1000, 64,0x700000001]
 
 fn linux-syscall-demo(port: Int, input: Int) -> void {
   let image = LINUX-ELF-LOAD-ADDR

@@ -1,6 +1,6 @@
 ; RX guest page. The PE binder uses these fixed offsets, not native exports.
 BITS 64
-ORG 0x281000
+ORG 0x2f1000
 %ifdef STD_HANDLES
     db 'WCON0003'
 %else

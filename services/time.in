@@ -24,6 +24,11 @@ fn time-print-field(port: Int, separator: Int, value: Int, place: Int) -> void {
 
 fn time-print(port: Int) -> void {
   let ts = time-wallclock()
+  if ts < 0 {
+    serial-write-cstr(port, "  time: coherent RTC unavailable")
+    serial-nl(port)
+    return
+  }
 
   // Reload from globals (inter-function data transfer)
   let y = time-component-y

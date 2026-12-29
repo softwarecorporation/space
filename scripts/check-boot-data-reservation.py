@@ -22,7 +22,11 @@ cases = [
     ('unaligned-end', 0x200000, 0x100001, 0x100000, 0x1ff00000, 0x301000, 0x20000000),
     ('aligned-end', 0x200000, 0x101000, 0x100000, 0x1ff00000, 0x301000, 0x20000000),
     ('relocated', 0x310000, 24, 0x100000, 0x1ff00000, 0x311000, 0x20000000),
+    ('relocated-data', 0x210000, 24, 0x100000, 0x1ff00000, 0x300000, 0x20000000),
+    ('relocated-after-old-reserve', 0x310000, 0x1001, 0x100000, 0x1ff00000, 0x312000, 0x20000000),
+    ('out-of-map-base', 0x100000000, 24, 0x100000, 0x200000000, None, None),
     ('below-floor', 0x1ff000, 24, 0x100000, 0x1ff00000, None, None),
+    ('unaligned-floor', 0x200001, 24, 0x100000, 0x1ff00000, None, None),
     ('bad-base', 0x210001, 24, 0x100000, 0x1ff00000, None, None),
     ('relocated-overflow', 0xfffff000, 4097, 0x100000, 0x200000000, None, None),
     ('missing-size', 0x200000, 0, 0x100000, 0x1ff00000, None, None),
@@ -81,7 +85,7 @@ root = Path(__file__).resolve().parents[1]
 loader = (root / 'components/runtime/sci-loader.in').read_text()
 out = args.out
 probe = out / 'extent-probe.in'
-probe.write_text('''
+probe.write_text((root / 'components/sci-validate.in').read_text() + '''
 var total-ram:Int=0; var region-count:Int=0; var heap-next:Int=0; var heap-end:Int=0;
 const BOOT-IMAGE-TABLE-MAGIC=0x5350414345424F4F;
 const SCI-MAGIC=0x5343490000000001;

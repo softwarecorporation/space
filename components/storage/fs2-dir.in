@@ -5,6 +5,10 @@ package space.kernel
 // --- directory entries ------------------------------------------------------
 
 const SF-DIR-ENTRY-SIZE = 32
+const SF-DIR-NAME-MAX = 24 // 32-byte entry minus its 8-byte header
+
+// Removal follows the existing single-owner filesystem scratch contract.
+var sf-dir-remove-workspace: Int = 0
 
 // Validate a complete entry name before using it for comparison or insertion.
 fn sf-dir-name-len(name: Int) -> Int {
@@ -69,6 +73,8 @@ fn sf-dir-add(dir-ino: Int, name: Int, entry-ino: Int, entry-type: Int) -> Int {
   if new-len <= 0 || dir-ino < 0 || dir-ino >= load32(sf-super + SF-SB-INODE-COUNT) {
     return -1
   }
+  let timestamp = fs-metadata-time()
+  if timestamp < 0 { return -1 }
   let addr = sf-inode-addr(dir-ino)
   if load32(addr + SF-IN-TYPE) != SF-TYPE-DIR {
     return -1
@@ -117,6 +123,9 @@ fn sf-dir-add(dir-ino: Int, name: Int, entry-ino: Int, entry-type: Int) -> Int {
           if new-size < fbn * SF-BLOCK-SIZE + off + esz {
             store64(addr + SF-IN-SIZE, fbn * SF-BLOCK-SIZE + off + esz)
           }
+          if load32(sf-super + SF-SB-VERSION) == FS-METADATA-UTC-VERSION {
+            store64(addr + SF-IN-MTIME, timestamp)
+          }
           return sf-write-inode(dir-ino)
         }
         break
@@ -155,7 +164,12 @@ fn sf-dir-is-empty(dir-ino: Int) -> Int {
 
 // Remove an entry from directory `dir_ino`. Returns 0 on success.
 fn sf-dir-remove(dir-ino: Int, name: Int) -> Int {
-  let tmp = alloc(4)
+  let timestamp = fs-metadata-time()
+  if timestamp < 0 { return -1 }
+  if sf-dir-remove-workspace == 0 {
+    sf-dir-remove-workspace = alloc(8)
+  }
+  let tmp = sf-dir-remove-workspace
   let off = sf-dir-find(dir-ino, name, tmp)
   if off < 0 {
     return -1
@@ -163,14 +177,16 @@ fn sf-dir-remove(dir-ino: Int, name: Int) -> Int {
   let fbn = off / SF-BLOCK-SIZE
   let boff = off & (SF-BLOCK-SIZE - 1)
   let bno = sf-inode-block(dir-ino, fbn)
-  sf-read-block(bno, sf-block-buf)
+  if bno <= 0 || sf-read-block(bno, sf-block-buf) != 0 { return -1 }
   let esz = SF-DIR-ENTRY-SIZE
   let i = 0
   while i < esz {
     store8(sf-block-buf + boff + i, 0)
     i = i + 1
   }
-  sf-write-block(bno, sf-block-buf)
-  sf-write-inode(dir-ino)
-  return 0
+  if sf-write-block(bno, sf-block-buf) != 0 { return -1 }
+  if load32(sf-super + SF-SB-VERSION) == FS-METADATA-UTC-VERSION {
+    store64(sf-inode-addr(dir-ino) + SF-IN-MTIME, timestamp)
+  }
+  return sf-write-inode(dir-ino)
 }

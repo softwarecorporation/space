@@ -17,12 +17,18 @@ DENY_CAP="$BUILD_DIR/deny-cap.log"
 DENY_ENTRY="$BUILD_DIR/deny-entry.log"
 DENY_MAGIC="$BUILD_DIR/deny-magic.log"
 DENY_CALL="$BUILD_DIR/deny-call.log"
+DENY_ORDER="$BUILD_DIR/deny-order.log"
+QEMU_STARTUP_TIMEOUT=${QEMU_STARTUP_TIMEOUT-300}
+if [[ ! $QEMU_STARTUP_TIMEOUT =~ ^[1-9][0-9]{0,3}$ ]]; then
+  echo 'QEMU_STARTUP_TIMEOUT must be 1 to 9999 seconds' >&2
+  exit 2
+fi
 
 BUILD_DIR="$BUILD_DIR" "$SCRIPT_DIR/build-dynamic-modules.sh" >/dev/null
 
 # Craft hostile SCI v2 payloads from dynmod.sci without rebuilding the kernel:
 #   - dyn-badcap.sci: requests undeclared capability bits 0xFF (exceeds grants)
-#   - deny-entry.bin: even non-page-aligned entry (+8) caught by sci-image-acceptable
+#   - deny-entry.bin: a shifted entry (+8) fails boot image validation
 #   - dyn-badmagic.sci: packer refuses bad magic; in-place magic corruption in
 #     deny-magic.bin proves boot-image-find refuses it before loader entry.
 python3 - "$BUILD_DIR" "$SCRIPT_DIR/pack-sci-image.py" <<'PY'
@@ -49,11 +55,25 @@ pack_bad = subprocess.run(
      f"7:{build / 'libspace.sci'}", f"8:{build / 'dyn-badmagic.sci'}"],
     capture_output=True, text=True,
 )
-assert pack_bad.returncode != 0, "packer should reject corrupted SCI magic"
+if pack_bad.returncode == 0:
+    raise SystemExit("packer accepted corrupted SCI magic")
 
 base_img = (build / "combined.bin").read_bytes()
 pos = base_img.find(orig[:64])
-assert pos > 0, "could not locate packed kind-8 SCI header in combined.bin"
+if pos <= 0:
+    raise SystemExit("could not locate packed kind-8 SCI header in combined.bin")
+
+# Move both intact tables and their pointers. Names, targets, call sites and
+# grants stay valid, so only the SCI section order distinguishes this image.
+exports, exp, imports, imp = struct.unpack_from("<4Q", orig, 32)
+if not exports or not imports or exp + exports * 16 != imp:
+    raise SystemExit("expected adjacent, nonempty SCI export and import tables")
+end = imp + imports * 16
+reversed_tables = bytearray(base_img)
+reversed_tables[pos + exp:pos + end] = orig[imp:end] + orig[exp:imp]
+struct.pack_into("<Q", reversed_tables, pos + 40, exp + imports * 16)
+struct.pack_into("<Q", reversed_tables, pos + 56, exp)
+(build / "deny-order.bin").write_bytes(reversed_tables)
 
 # Change only the final import's opcode in the compiler-produced module.
 count, table = struct.unpack_from("<QQ", orig, 48)
@@ -74,36 +94,45 @@ struct.pack_into("<Q", patched, pos, 0x5343490000000099)
 (build / "deny-magic.bin").write_bytes(patched)
 PY
 
-boot_image() {
+boot_image() (
   local kernel="$1" log="$2"
-  local fifo="$BUILD_DIR/fifo-$3"
-  rm -f "$log" "$fifo"
+  local fifo="$BUILD_DIR/fifo-$3" pidfile="$BUILD_DIR/qemu-$3.pid"
+  rm -f "$log" "$fifo" "$pidfile"
   mkfifo "$fifo"
-  qemu-system-x86_64 -kernel "$kernel" -m 256M \
+  qemu-system-x86_64 -kernel "$kernel" -m 256M -pidfile "$pidfile" \
     -device isa-debug-exit,iobase=0xf4 -display none -serial stdio -no-reboot \
-    <"$fifo" >"$log" 2>/dev/null &
+    <"$fifo" >"$log" 2>"$log.qemu" &
   local qpid=$!
+  trap 'kill "$qpid" 2>/dev/null || true; wait "$qpid" 2>/dev/null || true; rm -f "$fifo" "$pidfile"' EXIT
   exec 3>"$fifo"
-  for _ in $(seq 1 400); do
-    grep -qF "interactive shell" "$log" 2>/dev/null && break
-    kill -0 "$qpid" 2>/dev/null || break
+  # QEMU writes its pidfile after the host loads the executable. Keep that
+  # wait separate from the guest's existing boot and command deadlines.
+  local deadline=$((SECONDS + QEMU_STARTUP_TIMEOUT))
+  while [[ ! -s "$pidfile" ]] && kill -0 "$qpid" 2>/dev/null && (( SECONDS < deadline )); do
     sleep 0.1
   done
-  if [[ "$3" == good || "$3" == denycap ]]; then
-    { echo "runapp calc" >&3; } 2>/dev/null || true
-    for _ in $(seq 1 100); do
-      grep -qF 'runapp: app-calc returned' "$log" && break
-      kill -0 "$qpid" 2>/dev/null || break
+  if [[ ! -s "$pidfile" ]]; then
+    echo "QEMU did not start for $kernel" >&2
+    cat "$log.qemu" >&2
+    return 1
+  fi
+  wait_for() {
+    local until_time=$((SECONDS + $2))
+    while kill -0 "$qpid" 2>/dev/null && (( SECONDS < until_time )); do
+      grep -qF "$1" "$log" && return 0
       sleep 0.1
     done
+    grep -qF "$1" "$log" || { echo "MISSING: $1 in $log" >&2; return 1; }
+  }
+  wait_for 'interactive shell' 40
+  if [[ "$3" != deny ]]; then
+    echo "runapp calc" >&3
+    wait_for 'runapp: app-calc returned' 10
   fi
-  { echo "halt" >&3; } 2>/dev/null || true
+  echo "halt" >&3
+  wait_for 'halting on request' 10
   exec 3>&-
-  sleep 0.5
-  kill "$qpid" 2>/dev/null || true
-  wait "$qpid" 2>/dev/null || true
-  rm -f "$fifo"
-}
+)
 
 boot_image "$BUILD_DIR/combined.bin" "$SERIAL" good
 boot_image "$BUILD_DIR/deny.bin" "$DENY" deny
@@ -111,18 +140,14 @@ boot_image "$BUILD_DIR/deny-cap.bin" "$DENY_CAP" denycap
 boot_image "$BUILD_DIR/deny-entry.bin" "$DENY_ENTRY" denyentry
 boot_image "$BUILD_DIR/deny-magic.bin" "$DENY_MAGIC" denymagic
 boot_image "$BUILD_DIR/deny-call.bin" "$DENY_CALL" denycall
-
-grep -qF 'SCI: DENIED invalid import opcode' "$DENY_CALL" || { echo 'MISSING: non-call denial' >&2; exit 1; }
-if grep -qF 'SCI: starting dynmod' "$DENY_CALL"; then
-  echo 'FAIL: malformed module entered' >&2; exit 1
-fi
-grep -qF 'halting on request' "$DENY_CALL" || { echo 'MISSING: shell after non-call denial' >&2; exit 1; }
+boot_image "$BUILD_DIR/deny-order.bin" "$DENY_ORDER" denyorder
 
 for marker in \
   "SCI: library registered at 0x000000003f000040" \
   "SCI: bound 7 imports" \
   "dynmod: kernel services bound, marker 0x00000000000000d9" \
   "consumer: calling dynmod" \
+  "consumer: fold 0x0000002100000062 0x0000044100000d04" \
   "runapp: app-calc returned 0x00000000000000da"; do
   grep -qF "$marker" "$SERIAL" || { echo "MISSING: $marker" >&2; exit 1; }
 done
@@ -134,37 +159,27 @@ grep -qE "SCI: kernel exports registered: [0-9]+" "$SERIAL" \
 
 grep -qF "SCI: DENIED unresolved import no-such-service" "$DENY" \
   || { echo "MISSING: unresolved-import deny" >&2; exit 1; }
-grep -qF "interactive shell" "$DENY" \
-  || { echo "MISSING: shell after unresolved-import deny" >&2; exit 1; }
-
 grep -qF "SCI: DENIED undeclared cap 0x00000000000000fe" "$DENY_CAP" \
   || { echo "MISSING: undeclared-cap deny" >&2; exit 1; }
-if grep -qF "dynmod: kernel services bound" "$DENY_CAP" 2>/dev/null; then
-  echo "FAIL: denied-cap module executed" >&2; exit 1
-fi
-grep -qF "interactive shell" "$DENY_CAP" \
-  || { echo "MISSING: shell after undeclared-cap deny" >&2; exit 1; }
-grep -qF "SCI: DENIED unresolved import dyn-mod-entry" "$DENY_CAP" \
-  || { echo "MISSING: consumer refused after provider denial" >&2; exit 1; }
-if grep -qE 'SCI: starting app-calc|consumer: calling dynmod' "$DENY_CAP"; then
-  echo "FAIL: consumer entered without its provider" >&2; exit 1
-fi
-grep -qF 'halting on request' "$DENY_CAP" \
-  || { echo "MISSING: shell did not accept halt after consumer denial" >&2; exit 1; }
 
-grep -qF "SCI: invalid entry or image-size" "$DENY_ENTRY" \
-  || { echo "MISSING: misaligned-entry deny" >&2; exit 1; }
-if grep -qF "dynmod: kernel services bound" "$DENY_ENTRY" 2>/dev/null; then
-  echo "FAIL: misaligned-entry module executed" >&2; exit 1
-fi
-grep -qF "interactive shell" "$DENY_ENTRY" \
-  || { echo "MISSING: shell after misaligned-entry deny" >&2; exit 1; }
+for log in "$DENY" "$DENY_CAP" "$DENY_ENTRY" "$DENY_MAGIC" "$DENY_CALL" "$DENY_ORDER"; do
+  if grep -qE 'SCI: starting (dynmod|app-calc)|SCI: dynmod thread|dynmod: kernel services bound|consumer: ' "$log"; then
+    echo "FAIL: provider or consumer started in $log" >&2; exit 1
+  fi
 
-if grep -qF "SCI: loading dynmod" "$DENY_MAGIC" 2>/dev/null \
-   || grep -qF "dynmod: kernel services bound" "$DENY_MAGIC" 2>/dev/null; then
-  echo "FAIL: bad-magic module was accepted" >&2; exit 1
-fi
-grep -qF "interactive shell" "$DENY_MAGIC" \
-  || { echo "MISSING: shell after bad-magic deny" >&2; exit 1; }
+  # Only deny.bin contains the unresolved module alone, without a consumer.
+  [[ "$log" == "$DENY" ]] && continue
+  grep -qF 'SCI: DENIED unresolved import dyn-mod-entry' "$log" \
+    || { echo "MISSING: consumer denial in $log" >&2; exit 1; }
+  grep -qF 'runapp: app-calc returned 0xffffffffffffffff' "$log" \
+    || { echo "MISSING: failed consumer result in $log" >&2; exit 1; }
+done
+
+# The boot reader rejects malformed images before the loader sees them.
+for log in "$DENY_ENTRY" "$DENY_MAGIC" "$DENY_CALL" "$DENY_ORDER"; do
+  if grep -qF 'SCI: loading dynmod' "$log"; then
+    echo "FAIL: malformed provider reached loader in $log" >&2; exit 1
+  fi
+done
 
 echo "PASS: dynamic nanokernel binds kernel exports, chained modules, and denies unresolved imports, undeclared caps, misaligned entries, and malformed manifests"

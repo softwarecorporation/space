@@ -802,14 +802,6 @@ fn panic(msg: Int) -> void {
   return
 }
 
-// Runtime abort hook emitted by the compiler for OOM / bounds guards in
-// freestanding SCI components alongside malloc().
-fn abort() -> void {
-  panic("abort")
-  return
-}
-
-
 
 // Print a hex dump of n bytes at addr, with an ASCII column.
 // Format: "0xADDR  XX XX XX XX XX XX XX XX  XX XX XX XX XX XX XX XX  |ASCII|"

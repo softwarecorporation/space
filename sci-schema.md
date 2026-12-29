@@ -72,7 +72,10 @@ Magic `0x5343490000000002`, 64-byte manifest:
 | 56 | import table offset |
 
 Sections in order: manifest (64 B), code, pad, data, export table, import
-table, name strings. Each table entry is 16 bytes:
+table, name strings. When both tables are nonempty, the import table must
+start at or after the end of the export table. The bounded loader rejects
+reversed tables even if their records are otherwise valid and disjoint.
+Each table entry is 16 bytes:
 
 - **Export**: `[name image offset][code offset]` — the exported symbol's
   absolute address is `entry + code offset`.
@@ -116,6 +119,26 @@ The Space loader (`components/runtime/sci-loader.in`) is the binder:
 v1 images (magic `0x5343490000000001`, 32-byte manifest, no symbol tables)
 keep loading unchanged; they are statically self-contained.
 
+### Explicit Space GUI canvas profile
+
+The readable native GUI slice adds a Space-owned optional64-byte trailer to
+SCI v2, after the compiler's code/data/tables/strings. The manifest image-size
+field includes the trailer; existing table offsets and generic v2 format stay
+unchanged. `pack-gui-sci.py` emits it only for exact named `GuiWindowCalc` and
+`GuiWindowEditor` metadata declaring `GuiDisplay(present, window)`. Their exact
+Space grant masks remain20 and52. Existing tiny `GuiCalc`/`GuiEditor` and other
+display clients keep their one-page profile and receive no trailer implicitly.
+
+The eight little-endian64-bit fields are magic `0x5350414345434E56`, version1,
+maximum width768, maximum height384, BGRA stride3072, bytes1179648, flags1,
+reserved0. Constants live in `protocol/gui-canvas.in`. The loader extension is
+owned by the runtime; it must validate the exact bounded profile, retained mode
+and granted memory/display rights before allocating or mapping. Individual
+physical pages are ledger-owned and may be noncontiguous; the server receives
+an owned contiguous virtual view, while the client sees its fixed granted pixel
+window. See the [readable GUI plan](docs/plans/2026-10-24-readable-native-gui.md)
+for implementation and acceptance status; packaging alone is not execution proof.
+
 ### Kernel exports and chained modules (dynamic nanokernel)
 
 The nanokernel itself is a dynamic-link provider. The boot emitter
@@ -143,19 +166,23 @@ fit is refused without publishing a partial table. Registry entries are
 [name][fn virtual address][provider phys][provider virt base][provider size]
 ```
 
-Every successfully loaded component also registers its own export table, so
-binding composes: a module loaded later may import from earlier modules,
-shared libraries, or the kernel. `sci-bind-imports` maps each non-kernel
+Provider activation profiles register their complete export tables, so binding
+composes: a module loaded later may import from earlier providers, shared
+libraries, or the kernel. Ordinary synchronous ephemeral activation and explicit
+retained mode2 clients publish no flat exports; their private owned images may
+be reclaimed, so an unowned global provider address cannot outlive them.
+`sci-bind-imports` maps each non-kernel
 provider's image pages RX into the importing domain at the provider's fixed
 virtual base before patching call sites; kernel-provider entries carry zero
 provider fields (kernel text is already present in every kernel-clone
 domain).
 
-`scripts/check-sci-negative.py` loads a synchronous component, explicitly
-revokes its capability and checks that resume admission fails. This retires
-the activation logically. It does not reclaim pages, domains or capability
-slots. With the registry full, a distinct provider fails before entry, but
-the original packed image can relaunch using its existing records.
+`scripts/check-sci-negative.py` checks both preflight denial and cleanup
+after allocation. It also exercises a one-shot `sci-load` guest whose packed
+image outlives its domain and private grant. With the registry full, a distinct
+provider fails before entry, but the original packed image can relaunch using
+its existing records. The resume and seat harnesses check revoked authority
+for retained clients separately.
 
 A *dynamic module* is a component that imports most of its behavior and is
 loaded at boot by boot-image kind (e.g. `BOOT-IMAGE-DYN-MOD`, kind 8;
@@ -165,7 +192,12 @@ denied (`SCI: DENIED unresolved import ...`) and boot continues — see
 
 That gate packs a separate [consumer](components/guests/dyn-consumer.in) in
 the test image's calculator slot. `runapp calc` calls the boot module's
-`dyn-mod-entry` and returns its result plus one. The consumer explicitly
+`dyn-mod-entry` and returns its result plus one (`0xda`). Before returning,
+the consumer calls the same provider's `dyn-mod-fold(acc, byte)` twice. Each
+call returns `acc * 33 + byte`. Starting with `0x100000001`, the consumer folds
+`0x41` into the seed and `0x62` into the first result. The gate checks both
+printed values (`0x2100000062`, `0x44100000d04`) so swapped arguments, a stale
+return or truncation to 32 bits cannot pass. The consumer explicitly
 imports `libspace` because the loader maps direct providers, not their
 transitive dependencies. Rejecting the boot module's grants leaves its
 export unavailable: the same consumer fails before entry and the shell
@@ -1220,9 +1252,10 @@ it is a contract, not a hardware boundary.
 
 `sci-load` owns a one-shot activation. After returning to kernel CR3 it
 releases the entry stack, exit stub, startup data and exclusive page tables.
-It restores the previous realm edge and releases the component record,
-domain and private grant. Binding or export refusal releases the same
-resources acquired so far. Only this synchronous, serial-only path can
+It restores the previous realm edge and releases the component record and
+private grant. `domain-destroy-user` returns the owned domain slot for reuse
+without lowering the domain table's high-water mark. Binding or export refusal
+releases the resources acquired so far. This synchronous, serial-only path can
 return its unpublished tail grant slot. Object IDs keep increasing. Image
 bytes and provider records outlive the activation so later imports still work.
 
@@ -1274,3 +1307,10 @@ Future SCI versions may add:
 - `graph`: dependency and execution graph edges
 - `compat`: compatibility personality requirements
 - `gpu`: GPU/compute requirements and limits
+
+The optional Space boot-image kind25 (`BOOT-IMAGE-RUNTIME-SELFTEST`) carries an
+explicit native SCI diagnostic in runtime-component test images. The diagnostic
+hub runs it through owned transient admission and checks status42, preserving
+the loader regression without creating/overwriting a persistent `test.sci`.
+This trusted native SCI check is distinct from protected CPL3 application proof;
+ordinary distributable images do not gain that asset or a new application action.

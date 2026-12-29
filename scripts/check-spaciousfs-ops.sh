@@ -71,6 +71,8 @@ def translate_ext(text: str) -> str:
                 output.append(f"if ({match[1]}) {{ {match[2]}; }}")
         elif line in ("}", "} else {"):
             output.append(line)
+        elif line.startswith("} else { ") and line.endswith(" }"):
+            output.append(line[:-2] + "; }")
         elif line in ("return", "break"):
             output.append(line + ";")
         else:
@@ -84,9 +86,11 @@ inode = (ROOT / "components/storage/fs2-inode.in").read_text()
 dir_src = (ROOT / "components/storage/fs2-dir.in").read_text()
 path_src = (ROOT / "components/storage/fs2-path.in").read_text()
 file_src = (ROOT / "components/storage/fs2-file.in").read_text()
+leases = (ROOT / "components/file-range-leases.in").read_text()
 
 selected = []
 for src, names in (
+    (leases, ("fs-range-copy", "fs-range-release-file")),
     (block, (
         "sf-cache-init", "sf-cache-lookup", "sf-cache-find-empty", "sf-cache-install",
         "sf-bno-in-range", "sf-read-block", "sf-write-block", "sf-zero-block",
@@ -98,8 +102,9 @@ for src, names in (
         "sf-inode-block", "sf-set-inode-block", "sf-trim-blocks",
     )),
     (dir_src, ("sf-dir-name-len", "sf-dir-find", "sf-dir-add", "sf-dir-is-empty", "sf-dir-remove")),
-    (path_src, ("sf-last-slash", "sf-copy-name", "sf-lookup-path", "sf-normalize-path", "sf-lookup-parent")),
+    (path_src, ("sf-path-name-valid", "sf-last-slash", "sf-copy-name", "sf-lookup-path", "sf-normalize-path", "sf-lookup-parent")),
     (file_src, (
+        "sf-mutation-scratch", "fs-metadata-utc-layout-valid", "fs-metadata-format",
         "spaciousfs-init", "sf-do-format", "spaciousfs-format", "spaciousfs-format-mem-disk",
         "spaciousfs-create", "spaciousfs-read", "spaciousfs-pread", "sf-promote-inline",
         "sf-write-range", "spaciousfs-pwrite", "spaciousfs-write", "spaciousfs-delete", "spaciousfs-mkdir",
@@ -110,7 +115,8 @@ for src, names in (
     selected.extend(base.function(src, name) for name in names)
 
 declarations = "\n".join(
-    line for line in (layout + "\n" + block + "\n" + dir_src).splitlines()
+    line for src in (layout, block, dir_src, path_src, file_src, leases, base.clock)
+    for line in src.splitlines()
     if line.startswith(("const ", "var "))
 )
 translated = [translate_ext(part) for part in selected]
@@ -147,12 +153,23 @@ static void serial_nl(int64_t port) { serial_put(port, '\n'); }
 static void serial_write_dec_wide(int64_t port, int64_t v) { char b[32]; snprintf(b, sizeof(b), "%lld", (long long)v); serial_write_cstr(port, b); }
 static void serial_write_hex(int64_t port, int64_t v) { char b[32]; snprintf(b, sizeof(b), "%llx", (unsigned long long)v); serial_write_cstr(port, b); }
 '''
-c_source += translate_ext(declarations) + "\n" + prototypes + "\n" + "\n".join(translated)
+c_source += translate_ext(declarations) + "\n" + prototypes + "\n"
+c_source += r'''
+// This host model has a synchronous disk and only the version-1 tick source.
+static int64_t nvme_flush(void) { return fail_write ? -1 : 0; }
+static int64_t fs_metadata_time(void) {
+  if (!sf_disk_ready || !sf_super || load32(sf_super + SF_SB_VERSION) != SF_VERSION) return -1;
+  return ticks;
+}
+'''
+c_source += "\n".join(translated)
 c_source += r'''
 static void reset_ram(int present) {
   memset(heap, 0, sizeof(heap)); heap_next = 0;
   sf_super = sf_bitmap = sf_inodes = sf_block_buf = sf_initialized = sf_disk_ready = sf_mem_disk = 0;
   sf_cache_buf = sf_cache_meta = sf_nvme_buf = 0;
+  sf_lookup_workspace = sf_parent_workspace = sf_mutation_workspace = sf_dir_remove_workspace = 0;
+  fs_range_table = fs_range_stage = fs_range_count = 0;
   nvme_ready = present;
 }
 static int64_t cstr(const char *s) { return (int64_t)(intptr_t)s; }
@@ -227,7 +244,15 @@ int main(void) {
   CHECK(spaciousfs_write(cstr("/box/first"), cstr("111"), 3) == 0);
   CHECK(spaciousfs_write(cstr("/box/second"), cstr("2222"), 4) == 0);
   CHECK(spaciousfs_write(cstr("/box/third"), cstr("33333"), 5) == 0);
+  CHECK(spaciousfs_stat(cstr("/box/first"), (intptr_t)st) == 0);
+  CHECK(load64((intptr_t)st + SF_ST_MOUNT) == sf_mount_id && sf_mount_id > 0);
+  CHECK(load64((intptr_t)st + SF_ST_INODE) == sf_lookup_path(cstr("/box/first")) + 1);
+  fs_range_table = alloc(FS_RANGE_BYTES);
+  fs_range_count = 1;
+  store64(fs_range_table + 8, load64((intptr_t)st + SF_ST_MOUNT));
+  store64(fs_range_table + 16, load64((intptr_t)st + SF_ST_INODE));
   CHECK(spaciousfs_delete(cstr("/box/first")) == 0);
+  CHECK(fs_range_count == 0);
   serial_len = 0; serial_out[0] = 0;
   spaciousfs_list(cstr("/box"), 0);
   CHECK(strstr(serial_out, "first") == NULL);

@@ -7,9 +7,15 @@ import "darwin/darwin.in"
 import "darwin/darwin-macho.in"
 import "darwin/darwin-mach.in"
 import "darwin/darwin-linked.in"
+import "darwin-protected.in"
+import "darwin-process-startup.in"
+import "darwin-eager-dependency.in"
+import "darwin-owned-heap.in"
+import "darwin-image-plan.in"
 import "personalities/foreign-exec.in"
 import "personalities/windows.in"
 import "personalities/windows-pe.in"
+import "windows-protected.in"
 
 fn personality-hub-init(port: Int) -> void {
   linux-init()

@@ -1,0 +1,14 @@
+import "./reference.in"
+
+extern c fn malloc(bytes: Int) -> Int;
+extern c fn free(ptr: Int) -> void;
+
+fn main() -> Int {
+  let buf = malloc(24);
+  if buf == 0 { return 1; }
+  let expected = runtime-instance-checksum(buf);
+  free(buf);
+  if expected < 0 { return 0 - expected; }
+  if expected != 1734147188 { return 27; }
+  return 0;
+}

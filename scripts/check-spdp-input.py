@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Two fixed SCI endpoints: actual PS/2 keyboard -> client pixels, synchronously."""
 
+from boot_fixture_layout import stage_fixture
 import argparse
 import hashlib
 import importlib.util
@@ -111,14 +112,15 @@ client_image = module.translate(
     json.loads((out / "client.component-metadata.json").read_text()),
 )
 image = bytearray(kernel.read_bytes())
-for physical, blob in [(0x280000, input_image), (0x290000, client_image)]:
+# The single-service recovery command reads its independent fixture slot.
+for physical, blob in [(0x2d0000, input_image), (0x2e0000, client_image), (0x2f0000, input_image)]:
     offset = physical - 0x100000
     assert (
         len(image) <= offset
         and len(blob) <= 0x10000
         and physical + len(blob) < 0x300000
     )
-    image += bytes(offset - len(image)) + blob
+    image = bytearray(stage_fixture(image,blob,physical))
 (out / "combined.bin").write_bytes(image)
 serial_path, monitor_path = out / "serial.sock", out / "monitor.sock"
 for path in (serial_path, monitor_path):
@@ -199,8 +201,24 @@ with (out / "qemu.log").open("w") as log:
         # the root's borrowed PT when its own tables are recycled.
         mapped = command(b"map")
         assert b"readback 0x00000000cafebabe" in mapped, mapped
-        graph = command(b"snapshot")
-        counts = command(b"status")
+        initial_graph = command(b"snapshot")
+        initial_status = command(b"status")
+        version = int(re.search(rb"checkpoint version (0x[0-9a-f]+)", initial_graph)[1], 16)
+        objects = int(re.search(rb"objects (0x[0-9a-f]+)", initial_status)[1], 16)
+        assert b"caps 0x000000000000003e" in initial_status, initial_status
+
+        def check_resources(attempts):
+            # The first pair establishes the private record/grant pools. Every
+            # attempt gets a new object ID, even if domain creation is refused.
+            # The released arena bytes and checkpoint version must then be stable.
+            expected = f"objects 0x{objects + attempts:016x}".encode()
+            status = re.sub(rb"objects 0x[0-9a-f]+", expected, initial_status)
+            status = status.replace(b"caps 0x000000000000003e", b"caps 0x0000000000000040")
+            graph = re.sub(rb"objects 0x[0-9a-f]+", expected, initial_graph)
+            graph = re.sub(rb"checkpoint version 0x[0-9a-f]+", f"checkpoint version 0x{version + 1:016x}".encode(), graph)
+            assert command(b"status") == status, data[-600:]
+            assert command(b"snapshot") == graph, data[-600:]
+
         serial.sendall(b"input app\n")
         wait("seat: two SCI endpoints ready")
 
@@ -258,8 +276,8 @@ with (out / "qemu.log").open("w") as log:
         )
         assert data.count(b"SCI: domain created") == 2
         wait("space> ", start)
-        assert command(b"status") == counts, data[-600:]
-        assert command(b"snapshot") == graph, data[-600:]
+        attempts = 2
+        check_resources(attempts)
         memory = command(b"mem")
         assert b"kernel heap unallocated:" in memory
         # Exit with queued damage, an unconsumed seat key or no pending frame.
@@ -277,7 +295,8 @@ with (out / "qemu.log").open("w") as log:
             pixels("closed", f"aborted-{cycle}")
             assert data[start:].count(b"seat: discarding pending client exchange") == int(abort != "esc")
             assert data[start:].count(b"seat: client pixels updated") == int(abort == "a")
-            assert command(b"status") == counts and command(b"snapshot") == graph
+            attempts += 2
+            check_resources(attempts)
             assert command(b"mem") == memory
             start = len(data)
             serial.sendall(b"input app\n")
@@ -291,16 +310,18 @@ with (out / "qemu.log").open("w") as log:
             wait("seat: Escape close blue, app retired, no replay PASS", start)
             wait("space> ", start)
             assert data[start:].count(b"SCI: domain created") == 2
-            assert command(b"status") == counts and command(b"snapshot") == graph
+            attempts += 2
+            check_resources(attempts)
             assert command(b"mem") == memory, (cycle, data[-600:])
         # A refused second endpoint must unwind the already suspended first.
-        assert b"total 0x000000000000003f" in command(b"domain")
+        assert b"created domain 0x000000000000003e (total 0x0000000000000040)" in command(b"domain")
         memory = command(b"mem")
         for _ in range(2):
             refused = command(b"input app")
             assert b"domain_create failed" in refused and b"seat: SCI proof failed" in refused, refused
             assert refused.count(b"SCI: domain created") == 1
-            assert command(b"status") == counts and command(b"snapshot") == graph
+            attempts += 2
+            check_resources(attempts)
             assert command(b"mem") == memory
         # Reuse that last domain for a real single-service session.
         start = len(data)
@@ -309,7 +330,7 @@ with (out / "qemu.log").open("w") as log:
         monitor.sendall(b"sendkey esc 20\n")
         wait("input: exactly-once, same domain/page, allocation counters unchanged PASS", start)
         wait("space> ", start)
-        assert command(b"status") == counts and command(b"snapshot") == graph
+        check_resources(attempts + 1)
         assert command(b"mem") == memory
         saved = command(b"peek 40000000")
         assert b"[0x0000000040000000] = 0x00000000cafebabe" in saved, saved

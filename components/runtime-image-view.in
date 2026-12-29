@@ -1,0 +1,53 @@
+package space.kernel
+import "sci-validate.in"
+import "runtime-link-validation.in"
+
+// Only the trusted boot-image descriptor supplies this readable extent. It is
+// never inferred from the candidate image's own size word. Independently staged
+// images need their own explicit-sized validation at their ingestion edge.
+fn runtime-instance-image-boot-size(image: Int) -> Int {
+  let table = load64(0x40D0)
+  if image < boot-record-base || image >= table || (image & 4095) != 0 { return 0 }
+  if table > boot-record-end - 16 || (table & 4095) != 0 { return 0 }
+  if load64(table) != BOOT-IMAGE-TABLE-MAGIC { return 0 }
+  let count = load64(table + 8)
+  if count < 0 || count > 64 || table + 16 + count * 32 != boot-record-end { return 0 }
+  let i = 0
+  while i < count {
+    let record = table + 16 + i * 32
+    if load64(record + 8) == image {
+      // The loader checks all extents for overlap and rejects duplicate kinds.
+      if boot-image-record(load64(record)) != record { return 0 }
+      return load64(record + 16)
+    }
+    i = i + 1
+  }
+  return 0
+}
+
+fn runtime-instance-image-ready(image: Int, available: Int, owned: Int) -> Int {
+  if runtime-instance-image-valid(image,available) == 0 { return 0 }
+  return runtime-instance-image-bindings(image,load64(image + 16),owned)
+}
+
+// Called only after structural validation, or by the explicitly trusted raw
+// loader. Preserve the unresolved symbol diagnostic without partial binding.
+fn runtime-instance-image-report-import(port: Int, image: Int) -> void {
+  if load64(image) == SCI-MAGIC-V2 {
+    let count = load64(image + SCI-V2-IMPORT-COUNT)
+    let table = image + load64(image + SCI-V2-IMPORT-TABLE)
+    let i = 0
+    while i < count {
+      let name = image + load64(table + i * 16)
+      if dyn-resolve-idx(name) < 0 {
+        serial-write-cstr(port,"  SCI: DENIED unresolved import ")
+        serial-write-cstr(port,name)
+        serial-nl(port)
+        return
+      }
+      i = i + 1
+    }
+  }
+  serial-write-cstr(port,"  SCI: DENIED import displacement or registry state")
+  serial-nl(port)
+}

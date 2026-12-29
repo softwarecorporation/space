@@ -163,6 +163,16 @@ fn sys-cap-check(idx: Int, target: Int, rights: Int) -> Int {
 
 fn syscall-dispatch(frame: Int) -> void {
   let saved = view64(SavedRegisters, frame, 120)
+  if domain-user-syscall-hook != 0 && (load64(frame + 128) & 3) == 3 {
+    let action = invoke1(domain-user-syscall-hook, frame)
+    let continuation = load64(0x4168)
+    if continuation != 0 {
+      store64(continuation, 0)
+      if action == 1 || action == 2 { store64(continuation, action) }
+    }
+    if action != 0 && action != 1 && action != 2 { saved.rax = -1 }
+    return
+  }
   let num = saved.rax
   if num == 0 {
     saved.rax = sys-write(saved.rdi, saved.rsi, saved.rdx)

@@ -15,6 +15,12 @@ import "devices/usb.in"
 import "display/display.in"
 import "devices/mouse.in"
 import "devices/virtio-keyboard.in"
+import "gui-clients.in"
+import "gui-note-store.in"
+import "gui-session.in"
+import "gui-window-clients.in"
+import "gui-window-session.in"
+import "gui-desktop.in"
 
 // Seat and window requests must come from the running packaged desktop.
 fn desktop-caller(parent: Int) -> Int {
@@ -56,9 +62,9 @@ fn desktop-hub-init(port: Int, mb-info: Int, usb-rc: Int) -> void {
 
   if fb-ready != 0 {
     ps2-ring = alloc(PS2-CAPACITY * 2)
-    store64(0x4188, ps2-interrupt)
-    idt-set(33, load64(0x4178))
-    idt-set(44, load64(0x4180))
+    store64(0x41F8, ps2-interrupt)
+    idt-set(33, load64(0x41E8))
+    idt-set(44, load64(0x41F0))
     let mouse-rc = mouse-init()
     if mouse-rc == 0 {
       if boot-quiet == 0 {
@@ -89,6 +95,10 @@ fn desktop-hub-init(port: Int, mb-info: Int, usb-rc: Int) -> void {
     }
   }
 
+  // Explicit boot-owned GUI launch authority; root retains its existing grants.
+  if gui-protected-bootstrap() != 1 {
+    serial-write-cstr(port, "gui: protected launch authority unavailable"); serial-nl(port)
+  }
   comp-init()
   if boot-quiet == 0 {
     serial-write-cstr(port, "space: compositor initialized")
