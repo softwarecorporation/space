@@ -151,6 +151,16 @@ fn sock-bind(fd: Int, ip: Int, port: Int) -> Int {
   return 0
 }
 
+fn sock-tcp-input(pkt: Int, rip: Int, rport: Int, next-seq: Int) -> Int {
+  let n = tcp-parse-data(pkt, nic-rx-len, rip, rport)
+  if n == TCP-REACK {
+    // Repeat an ACK lost in transit even if the application drained the buffer.
+    e1000-tx-impl(build-tcp-ack-impl(rip, rport, next-seq, tcp-remote-ack))
+    return 0
+  }
+  return n
+}
+
 fn sock-send(fd: Int, buf: Int, len: Int) -> Int {
   if sock-valid(fd) == 0 {
     return -1
@@ -196,7 +206,7 @@ fn sock-send(fd: Int, buf: Int, len: Int) -> Int {
     while tries < 100000 {
       let pkt = e1000-rx-poll-impl()
       if pkt != 0 {
-        let n = tcp-parse-data(pkt, nic-rx-len, rip, rport)
+        let n = sock-tcp-input(pkt, rip, rport, need)
         if n < 0 {
           return -1  // RST from peer
         }
@@ -220,7 +230,7 @@ fn sock-send(fd: Int, buf: Int, len: Int) -> Int {
       while tries < 100000 {
         let pkt = e1000-rx-poll-impl()
         if pkt != 0 {
-          let n = tcp-parse-data(pkt, nic-rx-len, rip, rport)
+          let n = sock-tcp-input(pkt, rip, rport, need)
           if n < 0 {
             return -1  // RST from peer
           }
@@ -268,7 +278,7 @@ fn sock-recv(fd: Int, buf: Int, len: Int) -> Int {
   while tcp-rx-len == 0 && tries < 100000 {
     let pkt = e1000-rx-poll-impl()
     if pkt != 0 {
-      let n = tcp-parse-data(pkt, nic-rx-len, rip, rport)
+      let n = sock-tcp-input(pkt, rip, rport, tcp-local-seq)
       if n < 0 {
         return -1  // RST from peer
       }

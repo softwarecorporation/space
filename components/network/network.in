@@ -38,6 +38,8 @@ const NET-OP-BUILD-TCP-ACK = 13
 const NET-OP-BUILD-DHCP-REQ = 14
 const NET-OP-BUILD-TCP-DATA = 15
 
+const TCP-REACK = -2
+
 var tcp-last-seq: Int = 0
 var tcp-last-ack: Int = 0
 var tcp-local-seq: Int = 0
@@ -412,6 +414,7 @@ fn build-tcp-frame-impl(rip: Int, rport: Int, seq: Int, ack: Int, flags: Int, pa
 }
 
 // Return payload len if eth/ip/tcp data matches remote; fill tcp-last-seq/ack and tcp-rx-buf.
+// TCP-REACK requests the current cumulative ACK without delivering any bytes.
 fn tcp-parse-data(pkt: Int, len: Int, expect-rip: Int, expect-rport: Int) -> Int {
   if len < 54 {
     return 0
@@ -467,7 +470,9 @@ fn tcp-parse-data(pkt: Int, len: Int, expect-rip: Int, expect-rport: Int) -> Int
   tcp-last-ack = (load8(tcp + 8) << 24) | (load8(tcp + 9) << 16) | (load8(tcp + 10) << 8) | load8(tcp + 11)
   tcp-peer-wnd = (load8(tcp + 14) << 8) | load8(tcp + 15)
   // Only acknowledge contiguous bytes retained in the connection's receive frame.
-  if plen == 0 || tcp-last-seq != tcp-remote-ack || plen > 4096 - tcp-rx-len { return 0 }
+  if plen == 0 { return 0 }
+  if tcp-last-seq != tcp-remote-ack { return TCP-REACK }
+  if plen > 4096 - tcp-rx-len { return 0 }
   if tcp-rx-buf == 0 { tcp-rx-buf = frame-alloc() }
   if tcp-rx-start != 0 {
     memmove(tcp-rx-buf, tcp-rx-buf + tcp-rx-start, tcp-rx-len)
