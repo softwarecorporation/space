@@ -93,6 +93,18 @@ to wait for QEMU's pidfile. This does not extend the guest deadline or the
 
 ## Compare the guest with Rust
 
+`--rust-zlib` runs a [Cargo oracle](../fixtures/runtime-failure/zlib/src/main.rs)
+that compresses six copies of `Space!` and checks its own round trip. Only
+the host enables `miniz_oxide`'s `with-alloc` feature, which deflate requires.
+The harness embeds the stream and checks every byte echoed by the
+[guest](../fixtures/runtime-failure/zlib/reference.in) against the oracle.
+The [no_std verifier](../fixtures/runtime-failure/zlib/src/lib.rs) checks the
+zlib method, window size, dictionary flag and header check bits. It inflates
+the raw payload with `miniz_oxide` 0.8.9 into a fixed buffer, compares all 36
+bytes with the original and checks `adler2` 2.0.1 against the big-endian
+trailer. The guest must reject separate one-bit changes to the header and
+trailer before reporting Adler-32 `3876719695`.
+
 The `--rust-checksum` check links `crc32fast` 1.5.0 into the test
 kernel with Cargo's default features disabled. Before the first cycle the
 kernel runs the [same reference](../fixtures/runtime-failure/checksum/reference.in)
@@ -112,7 +124,7 @@ CRC-32. `report.json` records both Adler values and hashes of the fixture
 sources and manifests alongside the compiler, kernel and packed image hashes.
 
 Native CI compares `counter.sci` and `allocation.sci` byte for byte against
-the plain build in both Rust modes. Only the test kernel links Rust. The
+the plain build in each Rust mode. Only the test kernel links Rust. The
 plain check still needs no Cargo.
 
 Use an Inauguration compiler that supports `bytes-u32` buffer bindings and
@@ -124,10 +136,11 @@ Use an empty output directory for each run.
 rustup target add x86_64-unknown-none
 "$IN" build --path fixtures/runtime-failure/checksum --out /tmp/checksum
 /tmp/checksum
+python3 scripts/check-native-retained.py --in "$IN" --rust-zlib --out /tmp/retained-zlib
 python3 scripts/check-native-retained.py --in "$IN" --rust-checksum --out /tmp/retained-rust
 python3 scripts/check-native-retained.py --in "$IN" --rust-adler --out /tmp/retained-adler
 ```
 
-On `qemu64` all three modes passed and emitted byte-identical SCI payloads.
+On `qemu64` the plain and Rust modes passed and emitted byte-identical SCI payloads.
 As a negative control, passing only 16 bytes to Rust for the 17-byte prefix
 made the host exit 19 and the kernel report −19 and halt before cycle 1.

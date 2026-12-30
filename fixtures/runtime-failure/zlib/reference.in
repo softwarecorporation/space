@@ -1,0 +1,22 @@
+extern c fn in_buffer_roundtrip_verify(address: Int, capacity: Int, count: Int) -> Int;
+
+fn retained-zlib(port: Int, buf: Int, size: Int) -> Int {
+  serial-write-cstr(port,"retained-contract: zlib stream")
+  let i = 0
+  while i < size {
+    serial-put(port, 32)
+    serial-write-dec-wide(port, load8(buf + i))
+    i = i + 1
+  }
+  serial-nl(port)
+  let checksum = in_buffer_roundtrip_verify(buf, size, size)
+  if checksum <= 0 || checksum == 4294967295 { panic("zlib stream rejected") }
+  let flags = load8(buf + 1)
+  store8(buf + 1, flags ^ 1)
+  if in_buffer_roundtrip_verify(buf, size, size) != 4294967295 { panic("zlib invalid header accepted") }
+  store8(buf + 1, flags)
+  let last = buf + size - 1
+  store8(last, load8(last) ^ 1)
+  if in_buffer_roundtrip_verify(buf, size, size) != 0 { panic("zlib trailer mismatch not detected") }
+  return checksum
+}
