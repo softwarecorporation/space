@@ -88,7 +88,7 @@ The GDT only contains DPL0 segments (boot/multiboot.asm:416-419). Nothing in the
 #### [HIGH] netstack — TCP/UDP connection state is global, so multiple sockets corrupt each other
 `sock-table` allows 16 sockets, but TCP sequence numbers, windows and the receive frame still belong to one global connection. Establishing a second connection resets the first connection's unread data.
 
-Within that single connection, short reads retain the unread suffix. `bash scripts/check-tcp-stream.sh` boots a QEMU kernel with RAM-backed NIC descriptors. It checks ordered 512 + 188 byte reads on both receive paths, sequence wrap, truncated and duplicate segments, and retry after draining a full receive frame. `bash scripts/check-tcp.sh` separately exercises the e1000 handshake.
+Within that single connection, short reads retain the unread suffix. `bash scripts/check-tcp-stream.sh` boots a QEMU kernel with RAM-backed NIC descriptors. It checks ordered 512 + 188 byte reads on both receive paths, sequence wrap, truncated segments and retry after draining a full receive frame. It also replays a segment after the reader drains the buffer and during a send. Both paths repeat the cumulative ACK without redelivering bytes. A pure ACK gets no reply. `bash scripts/check-tcp.sh` separately exercises the e1000 handshake.
 
 - **Evidence**: network.in:41-50; netstack.in:154-240, 242-300.
 - **Repro**: Open two TCP sockets to two peers; ACK traffic from socket B advances/clobbers socket A's sequence bookkeeping.

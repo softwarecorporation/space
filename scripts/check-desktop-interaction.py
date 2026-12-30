@@ -104,28 +104,24 @@ def run_qemu_checks(image: pathlib.Path, out_dir: pathlib.Path, qemu: str):
         except socket.timeout:
             pass
 
-        buf = [""]
-        shells.wait_for(serial, buf, "space> ", timeout=35.0)
+        console = shells.DesktopConsole(serial)
+        console.expect("space> ", timeout=35.0)
         boot_trace_size = irq_trace.stat().st_size
         pointer = [960, 540]
 
         def send_wait(payload: bytes, marker: str = "desktop-sci: frame done"):
-            buf[0] = ""
             serial.sendall(payload)
-            shells.wait_for(serial, buf, marker, timeout=15.0)
-            shells.wait_for(serial, buf, "\n", timeout=5.0)
-            return buf[0]
+            if marker == "space> ":
+                return console.expect(marker, timeout=15.0)
+            return console.expect_line(marker, timeout=15.0)
 
         def key_wait(key: str, marker: str):
-            buf[0] = ""
             shells.mon_cmd(mon, f"sendkey {key}")
-            shells.wait_for(serial, buf, marker, timeout=10.0)
-            return buf[0]
+            return console.expect_line(marker, timeout=10.0)
 
         def mouse(command: str, marker: str = "desktop-sci: frame done"):
-            buf[0] = ""
             shells.mon_cmd(mon, command)
-            shells.wait_for(serial, buf, marker, timeout=10.0)
+            return console.expect_line(marker, timeout=10.0)
 
         def move(x: int, y: int):
             while (pointer[0], pointer[1]) != (x, y):
@@ -148,11 +144,16 @@ def run_qemu_checks(image: pathlib.Path, out_dir: pathlib.Path, qemu: str):
                     raise AssertionError(f"condition never met for {name}")
 
         # Seed predictable files before desktop launch.
-        send_wait(b"write alpha.txt hello\n", "written")
-        send_wait(b"write zebra.txt world\n", "written")
+        # Boot creates test.sci first; create README before the other fixtures
+        # so its directory-order row is 1 in both shells, with distinct bytes.
+        readme = b"Space interaction fixture"
+        for name, data in ((b"README.md", readme), (b"alpha.txt", b"hello"), (b"zebra.txt", b"world")):
+            out = send_wait(b"write " + name + b" " + data + b"\n", "space> ")
+            assert "written" in out, out
+        editor_marker = f"focus=Text Editor ws=0 placement=0 modified=0 bytes={len(readme)} "
 
         # --- 1. ORBIT DESKTOP ---
-        send_wait(b"desktop orbit\n", "desktop-sci: frame ready")
+        console.launch("orbit")
         pointer[0], pointer[1] = 960, 540
 
         # Focus Files via Overview search, test Home/End roving selection.
@@ -164,15 +165,13 @@ def run_qemu_checks(image: pathlib.Path, out_dir: pathlib.Path, qemu: str):
         # Single-select README.md (row 1 at x=500, y=585), then double-click
         # within the 500 ms window activates Text Editor.
         move(500, 585)
-        buf[0] = ""
+        # Avoid mon_cmd's per-command delay between the two presses.
         mon.sendall(b"mouse_button 1\n")
-        shells.wait_for(serial, buf, "focus=Files ws=0 placement=0 selected=1", timeout=10.0)
-        buf[0] = ""
+        console.expect_line("focus=Files ws=0 placement=0 selected=1", timeout=10.0)
         mon.sendall(b"mouse_button 0\n")
-        shells.wait_for(serial, buf, "desktop-sci: frame done", timeout=10.0)
-        buf[0] = ""
+        console.expect_line("desktop-sci: frame done", timeout=10.0)
         mon.sendall(b"mouse_button 1\n")
-        shells.wait_for(serial, buf, "focus=Text Editor", timeout=10.0)
+        console.expect_line(editor_marker, timeout=10.0)
         mouse("mouse_button 0")
 
         # Editor Find + Escape dismissal restores clean editor state.
@@ -192,13 +191,16 @@ def run_qemu_checks(image: pathlib.Path, out_dir: pathlib.Path, qemu: str):
         shells.mon_cmd(mon, "sendkey esc")
         assert snap().region(*ro_box) == paused_ro, "Escape reset stopwatch"
         send_wait(b"r", "focus=Clocks")
-        shot_until(lambda f: f.region(*ro_box) == idle_ro, "orbit-clocks-r-reset")
+        reset = shot_until(lambda f: f.region(*ro_box) == idle_ro, "orbit-clocks-r-reset")
 
         # Window dragging on Clocks titlebar.
-        move(760, 240)
-        mouse("mouse_button 1")
-        move(840, 300)
+        buttons = reset.region(880, 580, 220, 40)
+        move(850, 260)
+        mouse("mouse_button 1", "focus=Clocks")
+        move(930, 320)
+        shot_until(lambda f: f.region(960, 640, 220, 40) == buttons, "orbit-clocks-drag-preview")
         mouse("mouse_button 0")
+        shot_until(lambda f: f.region(960, 640, 220, 40) == buttons, "orbit-clocks-dragged")
 
         # Base Converter Home/End roving navigation.
         send_wait(b"\x0fbase converter\r", "focus=Base Converter ws=0 placement=0 base=10 value=0")
@@ -223,14 +225,14 @@ def run_qemu_checks(image: pathlib.Path, out_dir: pathlib.Path, qemu: str):
         send_wait(b"\x0f", "ov=1")
         key_wait("esc", "ov=0")
         send_wait(b"\x11", "desktop-sci: exited")
-        shells.wait_for(serial, buf, "space> ", timeout=10.0)
+        console.expect("space> ", timeout=10.0)
         session = irq_trace.read_bytes()[boot_trace_size:]
         assert b"pic_interrupt irq 1 intno 33" in session, "no PS/2 keyboard IRQ"
         assert b"pic_interrupt irq 12 intno 44" in session, "no PS/2 mouse IRQ"
         print("PASS: Orbit QEMU interaction checks (Home/End, double-click, Clocks/Calendar/Radix parity, Calc gap-reject, drag, Escape)")
 
         # --- 2. ALPENGLOWED DESKTOP ---
-        send_wait(b"desktop alpenglowed\n", "desktop-sci: frame ready")
+        console.launch("alpenglowed")
         pointer[0], pointer[1] = 960, 540
 
         # Command bar Escape dismissal, then reopen via Tab.
@@ -243,7 +245,7 @@ def run_qemu_checks(image: pathlib.Path, out_dir: pathlib.Path, qemu: str):
         key_wait("end", "focus=Files ws=0 placement=0 selected=3")
         key_wait("home", "focus=Files ws=0 placement=0 selected=0")
         key_wait("down", "focus=Files ws=0 placement=0 selected=1")
-        send_wait(b"\r", "focus=Text Editor")
+        send_wait(b"\r", editor_marker)
 
         # Clocks Enter keyboard parity + r reset in tiled layout.
         send_wait(b"\t" + b"\x08" * 16 + b"clocks\r", "focus=Clocks")
@@ -268,7 +270,7 @@ def run_qemu_checks(image: pathlib.Path, out_dir: pathlib.Path, qemu: str):
         send_wait(b"\r", "focus=Tasks")
 
         send_wait(b"\x11", "desktop-sci: exited")
-        shells.wait_for(serial, buf, "space> ", timeout=10.0)
+        console.expect("space> ", timeout=10.0)
         out = send_wait(b"cat tasks.txt\n", "space> ")
         clean = out.replace("\r", "")
         assert "[ ] one\n" in clean and "[ ] two\n" in clean and "[x] three\n" in clean, clean
@@ -304,6 +306,7 @@ def check_virtio_keyboard(image, out, qemu):
                 time.sleep(.05)
             serial.connect(str(path))
             assert 'QMP' in json.loads(proc.stdout.readline())
+            console = shells.DesktopConsole(serial)
 
             def command(name, **args):
                 proc.stdin.write(json.dumps(dict(execute=name, arguments=args)).encode() + b'\n')
@@ -317,15 +320,14 @@ def check_virtio_keyboard(image, out, qemu):
             def batch(events, marker):
                 command('input-send-event', events=[dict(type='key', data=dict(
                     down=down, key=dict(type='qcode', data=key))) for key, down in events])
-                shells.wait_for(serial, [''], marker, timeout=10)
+                console.expect_line(marker, timeout=10)
 
             command('qmp_capabilities')
-            shells.wait_for(serial, [''], 'space> ')
+            console.expect('space> ')
             for mode in ('gnome-overview', 'alpenglowed'):
                 serial.sendall(f'desktop {mode}\n'.encode())
-                log = ['']
-                shells.wait_for(serial, log, 'frame ready')
-                assert 'virtio keyboard ready' in log[0], log[0]
+                log = console.expect_line('desktop-sci: frame ready')
+                assert 'virtio keyboard ready' in log, log
                 # Release Ctrl at event 17. A stuck Ctrl turns the final q into Quit.
                 packet = [('ctrl', True)] + [(k, d) for k in '1234567' for d in (True, False)]
                 packet += [('8', True), ('ctrl', False), ('8', False), ('q', True), ('q', False)]
@@ -333,6 +335,7 @@ def check_virtio_keyboard(image, out, qemu):
                 for n in range(1, 5):
                     batch(packet, f' q={9*n} ')
                 batch([('ctrl_r', True), ('q', True), ('q', False), ('ctrl_r', False)], 'desktop-sci: exited')
+                console.expect('space> ', timeout=10)
             print('PASS: VirtIO keyboard burst, wrap, right Ctrl, exit and reopen with VirtIO GPU')
         finally:
             proc.terminate()

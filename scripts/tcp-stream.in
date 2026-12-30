@@ -1,5 +1,13 @@
 
 // The MMIO registers and DMA descriptors are backed by RAM for this boot only.
+fn stream-queue(pkt: Int, len: Int) -> void {
+  let desc = nic-rx-ring + nic-rx-head * 16
+  store64(desc, pkt)
+  store16(desc + 8, len)
+  mmio-w32-impl(0x2810, (nic-rx-head + 1) % RX-NDESC)
+  return
+}
+
 fn stream-probe(port: Int) -> void {
   nic-mmio = alloc(16384)
   nic-rx-ring = alloc(RX-NDESC * 16)
@@ -27,16 +35,10 @@ fn stream-probe(port: Int) -> void {
     tcp-remote-ack = seq
     net-store-be32(pkt + 38, seq)
     net-store-be16(pkt + 16, 740)
-    if mode == 0 {
-      store64(nic-rx-ring, pkt)
-      store16(nic-rx-ring + 8, 754)
-      mmio-w32-impl(0x2810, 1)
-    } else {
+    stream-queue(pkt, 754)
+    if mode == 1 {
       // Receive a payload during the send-side ACK wait, then a pure ACK.
       net-store-be32(pkt + 42, tcp-local-seq + 1)
-      store64(nic-rx-ring + 16, pkt)
-      store16(nic-rx-ring + 24, 754)
-      mmio-w32-impl(0x2810, 2)
       if sock-send(fd, buf, 1) != 1 { outb(0xf4, 1) }
       net-store-be16(pkt + 16, 40)
       net-store-be32(pkt + 38, seq + 700)
@@ -61,7 +63,7 @@ fn stream-probe(port: Int) -> void {
   if tcp-parse-data(pkt, 753, 0x0A000202, 8080) != 0 { outb(0xf4, 7) }
   if tcp-parse-data(pkt, 754, 0x0A000202, 8080) != 700 { outb(0xf4, 8) }
   if tcp-remote-ack != 444 || sock-recv(fd, buf, 17) != 17 { outb(0xf4, 9) }
-  if tcp-parse-data(pkt, 754, 0x0A000202, 8080) != 0 { outb(0xf4, 10) }
+  if tcp-parse-data(pkt, 754, 0x0A000202, 8080) != TCP-REACK { outb(0xf4, 10) }
   for i in 0..5 {
     net-store-be32(pkt + 38, 444 + i * 700)
     let accepted = tcp-parse-data(pkt, 754, 0x0A000202, 8080)
@@ -75,6 +77,30 @@ fn stream-probe(port: Int) -> void {
   }
   if tcp-parse-data(pkt, 754, 0x0A000202, 8080) != 700 { outb(0xf4, 15) }
   if sock-recv(fd, buf, 700) != 700 || tcp-remote-ack != 3944 { outb(0xf4, 16) }
+
+  // Drop that ACK and replay the segment after the last byte was read.
+  let tx = nic-tx-tail
+  net-store-be32(nic-tx-buf + 42, 0)
+  stream-queue(pkt, 754)
+  if sock-recv(fd, buf, 700) != 0 || tcp-remote-ack != 3944 { outb(0xf4, 17) }
+  if nic-tx-tail != (tx + 1) % TX-NDESC || load16(nic-tx-ring + tx * 16 + 8) != 54 { outb(0xf4, 18) }
+  if load8(nic-tx-buf + 47) != 0x10 || load16(nic-tx-buf + 42) != 0 { outb(0xf4, 19) }
+  if (load8(nic-tx-buf + 44) << 8) + load8(nic-tx-buf + 45) != 3944 { outb(0xf4, 20) }
+
+  // A pure ACK with the same sequence must not start an ACK loop.
+  tx = nic-tx-tail
+  net-store-be16(pkt + 16, 40)
+  stream-queue(pkt, 54)
+  if sock-recv(fd, buf, 1) != 0 || nic-tx-tail != tx { outb(0xf4, 21) }
+
+  // A duplicate can also acknowledge the byte just sent. Reply from SND.NXT.
+  net-store-be16(pkt + 16, 740)
+  net-store-be32(pkt + 42, tcp-local-seq + 1)
+  stream-queue(pkt, 754)
+  if sock-send(fd, buf, 1) != 1 || tcp-rx-len != 0 { outb(0xf4, 22) }
+  if nic-tx-tail != (tx + 2) % TX-NDESC || load8(nic-tx-buf + 47) != 0x10 { outb(0xf4, 23) }
+  if load8(nic-tx-buf + 41) != 2 || tcp-remote-ack != 3944 { outb(0xf4, 24) }
+  serial-line(port, "tcp duplicate: ACK repeated once, no bytes redelivered")
   serial-line(port, "tcp stream: PASS")
   outb(0xf4, 0)
   return
