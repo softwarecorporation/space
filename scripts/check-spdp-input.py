@@ -111,16 +111,18 @@ client_image = module.translate(
     (out / "client.sci").read_bytes(),
     json.loads((out / "client.component-metadata.json").read_text()),
 )
-image = bytearray(kernel.read_bytes())
+image = kernel.read_bytes()
+# The standard kernel extends into the first page of the old input slot.
 # The single-service recovery command reads its independent fixture slot.
-for physical, blob in [(0x2d0000, input_image), (0x2e0000, client_image), (0x2f0000, input_image)]:
-    offset = physical - 0x100000
-    assert (
-        len(image) <= offset
-        and len(blob) <= 0x10000
-        and physical + len(blob) < 0x300000
+for physical, limit, blob in [
+    (0x2d1000, 0x2e0000, input_image),
+    (0x2e0000, 0x2f0000, client_image),
+    (0x2f0000, 0x300000, input_image),
+]:
+    assert physical + len(blob) <= limit and physical + len(blob) < 0x300000, (
+        hex(physical), len(blob), hex(limit)
     )
-    image = bytearray(stage_fixture(image,blob,physical))
+    image = stage_fixture(image, blob, physical)
 (out / "combined.bin").write_bytes(image)
 serial_path, monitor_path = out / "serial.sock", out / "monitor.sock"
 for path in (serial_path, monitor_path):

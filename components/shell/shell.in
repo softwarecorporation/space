@@ -957,7 +957,7 @@ fn input-session(port: Int, client: Bool) -> Int {
   let name = "input-poll-proof"
   if client {
     if fb-ready == 0 || load64(0x2e0000) != SCI-MAGIC-V2 { return 0 }
-    image = 0x2d0000
+    image = 0x2d1000
     name = "seat-input"
   }
   if load64(image) != SCI-MAGIC-V2 { return 0 }
