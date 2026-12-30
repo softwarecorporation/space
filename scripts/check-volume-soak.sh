@@ -194,9 +194,9 @@ if ! wait_marker "$BUILD_DIR/serial-c.log" "$QPID" "interactive shell"; then
   exit 1
 fi
 stop_qemu "$QPID" "$FIFO_A"
-grep -qF 'volume: NVMe backing loaded' "$BUILD_DIR/serial-c.log"
-if grep -qF 'volume: client bound' "$BUILD_DIR/serial-c.log" || [ "$(cksum <"$NVME_IMG")" != "$before" ]; then
-  echo 'FAIL: damaged volume was mounted or changed' >&2
+grep -qF 'volume: unsupported backing refused before activation' "$BUILD_DIR/serial-c.log"
+if grep -qE 'volume: (NVMe backing loaded|client bound)' "$BUILD_DIR/serial-c.log" || [ "$(cksum <"$NVME_IMG")" != "$before" ]; then
+  echo 'FAIL: damaged volume was loaded, mounted or changed' >&2
   exit 1
 fi
 echo "PASS: volume-ready multi-file shell soak and damaged backing preservation"
