@@ -162,9 +162,12 @@ fn cap-revoke(idx: Int) -> Int {
   if idx < 0 || idx >= cap-count {
     return -1
   }
+  let enabled = irq-save()
+  sys-chan-retire(-1, idx)
   let slot = cap-table-base + idx * 16
   store64(slot + 0, 0)
   store64(slot + 8, 0)
+  irq-restore(enabled)
   return 0
 }
 

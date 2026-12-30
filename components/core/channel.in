@@ -96,8 +96,8 @@ fn chan-new(cap: Int) -> Int {
   return c
 }
 
-// Sanity-check a channel handle before dereferencing it: a garbage or
-// attacker-supplied pointer must not turn into an arbitrary kernel read/write.
+// Check the header of an internal ring. Syscalls must resolve a caller's
+// handle first, since even reading this header needs a trusted address.
 fn chan-valid(c: Int) -> Int {
   if c == 0 {
     return 0
@@ -143,7 +143,12 @@ fn chan-close(c: Int) -> Int {
 
 // Send to channel: block until room, then write. Wake a waiting receiver.
 fn chan-send(c: Int, msg: Int) -> Int {
-  let enabled = irq-save()
+  return chan-send-saved(c, msg, irq-save())
+}
+
+// Syscalls mask interrupts before resolving the ring. Keep the original
+// interrupt state so a full or empty ring can still park the caller.
+fn chan-send-saved(c: Int, msg: Int, enabled: Int) -> Int {
   if chan-valid(c) == 0 {
     irq-restore(enabled)
     return -1
@@ -167,7 +172,10 @@ fn chan-send(c: Int, msg: Int) -> Int {
 
 // Recv from channel: block until data, then read. Wake a waiting sender.
 fn chan-recv(c: Int) -> Int {
-  let enabled = irq-save()
+  return chan-recv-saved(c, irq-save())
+}
+
+fn chan-recv-saved(c: Int, enabled: Int) -> Int {
   if chan-valid(c) == 0 {
     irq-restore(enabled)
     return -1

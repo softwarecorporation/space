@@ -210,3 +210,14 @@ returns a failure to its supervisor while a second guest and the kernel remain
 usable. Check resource revocation and account for external effects. Run the
 same applicable checks on standard and minimal images; do not infer failure
 containment merely from a successful allocation or a source-level capability.
+
+## 2026-12-30: Syscall channel ownership
+
+The [channel contract](../../architecture.md#channels) now supersedes the raw
+syscall pointer path described above. The kernel binds a channel ID to the
+creating domain and grant. Run `python3 scripts/check-channel-authority.py
+--in "$IN"` to check ownership, revocation and recycling in the model, and
+`IN="$IN" bash scripts/check-channel-recovery.sh` to exercise blocking and
+cancellation with the QEMU scheduler. Look for `channel timer: PASS`.
+These checks do not establish delegation or two protected clients using the
+real channel trap. That remains the next boundary for the first slice.
