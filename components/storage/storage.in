@@ -39,10 +39,7 @@ const NVME-CC-IOSQES = 6  // 2^6 = 64 bytes per SQ entry
 const NVME-CC-IOCQES = 4  // 2^4 = 16 bytes per CQ entry
 const NVME-CC-MPS = 0     // 2^(12+0) = 4 KB memory page size
 
-// Cross-domain mailbox layout (shared page at STORAGE_MAILBOX_VIRT).
-const STORAGE-MAILBOX-VIRT = 0x600000
-const STORAGE-DATA-VIRT = 0x601000
-
+// Cross-domain mailbox layout within the shared frame.
 const STORAGE-OP-OFF = 0
 const STORAGE-LBA-OFF = 8
 const STORAGE-COUNT-OFF = 16
@@ -56,7 +53,6 @@ const STORAGE-OP-FLUSH = 3
 var storage-domain: Int = 0
 var storage-mailbox: Int = 0
 var storage-data-page: Int = 0
-var storage-data-phys: Int = 0
 var storage-ready: Int = 0
 // Observed successful FLUSH completions, after matching CQ CID/SQID/status.
 var nvme-flush-completions: Int = 0
@@ -453,9 +449,9 @@ fn storage-service() -> void {
   if storage-ready != 1 {
     rc = -1
   } else if op == STORAGE-OP-READ {
-    rc = nvme-io-submit(NVME-CMD-READ, lba, count, storage-data-phys)
+    rc = nvme-io-submit(NVME-CMD-READ, lba, count, storage-data-page)
   } else if op == STORAGE-OP-WRITE {
-    rc = nvme-io-submit(NVME-CMD-WRITE, lba, count, storage-data-phys)
+    rc = nvme-io-submit(NVME-CMD-WRITE, lba, count, storage-data-page)
   } else if op == STORAGE-OP-FLUSH {
     if lba == 0 && count == 0 { rc = nvme-io-submit(NVME-CMD-FLUSH, 0, 0, 0) }
   } else {
