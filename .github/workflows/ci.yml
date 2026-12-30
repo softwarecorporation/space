@@ -123,6 +123,22 @@ jobs:
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-tcp.sh
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-spdp-composite.sh
         KERNEL_BIN=/tmp/space-boot/kernel.bin python3 scripts/check-spdp-sci.py --in "$IN_BIN" --build-dir /tmp/space-spdp-sci-ci
+        # The optional Files renderer must agree with the CLI from the same checkout.
+        inuit="$RUNNER_TEMP/inuit"
+        git init -q "$inuit"
+        git -C "$inuit" fetch --depth=1 https://github.com/softwarecorporation/inuit.git f0b4960f875ddb7a68d2815fa09bcd1308869cde
+        git -C "$inuit" checkout --detach FETCH_HEAD
+        export INUIT_INAUGURATION=required
+        cargo build --locked --manifest-path "$inuit/Cargo.toml" -p inuit --bin inuit
+        sh "$inuit/scripts/inuit-payload.sh"
+        export INUIT_PAYLOAD="$inuit/tools/inuit-payload/inuit-render-x86_64.json"
+        export BUILD_DIR=/tmp/space-inuit-ci
+        python3 scripts/check-inuit-payload.py "$INUIT_PAYLOAD"
+        /tmp/space-terminal-oracle/bin/python scripts/check-inuit-views.py "$inuit/target/debug/inuit" --payload "$INUIT_PAYLOAD"
+        bash scripts/build-images.sh --variant standard
+        bash scripts/check-window-isolation.sh
+        python3 scripts/check-inuit-isolation.py
+        /tmp/space-terminal-oracle/bin/python scripts/check-inuit-files.py --image "$BUILD_DIR/standard.bin" --inuit "$inuit/target/debug/inuit" --out-dir "$BUILD_DIR/screens"
 
   website:
     name: Website gates
