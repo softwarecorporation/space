@@ -36,6 +36,7 @@ jobs:
         bash scripts/check-runtime-honesty.sh
         bash scripts/check-spaciousfs-init.sh
         bash scripts/check-spaciousfs-ops.sh
+        python3 scripts/check-nvme-flush.py --in "$IN_BIN" --out /tmp/space-flush-ci
         bash scripts/check-volume-preservation.sh
         bash scripts/check-process-vfs.sh
         bash scripts/check-personality-abi.sh
