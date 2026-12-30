@@ -18,6 +18,32 @@ a = p.parse_args()
 root = pathlib.Path(__file__).resolve().parents[1]
 out = pathlib.Path(a.build_dir).resolve()
 out.mkdir(parents=True, exist_ok=True)
+
+def model_verdict(report, label):
+    # A wrong model result names that model. A frame header is a different refusal.
+    if not (report.get('success') and report.get('eval_result') == {'Int': 42}):
+        raise AssertionError(f'unexpected {label} result', report)
+
+def screen_pixels(data):
+    header = data.split(b'\n',3)
+    if not (header[0]==b'P6' and header[1]==b'1920 1080' and header[2]==b'255'):
+        raise AssertionError('unexpected PPM header', header[:3])
+    if len(header[3])!=1920*1080*3:
+        raise AssertionError('wrong RGB byte count for the 1920x1080 screen')
+    return header[3]
+
+def refusal_names(cause, action):
+    # Exercise each refusal before any build: a swapped message hides the real failure.
+    try:
+        action()
+    except AssertionError as error:
+        if cause not in error.args[0]:
+            raise SystemExit(f'refusal names the wrong cause: {error.args[0]!r}')
+    else:
+        raise SystemExit(f'missing refusal: {cause}')
+
+refusal_names('sample model', lambda: model_verdict({'success': True, 'eval_result': {'Int': 41}}, 'sample model'))
+refusal_names('PPM header', lambda: screen_pixels(b'P5\n1920 1080\n255\n\x00'))
 # Exercise actual close logic independently of rendering, including focused-close policy.
 text = (root/'components/display/display.in').read_text()
 start = text.index('fn comp-win-close(')
@@ -50,8 +76,7 @@ fn main()->Int{{heap[8+24]=9;heap[8+64+24]=42;heap[8+128+24]=7;comp-win-close({c
         run = subprocess.run([a.compiler,'compile','--path',str(path),'--target','jit','--profile',profile,'--out',str(out/'close-proof'),'--json'],capture_output=True,text=True,check=True,timeout=30)
         report = json.loads(run.stdout)
         (out/f'close-{focus}-{closed}-{profile}.json').write_text(run.stdout)
-        if not (report.get('success') and report.get('eval_result') == {'Int':42}):
-            raise AssertionError('expected keyboard proof result 42', report)
+        model_verdict(report, f'window-close {focus}-{closed} {profile} model')
 # Exercise both actual PS/2 decoders: Ctrl make/break, letters, and nonletters.
 for decoder, path in [('ps2-keyboard', 'ps2-keyboard.in'), ('input', 'devices/input.in')]:
     decoder_text = (root/'components'/path).read_text()
@@ -108,8 +133,7 @@ return 42;}
         run = subprocess.run([a.compiler, 'compile', '--path', str(path), '--target', 'jit', '--profile', profile, '--out', str(out/'keyboard-proof'), '--json'], capture_output=True, text=True, check=True, timeout=30)
         report = json.loads(run.stdout)
         (out/f'keyboard-{decoder}-{profile}.json').write_text(run.stdout)
-        if not (report.get('success') and report.get('eval_result') == {'Int':42}):
-            raise AssertionError('unexpected PPM header', report)
+        model_verdict(report, f'{decoder} {profile} keyboard model')
 serial_path, monitor_path = out/'serial.sock', out/'monitor.sock'
 for path in [serial_path, monitor_path]:
     if path.exists(): path.unlink()
@@ -160,12 +184,7 @@ with (out/'qemu.log').open('w') as qlog:
             command('screendump '+str(path))
             deadline=time.monotonic()+5
             while (not path.exists() or path.stat().st_size < 1920*1080*3+17) and time.monotonic()<deadline: time.sleep(.05)
-            data=path.read_bytes(); header=data.split(b'\n',3)
-            if not (header[0]==b'P6' and header[1]==b'1920 1080' and header[2]==b'255'):
-                raise AssertionError('timed out waiting for launcher frame', header[:3])
-            if len(header[3])!=1920*1080*3:
-                raise AssertionError('wrong RGB byte count for the 1920x1080 screen')
-            return header[3]
+            return screen_pixels(path.read_bytes())
         def frame_until(name, predicate):
             deadline = time.monotonic()+15
             while True:
