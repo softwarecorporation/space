@@ -84,6 +84,7 @@ jobs:
         python3 scripts/check-windows-wait-result.py --in "$IN_BIN"
         python3 scripts/check-hd-byte.py --in "$IN_BIN"
         python3 scripts/check-ps2-mouse-init.py --in "$IN_BIN"
+        python3 scripts/check-desktop-interaction.py --in "$IN_BIN" --build-dir /tmp/space-desktop-interaction-ci
         git clone --quiet https://github.com/bellard/mquickjs.git /tmp/space-mquickjs
         git clone --quiet --depth 1 --branch bzip2-1.0.8 https://github.com/libarchive/bzip2.git /tmp/space-bzip2
         git clone --quiet --depth 1 --branch R_2_9_0 https://github.com/libexpat/libexpat.git /tmp/space-expat

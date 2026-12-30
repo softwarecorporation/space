@@ -73,9 +73,9 @@ fn ps2-seat-next() -> Int {
     let full = ps2-head - ps2-tail == PS2-CAPACITY
     sample = load16(ps2-ring + (ps2-tail % PS2-CAPACITY) * 2)
     ps2-tail += 1
-    // A full queue may have left the controller line asserted, without
-    // another rising edge to wake the handler when space becomes available.
-    if full { ps2-capture() }
+    // A full ring or the 16-byte capture limit can leave the IRQ asserted.
+    // Retry when space opens or the last sample drains, not on idle reads.
+    if full || ps2-tail == ps2-head { ps2-capture() }
   }
   irq-restore(flags)
   return sample

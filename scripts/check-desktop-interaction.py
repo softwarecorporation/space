@@ -362,6 +362,7 @@ const PS2-STATUS = 100
 const PS2-DATA = 96
 var available: Int = 257
 var consumed: Int = 0
+var status-reads: Int = 0
 var caller: Int = 7
 var samples: [Int] = [""" + ",".join(["0"] * 256) + """]
 fn store16(p: Int, v: Int) -> void { samples[p / 2] = v }
@@ -372,6 +373,7 @@ fn irq-restore(flags: Int) -> void { return }
 fn outb(port: Int, value: Int) -> void { return }
 fn inb(port: Int) -> Int {
   if port == PS2-STATUS {
+    status-reads += 1
     if consumed == available { return 0 }
     return 1 | ((consumed & 1) << 5)
   }
@@ -393,6 +395,20 @@ fn main() -> Int {
     if (ps2-seat-next() & 0x20ff) != (((i + 1) & 255) | ((i & 1) << 13)) { return 4 }
   }
   if ps2-seat-next() != 0x01AA || ps2-seat-next() != -1 { return 5 }
+
+  // A single IRQ exhausts the capture budget without filling the ring.
+  ps2-head = 0
+  ps2-tail = 0
+  available = 17
+  consumed = 0
+  ps2-interrupt(33)
+  if consumed != 16 { return 6 }
+  for i in 0..17 {
+    if ps2-seat-next() != ((0x0101 + i) | ((i & 1) << 13)) { return 7 }
+  }
+  if consumed != 17 || ps2-head != ps2-tail { return 8 }
+  let idle-reads = status-reads
+  if ps2-seat-next() != -1 || status-reads != idle-reads { return 9 }
   return 42
 }
 """)
