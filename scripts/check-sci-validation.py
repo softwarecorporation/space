@@ -181,8 +181,10 @@ images:
     command = ['qemu-system-aarch64','-machine','virt','-cpu','cortex-a57','-m','128M',
                '-nodefaults','-display','none','-monitor','none','-serial','stdio',
                '-no-reboot','-kernel','kernel.bin']
-    serial = subprocess.run(command,cwd=a.out,stdout=subprocess.PIPE,timeout=30,check=True).stdout
-    (a.out/'serial.log').write_bytes(serial)
+    with (a.out/'serial.log').open('w+b') as log:
+        subprocess.run(command,cwd=a.out,stdout=log,timeout=30,check=True)
+        log.seek(0)
+        serial = log.read()
     expected = bytes(48+answer for _,_,answer,_ in cases) + b'\n'
     report['bootstrap'] = {'compiler_sha256':hashlib.sha256(bootstrap.read_bytes()).hexdigest(),
                            'kernel_sha256':hashlib.sha256(kernel.read_bytes()).hexdigest(),
