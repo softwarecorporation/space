@@ -79,8 +79,21 @@ wait "$QPID" 2>/dev/null || true
 rm -f "$FIFO"
 # --- assertions ---
 for m in "kernel root entered" "nvme: storage component ready" \
-         "interactive shell" "  disk formatted" "  written" "storage-truth"; do
+         "interactive shell" "  disk formatted" "  written"; do
   if grep -qF "$m" "$SERIAL" 2>/dev/null; then echo "  ok: $m"
   else echo "  MISSING: $m" >&2; fail=1; fi
 done
+# The shell echoes the filename even if the read fails.
+if ! grep -Fxq 'x' "$SERIAL"; then echo '  MISSING: shell readback' >&2; fail=1; fi
+# The shell can serve inline data from RAM. Check the closed disk independently.
+python3 - "$SCRIPT_DIR/check-native-persistence.py" "$NVME_IMG" <<'PY'
+from pathlib import Path
+import runpy
+import sys
+
+read_disk_file = runpy.run_path(sys.argv[1])['read_disk_file']
+_, content = read_disk_file(Path(sys.argv[2]), 'storage-truth')
+if content != b'x':
+    raise SystemExit('FAIL: storage-truth has incorrect bytes on NVMe')
+PY
 [ -z "${fail:-}" ] && { echo "PASS"; exit 0; } || { echo "FAIL" >&2; exit 1; }
