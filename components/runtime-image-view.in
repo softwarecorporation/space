@@ -30,6 +30,22 @@ fn runtime-instance-image-ready(image: Int, available: Int, owned: Int) -> Int {
   return runtime-instance-image-bindings(image,load64(image + 16),owned)
 }
 
+// Preflight packed components before either loader allocates a domain. Other
+// sources are checked at their own ingestion edge, not against the boot table.
+fn runtime-instance-image-check-boot(port: Int, image: Int, owned: Int) -> Int {
+  let available = runtime-instance-image-boot-size(image)
+  if available == 0 { return 1 }
+  if runtime-instance-image-valid(image,available) == 0 {
+    serial-line(port,"  SCI: DENIED bounded image admission")
+    return 0
+  }
+  if runtime-instance-image-bindings(image,load64(image + 16),owned) == 0 {
+    runtime-instance-image-report-import(port,image)
+    return 0
+  }
+  return 1
+}
+
 // Called only after structural validation, or by the explicitly trusted raw
 // loader. Preserve the unresolved symbol diagnostic without partial binding.
 fn runtime-instance-image-report-import(port: Int, image: Int) -> void {

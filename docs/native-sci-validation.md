@@ -98,6 +98,21 @@ Set `QEMU_STARTUP_TIMEOUT` to change the host's 300-second wait for QEMU's
 pidfile. After startup each boot has 40 seconds to reach the shell, and each
 command has 10 seconds to produce its response.
 
+`bash scripts/check-user-sci.sh` boots the same x86 kernel and two user
+images twice. With `libspace`, `hello` and `uecho` must bind two and three
+calls respectively, print their output, call `sys_exit` and return `0x4849`
+and `0x4543` to the shell. Without the library, each command must report
+`DENIED unresolved import` before mapping a domain. Both sessions must
+acknowledge `halt` and exit QEMU. The transcripts are `serial.log` and
+`no-library.log` in `BUILD_DIR`. Its reclaim check then repeats a refused
+import, a denied in-guest request and a linked return 80 times on the last
+domain and grant, and requires the same graph, heap and resource readings.
+
+`python3 scripts/check-sci-negative.py --in "$IN"` checks the same refusal
+against the loader's allocation counters. A packed image must leave the heap,
+domains, capabilities and component registry unchanged. The trusted raw-address
+case still checks cleanup after a failed bind.
+
 `runtime-image-view.in` looks up extent by the exact boot image address; it does
 not retain a mutable "last size" when multiple images are live. The file edges
 use their actual read count and compare the complete file header against any
@@ -107,8 +122,10 @@ dependencies or establish their initialization/lifetime.
 
 `runtime-link-validation.in` resolves all imports and verifies signed rel32
 displacements before the first patch or provider mapping. Owned allocator
-overrides participate in that same target calculation. Known boot runtime
-launches preflight before creating any component/cap/domain state. Existing
+overrides participate in that same target calculation. Both runtime components
+and user guests from the boot table preflight imports before creating any
+component, capability or domain. File execution checks the bytes it read before
+the same loader runs. Existing
 unresolved-symbol diagnostics are preserved. The independent binding model
 passes all three compiler profiles, including exact signed limits, one-byte
 overflow, unresolved later imports, null/negative targets and allocator overrides:
