@@ -136,6 +136,11 @@ python3 "$SCRIPT_DIR/pack-spdp-sci.py" --profile editor "$BUILD_DIR/window-edito
 
 echo "[3/3] Compiling kernels and assembling images..."
 if [ "$VARIANT" != minimal ]; then
+renderer=()
+if [[ -n ${INUIT_PAYLOAD:-} ]]; then
+  python3 -B "$SCRIPT_DIR/inuit_payload.py" "$INUIT_PAYLOAD" "$BUILD_DIR/inuit.bin"
+  renderer=("67:$BUILD_DIR/inuit.bin")
+fi
 # Optional native GUI artifacts are only built and packed into standard.
 sci "$SPACE_DIR/components/devices/input.in" input-poll-entry 0x50000000 "$BUILD_DIR/gui-seat.sci"
 GUI_CALC_SOURCE=app-gui-calc.in
@@ -186,7 +191,7 @@ python3 "$SCRIPT_DIR/pack-sci-image.py" "$BUILD_DIR/kernel-standard.bin" "$BUILD
   "58:$BUILD_DIR/window-reader.sci" "59:$BUILD_DIR/window-graph.sci" "60:$BUILD_DIR/window-hex.sci" "61:$BUILD_DIR/window-monitor.sci" \
   "62:$BUILD_DIR/window-tasks.sci" \
   "63:$BUILD_DIR/window-settings.sci" "64:$BUILD_DIR/window-terminal.sci" \
-  "65:$BUILD_DIR/window-files.sci" "66:$BUILD_DIR/window-editor.sci" \
+  "65:$BUILD_DIR/window-files.sci" "66:$BUILD_DIR/window-editor.sci" ${renderer[@]+"${renderer[@]}"} \
   "$GUI_CALC_KIND:$BUILD_DIR/gui-calc.sci" "$GUI_EDITOR_KIND:$BUILD_DIR/gui-editor.sci" "70:$BUILD_DIR/gui-seat.sci"
 
 fi

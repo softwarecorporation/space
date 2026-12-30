@@ -5,6 +5,12 @@ set -euo pipefail
 build=${BUILD_DIR:?build-images.sh output required}
 probe=$build/probe
 mkdir -p "$probe/components/desktop" "$probe/components/text" "$probe/protocol"
+renderer=()
+if [[ -n ${INUIT_PAYLOAD:-} ]]; then
+  python3 -B scripts/inuit_payload.py "$INUIT_PAYLOAD" "$probe/inuit.bin"
+  cmp "$build/inuit.bin" "$probe/inuit.bin"
+  renderer=("67:$probe/inuit.bin")
+fi
 cp components/text/text-{utf8,count,edit}.in "$probe/components/text/"
 cp protocol/*.in "$probe/protocol/"
 cp components/{ui-tokens,crepus-view,crepus-storage.generated}.in "$probe/components/"
@@ -98,9 +104,25 @@ sed '/^  let arg = load64(mail + 8)/a\
   if op == WINDOW-KEY && arg == 33 { store64(SW-ACCUM, load64(0x6D000040)); return 0 }
 ' components/desktop/window-clocks.in > "$probe/components/desktop/window-clocks.in"
 sed '/^fn radix-key(ch: Int)/a\
+  if ch == 35 || ch == 37 { store64(WINDOW-STATE + 512, ch); return }\
   if ch == 33 { store64(RADIX-VALUE, load64(0x6D000040)); return }
+/^  if op == WINDOW-DRAW { return window-commit/i\
+  let failure = load64(WINDOW-STATE + 512)\
+  if op == WINDOW-DRAW && failure != 0 {\
+    desk-fill(0, 0, w, h, 0xFF00FF)\
+    window-commit(w, h)\
+    if failure == 37 { store64(RADIX-VALUE, load64(0x6D000040)) }\
+    while failure == 35 { pause() }\
+  }
 ' components/desktop/desktop-radix.in > "$probe/components/desktop/desktop-radix.in"
-sed '/^fn calc-key(ch: Int)/a\
+# Check disjoint stack pages on every activation, including the page above
+# the initial stack pointer. A stale marker must fail the next entry.
+sed '/^fn calculator-entry(mail: Int)/a\
+  if load64(0x4F000000) != 0 || load64(0x4F037080) != 0 || load64(0x4F06FFF8) != 0 { return -1 }\
+  store64(0x4F000000, 11)\
+  store64(0x4F037080, 22)\
+  store64(0x4F06FFF8, 33)
+/^fn calc-key(ch: Int)/a\
   if ch == 33 { store64(RESULT, load64(0x100000)); return }\
   if ch == 64 { store64(WINDOW-STATE + 512, 1); return }\
   while ch == 35 { pause() }
@@ -167,5 +189,6 @@ python3 scripts/pack-spdp-sci.py --profile editor "$probe/editor.sci" "$probe/ed
 python3 scripts/pack-sci-image.py "$build/kernel-standard.bin" "$probe/image.bin" \
   "7:$build/libspace.sci" "14:$build/appapi.sci" "49:$build/app-desktop.sci" "54:$probe/calc.sci" "55:$probe/radix.sci" \
   "56:$probe/clocks.sci" "57:$probe/calendar.sci" "58:$probe/reader.sci" "59:$probe/graph.sci" "60:$probe/hex.sci" "61:$probe/monitor.sci" \
-  "62:$probe/tasks.sci" "63:$probe/settings.sci" "64:$probe/terminal.sci" "65:$probe/files.sci" "66:$probe/editor.sci"
+  "62:$probe/tasks.sci" "63:$probe/settings.sci" "64:$probe/terminal.sci" "65:$probe/files.sci" "66:$probe/editor.sci" \
+  ${renderer[@]+"${renderer[@]}"}
 python3 scripts/check-desktop-shells.py --image "$probe/image.bin" --out-dir "$probe/screens" --window-probe

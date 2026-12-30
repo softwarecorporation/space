@@ -44,7 +44,8 @@ for _ in $(seq 1 150); do
   kill -0 "$QPID" 2>/dev/null || break
   sleep 0.1
 done
-# Send the 'linux' command to run the Linux personality demo.
+# Exercise the native int 0x80 gate separately from the Linux translator.
+echo "syscall" >&3
 echo "linux" >&3
 # Wait for the demo to complete.
 for _ in $(seq 1 100); do
@@ -74,6 +75,8 @@ for m in "kernel root entered" \
          "test_sci_loader: PASS" \
          "interactive shell" \
          "space>" \
+         "hello from syscall (int 0x80)!" \
+         "space: sys_write returned 0x0000000000000021" \
          "linux: personality demo starting" \
          "linux: write(1, msg" \
          "linux: personality demo complete" \

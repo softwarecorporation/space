@@ -6,6 +6,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   ci:
     uses: softwarecorporation/ci-recipes/.github/workflows/inauguration-ci.yml@40a181a4b2ed35f57d6352b92262931217b77894
@@ -20,6 +23,7 @@ jobs:
         trap 'echo "::error::Space CI failed (exit $?): $BASH_COMMAND"' ERR
         test -s /tmp/space-boot/kernel.bin
         echo "Boot image: $(wc -c < /tmp/space-boot/kernel.bin) bytes"
+        IN="$IN_BIN" bash scripts/check-tcp-stream.sh
         mkdir -p "$RUNNER_TEMP/crepus-bin"
         curl -fsSL --retry 3 https://github.com/softwarecorporation/crepuscularity/releases/download/v0.16.5/crepus-x86_64-linux -o "$RUNNER_TEMP/crepus-bin/crepus"
         echo "c04560674e122ebe78bd85ed917bbfc1fc263ec0394672b8474c63fbdf6cf4d8  $RUNNER_TEMP/crepus-bin/crepus" | sha256sum -c -
@@ -36,6 +40,7 @@ jobs:
         bash scripts/check-runtime-honesty.sh
         bash scripts/check-spaciousfs-init.sh
         bash scripts/check-spaciousfs-ops.sh
+        python3 scripts/check-nvme-flush.py --in "$IN_BIN" --out /tmp/space-flush-ci
         bash scripts/check-volume-preservation.sh
         bash scripts/check-process-vfs.sh
         bash scripts/check-personality-abi.sh
@@ -100,6 +105,7 @@ jobs:
         python3 scripts/check-sci-validation.py --in "$IN_BIN" --out /tmp/space-sci-validation-ci --artifacts /tmp/space-dynmod-ci/{dynmod,consumer,data-consumer,appapi,libspace,user-echo,user-hello}.sci
         IN="$IN_BIN" BUILD_DIR=/tmp/space-user-sci-ci bash scripts/check-user-sci.sh
         IN="$IN_BIN" BUILD_DIR=/tmp/space-images-ci bash scripts/check-image-variants.sh
+        python3 scripts/check-desktop-interaction.py --in "$IN_BIN" --build-dir /tmp/space-desktop-interaction-ci --image /tmp/space-images-ci/standard.bin
         IN="$IN_BIN" BUILD_DIR=/tmp/space-images-ci bash scripts/check-window-isolation.sh
         python3 scripts/check-desktop-shells.py --image /tmp/space-images-ci/standard.bin --out-dir /tmp/space-desktop-shells-ci
         python3 scripts/check-display-output-text.py --in "$IN_BIN" --out /tmp/space-output-text-ci
@@ -126,6 +132,22 @@ jobs:
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-tcp.sh
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-spdp-composite.sh
         KERNEL_BIN=/tmp/space-boot/kernel.bin python3 scripts/check-spdp-sci.py --in "$IN_BIN" --build-dir /tmp/space-spdp-sci-ci
+        # The optional Files renderer must agree with the CLI from the same checkout.
+        inuit="$RUNNER_TEMP/inuit"
+        git init -q "$inuit"
+        git -C "$inuit" fetch --depth=1 https://github.com/softwarecorporation/inuit.git f0b4960f875ddb7a68d2815fa09bcd1308869cde
+        git -C "$inuit" checkout --detach FETCH_HEAD
+        export INUIT_INAUGURATION=required
+        cargo build --locked --manifest-path "$inuit/Cargo.toml" -p inuit --bin inuit
+        sh "$inuit/scripts/inuit-payload.sh"
+        export INUIT_PAYLOAD="$inuit/tools/inuit-payload/inuit-render-x86_64.json"
+        export BUILD_DIR=/tmp/space-inuit-ci
+        python3 scripts/check-inuit-payload.py "$INUIT_PAYLOAD"
+        /tmp/space-terminal-oracle/bin/python scripts/check-inuit-views.py "$inuit/target/debug/inuit" --payload "$INUIT_PAYLOAD"
+        bash scripts/build-images.sh --variant standard
+        bash scripts/check-window-isolation.sh
+        python3 scripts/check-inuit-isolation.py
+        /tmp/space-terminal-oracle/bin/python scripts/check-inuit-files.py --image "$BUILD_DIR/standard.bin" --inuit "$inuit/target/debug/inuit" --out-dir "$BUILD_DIR/screens"
 
   website:
     name: Website gates
@@ -165,4 +187,12 @@ jobs:
           test ! -e dist/console
           test ! -e dist/shell.js
       - run: python3 ../scripts/check-desktop-shells.py --image dist/v64/standard.bin --out-dir /tmp/space-website-shells
+      - name: Keep the guest frames from the packed desktop check
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: packed-desktop-frames
+          path: /tmp/space-website-shells/*.png
+          retention-days: 3
+          if-no-files-found: warn
       - run: bun test

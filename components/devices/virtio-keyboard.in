@@ -1,0 +1,102 @@
+package space.kernel
+
+// Only the desktop claims the keyboard. Reset on exit gives QEMU's shell
+// input back to the i8042. Keep DMA storage private across desktop sessions.
+var vk-pci: Int = 0
+var vk-dev: Int = -1
+var vk-command: Int = 0
+var vk-ring: Int = 0
+var vk-notify: Int = 0
+var vk-index: Int = 0
+const VK-AVAIL = 1024
+const VK-USED = 1160
+const VK-EVENTS = 1680
+const VK-BYTES = 2192
+
+fn vk-close() -> void {
+  if vk-dev < 0 || ps2-owner == 0 || ps2-owner != domain-get-current() { return }
+  vk-notify = 0
+  if virtio-reset(vk-pci) == 0 {
+    // Do not reuse DMA buffers when the device hasn't relinquished them.
+    pci-write32(0, vk-dev, 0, 4, vk-command & -5)
+    vk-dev = -2
+    return
+  }
+  pci-write32(0, vk-dev, 0, 4, vk-command)
+  vk-dev = -1
+}
+
+fn vk-open() -> void {
+  if vk-dev != -1 || ps2-owner == 0 || ps2-owner != domain-get-current() { return }
+  for dev in 0..32 {
+    if pci-read32(0, dev, 0, 0) == 0x10521AF4 {
+      if vk-pci == 0 { vk-pci = alloc(VIRTIO-PCI-SIZE) }
+      let cmd = pci-read32(0, dev, 0, 4) & 65535
+      pci-write32(0, dev, 0, 4, cmd & -7)
+      if virtio-capabilities(dev, vk-pci, 12) != 0 {
+        pci-write32(0, dev, 0, 4, (cmd | 2) & -5)
+        let cfg = load64(vk-pci + VIRTIO-CONFIG)
+        // EV_BITS / EV_KEY: require KEY_ENTER and KEY_A, not mouse buttons.
+        store8(cfg, 0x11)
+        store8(cfg + 1, 1)
+        if load8(cfg + 2) >= 4 && (load8(cfg + 11) & 0x50) == 0x50 {
+          vk-dev = dev
+          vk-command = cmd
+          if vk-ring == 0 { vk-ring = alloc(VK-BYTES) }
+          let q = vk-ring
+          mem-fill8(q, 0, VK-BYTES)
+          for i in 0..64 {
+            store64(q + i * 16, q + VK-EVENTS + i * 8)
+            store32(q + i * 16 + 8, 8)
+            store16(q + i * 16 + 12, 2)
+            store16(q + VK-AVAIL + 4 + i * 2, i)
+          }
+          store16(q + VK-AVAIL, 1) // NO_INTERRUPT: drain with the desktop pass
+          store16(q + VK-AVAIL + 2, 64)
+          vk-index = 0
+          pci-write32(0, dev, 0, 4, cmd | 6)
+          vk-notify = virtio-start-queue(vk-pci, 64, q, q + VK-AVAIL, q + VK-USED)
+          if vk-notify == 0 { vk-close(); return }
+          store16(vk-notify, 0)
+          serial-write-cstr(com1(), "space: virtio keyboard ready\n")
+          return
+        }
+      }
+      pci-write32(0, dev, 0, 4, cmd)
+    }
+  }
+}
+
+// Return one Set 1 key, with bit 8 for an extended key. A sync or unhandled
+// event consumes one slot too, so a producer cannot starve the frame loop.
+fn vk-next() -> Int {
+  if vk-notify == 0 || ps2-owner == 0 || ps2-owner != domain-get-current() { return -1 }
+  let q = vk-ring
+  let pending = (load16(q + VK-USED + 2) - vk-index) & 65535
+  if pending == 0 { return -1 }
+  let slot = vk-index & 63
+  let used = q + VK-USED + 4 + slot * 8
+  let id = load32(used)
+  if pending > 64 || id < 0 || id >= 64 || load32(used + 4) != 8 { vk-close(); return -1 }
+  let event = load64(q + VK-EVENTS + id * 8)
+  store16(q + VK-AVAIL + 4 + slot * 2, id)
+  vk-index = (vk-index + 1) & 65535
+  store16(q + VK-AVAIL + 2, (vk-index + 64) & 65535)
+  store16(vk-notify, 0)
+  if (event & 65535) != 1 || event < 0 || (event >> 32) > 2 { return 0 }
+  let code = (event >> 16) & 65535
+  if code == 96 { code = 0x11C }
+  else if code == 97 { code = 0x11D }
+  else if code == 98 { code = 0x135 }
+  else if code == 102 { code = 0x147 }
+  else if code == 103 { code = 0x148 }
+  else if code == 105 { code = 0x14B }
+  else if code == 106 { code = 0x14D }
+  else if code == 107 { code = 0x14F }
+  else if code == 108 { code = 0x150 }
+  else if code == 111 { code = 0x153 }
+  else if code == 125 || code == 126 { code += 0xDE }
+  else if code == 0 || code > 83 { return 0 }
+  if (event >> 32) == 0 { code |= 128 }
+  return code
+}

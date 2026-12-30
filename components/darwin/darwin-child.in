@@ -43,21 +43,18 @@ fn darwin-child-write(fd: Int, va: Int, n: Int) -> Int {
 }
 
 fn darwin-child-trap(frame: Int) -> Int {
-  let number = load64(frame)
-  let fd = load32(frame + 8)
-  if number == 0x2000001 { store64(frame, fd & 255); return 1 }
+  let saved = view64(UserSyscallFrame, frame, 72)
+  let number = saved.rax
+  let fd = saved.arg1 & 0xFFFFFFFF
+  if number == 0x2000001 { saved.rax = fd & 255; return 1 }
   let rc = -78
   if number == 0x2000003 {
     rc = DARWIN-EBADF
     if fd == 0 { rc = 0 }
   }
-  if number == 0x2000004 { rc = darwin-child-write(fd, load64(frame + 16), load64(frame + 24)) }
-  if number == 0x3000118 { rc = darwin-child-parent(fd, load64(frame + 16)) }
-  let flags = load64(frame + 64) & -2
-  if rc < 0 { flags = flags | 1; rc = 0 - rc }
-  store64(frame, rc)
-  store64(frame + 64, flags)
-  return 0
+  if number == 0x2000004 { rc = darwin-child-write(fd, saved.arg2, saved.arg3) }
+  if number == 0x3000118 { rc = darwin-child-parent(fd, saved.arg2) }
+  return darwin-bsd-return(frame, rc)
 }
 
 // Reserve the lower half for the child's stack, then argc, argv, empty

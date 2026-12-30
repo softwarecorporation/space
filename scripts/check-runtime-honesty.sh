@@ -274,8 +274,9 @@ def main() -> int:
     check("shell demo exercises object-scoped cap-check", shell.count("cap-check(") >= 1)
     chan_new = fn_body(channel, "chan-new") or ""
     check(
-        "channel wait queues are single-slot (wait_send + wait_recv)",
-        "store64(c + 32, -1)" in chan_new and "store64(c + 40, -1)" in chan_new,
+        "channel sender and receiver queues start empty",
+        "thr-wait-init(c + 32)" in chan_new and "thr-wait-init(c + 40)" in chan_new
+        and "store64(queue, -1)" in (fn_body(sched, "thr-wait-init") or ""),
     )
     valid = fn_body(channel, "chan-valid") or ""
     check(
@@ -288,12 +289,23 @@ def main() -> int:
         "sci-load deny mask is SCI-GUEST-GRANTS (image-supplied required bits)",
         "required & (-1 ^ SCI-GUEST-GRANTS)" in sci_load,
     )
+    guest = fn_body(loader, "sci-run-guest") or ""
     check(
-        "guest cap-info does not publish cap-table-base",
+        "one-shot guest gets a zeroed frame containing only the grant mask",
+        "cap-table-base" not in sci_load + guest
+        and "mem-fill64(p, 0, 512)" in (fn_body(read("components/core/memory.in"), "frame-alloc") or "")
+        and [line.strip() for line in guest.splitlines() if "cap-info" in line] == [
+            "let cap-info = frame-alloc()",
+            "store64(cap-info, load64(load-addr + 8))",
+            "let status = domain-enter-user(entry, cap-info, domain)",
+            "frame-free(cap-info)",
+        ],
+    )
+    check(
+        "runtime cap-info does not publish cap-table-base",
         all(
             "cap-table-base" not in body and f"store64({info} + 8, 0)" in body
             for body, info in (
-                (sci_load, "cap-info"),
                 (fn_body(loader, "sci-load-runtime-component") or "", "cap-info"),
                 (fn_body(loader, "sci-sync-restore-info") or "", "sci-sync-info"),
             )
@@ -310,11 +322,15 @@ def main() -> int:
         "thr-create returns -1 at thread-max",
         "if thread-count >= thread-max {\n    return -1\n  }" in thr,
     )
+    interrupts = read("components/core/interrupts.in")
+    gates = fn_body(interrupts, "interrupts-init") or ""
+    gdt = read("boot/multiboot.asm")
     check(
-        "int 0x80 gate is DPL3 and GDT has user CS/DS",
-        "store8(e + 5, 0xEE)" in syscall
-        and "idt-set-user" in syscall
-        and "0x00AFFA000000FFFF" in read("boot/multiboot.asm"),
+        "interrupt gates default to DPL0, int 0x80 uses DPL3 and GDT has user CS/DS",
+        "idt-install(vec, handler, 0x8E)" in (fn_body(interrupts, "idt-set") or "")
+        and "store8(e + 5, attributes)" in (fn_body(interrupts, "idt-install") or "")
+        and "idt-install(0x80, load64(0x4068), 0xEE)" in gates
+        and "0x00AFFA000000FFFF" in gdt and "0x00CFF2000000FFFF" in gdt,
     )
     domain = read("components/core/domain.in")
     check(
@@ -329,7 +345,7 @@ def main() -> int:
     print("[6/6] Syscall channel handles remain raw pointers...")
     check(
         "sys-chan-send/recv keep their cap guard and pass the handle through",
-        "fn sys-chan-send(ch: Int, msg: Int) -> Int {\n  if cap-require(cap-graph()) == 0 {\n    return -1\n  }\n  chan-send(ch, msg)" in syscall
+        "fn sys-chan-send(ch: Int, msg: Int) -> Int {\n  if cap-require(cap-graph()) == 0 {\n    return -1\n  }\n  return chan-send(ch, msg)" in syscall
         and "fn sys-chan-recv(ch: Int) -> Int {\n  if cap-require(cap-graph()) == 0 {\n    return -1\n  }\n  return chan-recv(ch)" in syscall,
     )
 

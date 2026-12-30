@@ -78,7 +78,8 @@ try:
   result=subprocess.run(command,capture_output=True,text=True,timeout=180)
   (a.out/f'{profile}.json').write_text(result.stdout);(a.out/f'{profile}.stderr').write_text(result.stderr)
   emitted=json.loads(result.stdout)
-  assert result.returncode==0 and emitted.get('success') and emitted.get('eval_result')=={'Int':42},emitted
+  if result.returncode!=0 or emitted.get('success') is not True or emitted.get('eval_result')!={'Int':42}:
+   raise RuntimeError(f"{profile}: compiler exit {result.returncode}, success={emitted.get('success')}, result={emitted.get('eval_result')}")
   report['profiles'].append({'name':profile,'status':'passed','command':command})
   print(f'PASS {profile}: actual FLUSH owner SQE, CID/SQID/status, phase wrap, timeout/offline, refusals and successful-only counter',flush=True)
  report['status']='passed'

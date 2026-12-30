@@ -5,10 +5,11 @@ fn darwin-user-getattrlist(frame: Int) -> Int {
   // Do not enter volume RPC from the synchronous foreign trap.
   if volume-ready != 0 || sf-mem-disk == 0 { return DARWIN-ENOSYS }
 
-  let path-va = load64(frame + 8)
-  let list = mach-stack-range(load64(frame + 16), 24)
-  let capacity = load64(frame + 32)
-  let out = mach-stack-range(load64(frame + 24), capacity)
+  let saved = view64(UserSyscallFrame, frame, 72)
+  let path-va = saved.arg1
+  let list = mach-stack-range(saved.arg2, 24)
+  let capacity = saved.arg4
+  let out = mach-stack-range(saved.arg3, capacity)
   if list == 0 || out == 0 { return DARWIN-EFAULT }
   if capacity < 4 { return DARWIN-ERANGE }
 
@@ -21,7 +22,7 @@ fn darwin-user-getattrlist(frame: Int) -> Int {
   while i < DARWIN-ATTR-PATH-CAP {
     if path-va + i >= MACH-STACK + 4096 { return DARWIN-EFAULT }
     if load8(path + i) == 0 {
-      return darwin-sys-getattrlist(path, list, out, capacity, load64(frame + 40))
+      return darwin-sys-getattrlist(path, list, out, capacity, saved.arg5)
     }
     i = i + 1
   }

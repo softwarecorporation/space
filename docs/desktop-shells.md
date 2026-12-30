@@ -60,6 +60,20 @@ Embedding hosts that draw their own cursor can launch `desktop orbit host-pointe
 This skips only cursor drawing for the session. The guest still handles PS/2
 input, hover, dragging and timed updates.
 
+Both shells consume a single ordered queue of tagged PS/2 bytes. The device
+driver captures up to 16 bytes per interrupt, independent of wallpaper or
+window painting. The desktop dispatches at most 64 bytes per input pass so
+USB, serial and frame presentation still progress under sustained input.
+If the controller discards a modifier release before a read, the modifier can
+remain active until the user presses and releases it again.
+
+For fast keyboard input in QEMU, add `-device virtio-keyboard-pci` to the
+standard image launch. Both shells use the device during the desktop session
+and release it on exit. This bypasses QEMU's 16-byte PS/2 keyboard queue.
+The VirtIO queue holds 64 events, including synchronization records. A burst
+larger than the available slots can still lose events. PS/2 mouse input and
+the serial console remain available.
+
 In **Settings → Appearance**, select Graphite (folded planes), Lunar (a moon
 and star field) or Dusk (a mountain sunset). Each preset sets the wallpaper,
 app and terminal backgrounds and an accent tone. Choose sky blue, lilac, mint, apricot or rose
@@ -187,7 +201,7 @@ Both `vro` commands use native Space editors, not the upstream V executable.
 - `components/desktop/desktop-alpenglowed.in`: numbered workspace strip, command bar, and
   tiled stage.
 - `components/desktop/app-desktop.in`: SCI v2 entry, kernel/APP-API v1 dynamic imports,
-  direct PS/2 mouse/keyboard + USB HID + serial control loop, and live mode switcher.
+  PS/2, VirtIO keyboard, USB HID and serial control loop, and live mode switcher.
 
 ## Verification
 

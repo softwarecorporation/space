@@ -582,7 +582,7 @@ fn desk-calc-eval(s: Int, len: Int, require-op: Int) -> Int {
   return load64(calc-query + WINDOW-VALUE)
 }
 
-fn window-event(role: Int, op: Int, key: Int, text: Int) -> void {
+fn window-event(role: Int, op: Int, key: Int, text: Int) -> Int {
   let message = window-message(role)
   store64(message, op)
   if role == APP-CALENDAR && op == WINDOW-OPEN {
@@ -629,7 +629,7 @@ fn window-event(role: Int, op: Int, key: Int, text: Int) -> void {
     if op == WINDOW-CLICK { settings-apply-click(message, key) }
   }
   desk-dirty = 1
-  return
+  return rc
 }
 
 // Only a successful, lease-checked click can authorize a desktop change.

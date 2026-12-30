@@ -20,14 +20,14 @@ var window-settings-slot: Int = 0
 var window-hex-slot: Int = 0
 const WINDOW-FILE-PAGE = 88
 const WINDOW-VIEW-PAGE = 96
-const WINDOW-STACK-FRAMES = 104
+const WINDOW-RETURN-FRAME = 104
 var window-tasks-slot: Int = 0
 var window-terminal-slot: Int = 0
 var window-files-slot: Int = 0
 var window-editor-slot: Int = 0
 var window-editor-buffers: Int = 0
 
-fn window-cache-offset() -> Int { return WINDOW-STACK-FRAMES + WINDOW-PAGES * 8 }
+fn window-cache-offset() -> Int { return WINDOW-RETURN-FRAME + 8 }
 
 // Terminal has the largest inline draw payload (larger than Files and Tasks).
 fn window-cache-size() -> Int { return WINDOW-SIZE + TERM-MAX-LINES * TERM-LINE-LEN }
@@ -42,11 +42,22 @@ fn window-load(kind: Int, base: Int, name: Int) -> Int {
   if entry != base + SCI-V2-HEADER || sci-image-acceptable(SCI-V2-HEADER, entry, size) == 0 { return 0 }
   if load64(image + SCI-V2-IMPORT-COUNT) != 0 || sci-v2-table-valid(size, 0, load64(image + SCI-V2-IMPORT-TABLE)) == 0 { return 0 }
   if sci-v2-exports-valid(image, size, load64(image + SCI-V2-EXPORT-COUNT), load64(image + SCI-V2-EXPORT-TABLE)) == 0 { return 0 }
+  let renderer = 0
+  if kind == BOOT-IMAGE-WINDOW-FILES {
+    renderer = window-inuit-image()
+    if renderer < 0 { return 0 }
+  }
   let component = component-register(name, entry, rights)
   let cap = cap-mint(component, rights)
   if cap < 0 { component-unregister(component); return 0 }
   let domain = domain-create-user()
-  if domain <= 0 { cap-revoke(cap); component-unregister(component); return 0 }
+  if domain <= 0 {
+    // The unpublished grant is still the private tail of the table.
+    cap-revoke(cap)
+    cap-count = cap
+    component-unregister(component)
+    return 0
+  }
   domain-set-cap(domain, cap)
   domain-map-user-support(domain)
   let offset = 0
@@ -79,6 +90,7 @@ fn window-load(kind: Int, base: Int, name: Int) -> Int {
   domain-map-user-data(domain, WINDOW-RING, load64(slot + 48))
   domain-map-user-data(domain, WINDOW-MAIL, load64(slot + 16))
   domain-map-user-data(domain, WINDOW-STATE, load64(slot + 24))
+  if renderer != 0 { window-map-inuit(domain, renderer) }
   store64(slot + WINDOW-VIEW-PAGE, 0)
   if kind == BOOT-IMAGE-WINDOW-CALENDAR || kind == BOOT-IMAGE-WINDOW-EDITOR || kind == BOOT-IMAGE-WINDOW-FILES || kind == BOOT-IMAGE-WINDOW-RADIX || kind == BOOT-IMAGE-WINDOW-SETTINGS || kind == BOOT-IMAGE-WINDOW-TASKS {
     let cache = (alloc(WINDOW-VIEW-BYTES + 4095) + 4095) & -4096
@@ -103,7 +115,7 @@ fn window-load(kind: Int, base: Int, name: Int) -> Int {
   if load64(slot + WINDOW-FILE-PAGE) != 0 || kind == BOOT-IMAGE-WINDOW-TERMINAL || kind == BOOT-IMAGE-WINDOW-EDITOR { window-map-mono(domain) }
   for i in 0..WINDOW-PAGES {
     let page = frame-alloc()
-    store64(slot + WINDOW-STACK-FRAMES + i * 8, page)
+    if i == WINDOW-PAGES - 2 { store64(slot + WINDOW-RETURN-FRAME, page) }
     domain-map-user-data(domain, WINDOW-STACK + i * 4096, page)
   }
   component-publish(component, domain)
@@ -112,9 +124,10 @@ fn window-load(kind: Int, base: Int, name: Int) -> Int {
 }
 
 fn window-return-trap(frame: Int) -> Int {
+  let saved = view64(UserSyscallFrame, frame, 72)
   let result = -1
-  if load64(frame) == 0 && load64(frame + 8) == 0 { result = 0 }
-  store64(frame, result)
+  if saved.rax == 0 && saved.arg1 == 0 { result = 0 }
+  saved.rax = result
   return 1
 }
 
@@ -151,12 +164,8 @@ fn window-graph-snapshot(mail: Int) -> void {
 
 fn sci-window-call(kind: Int, message: Int) -> Int {
   let parent = domain-get-current()
-  if parent <= 0 { return -1 }
+  if desktop-caller(parent) == 0 { return -1 }
   if message < COMP-HEAP-VIRT || message > COMP-HEAP-VIRT + COMP-HEAP-SIZE - WINDOW-SIZE { return -1 }
-  if cap-has-rights(current-cap, 0) == 0 { return -1 }
-  let caller = load64(cap-table-base + current-cap * 16)
-  let desktop = boot-image-find(BOOT-IMAGE-APP-DESKTOP)
-  if desktop == 0 || load64(caller + 8) != 5 || load64(caller + 40) != parent || load64(caller + 16) != load64(desktop + 16) { return -1 }
   let op = load64(message)
   let present = op == WINDOW-PRESENT
   if present { op = WINDOW-DRAW }
@@ -377,16 +386,22 @@ fn sci-window-call(kind: Int, message: Int) -> Int {
     mem-copy64(mail + 64, message + 64, 2)
     store8(mail + WINDOW-STATUS - 1, 0)
   }
-  store64(load64(slot + WINDOW-STACK-FRAMES + (WINDOW-PAGES - 2) * 8) + 4088, WINDOW-RETURN)
+  let return-frame = load64(slot + WINDOW-RETURN-FRAME)
+  store64(return-frame + 4088, WINDOW-RETURN)
   domain-switch(0)
   if op == WINDOW-DRAW { window-loan(slot, w, h) }
   let sp = WINDOW-STACK + (WINDOW-PAGES - 1) * 4096 - 8
   store64(component + 56, 2)
+  if kind == BOOT-IMAGE-WINDOW-FILES && op == WINDOW-DRAW {
+    let ready = 0
+    if window-inuit-scratch != 0 { ready = 1 }
+    store64(load64(slot + 24) + (INUIT-READY - WINDOW-STATE), ready)
+  }
   let rc = domain-enter-syscall-user(domain, load64(slot + 8), WINDOW-MAIL, sp, window-return-trap, WINDOW-TICK-BUDGET)
   store64(component + 56, 3)
   store64(component + 48, rc)
   domain-switch(parent)
-  for i in 0..WINDOW-PAGES { mem-fill64(load64(slot + WINDOW-STACK-FRAMES + i * 8), 0, 512) }
+  domain-reset-private-pages(domain, WINDOW-STACK, WINDOW-PAGES, return-frame)
   if rc == 0 && op == WINDOW-DRAW { rc = window-present(slot, message, w, h) }
   if rc == 0 {
     if op == WINDOW-OPEN { store64(slot + 32, parent) }

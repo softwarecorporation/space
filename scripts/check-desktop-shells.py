@@ -4,6 +4,7 @@
 """
 import argparse
 import os
+import re
 import socket
 import struct
 import subprocess
@@ -102,10 +103,23 @@ def parse_args():
     return p.parse_args()
 
 
-def wait_for(sock, buf, needle, timeout=30.0):
-    deadline = time.time() + timeout
-    while needle not in buf[0]:
-        rem = deadline - time.time()
+GUEST_FAILURE = re.compile(
+    r"window: CPL3 activation (?:aborted|timed out)|desktop-sci: (?:presentation failed|framebuffer unavailable)"
+)
+
+
+def wait_for(sock, buf, needle, timeout=30.0, *, log=None):
+    deadline = time.monotonic() + timeout
+    while True:
+        match = buf[0].find(needle)
+        failure = GUEST_FAILURE.search(buf[0])
+        # A probe may explicitly expect one fault. Never skip an earlier failure
+        # to reach that fault, a focus change or a compositor-only ready frame.
+        if failure and (match < 0 or failure.start() < match):
+            raise RuntimeError(f"{failure.group()} while waiting for {needle!r}; tail:\n{buf[0][-800:]}")
+        if match >= 0:
+            return
+        rem = deadline - time.monotonic()
         if rem <= 0:
             raise RuntimeError(
                 f"timed out waiting for {needle!r}; tail:\n{buf[0][-800:]}"
@@ -113,12 +127,38 @@ def wait_for(sock, buf, needle, timeout=30.0):
         sock.settimeout(min(0.25, rem))
         try:
             chunk = sock.recv(4096)
-            if not chunk:
-                time.sleep(0.05)
-                continue
-            buf[0] += chunk.decode("latin1", errors="replace")
         except socket.timeout:
-            pass
+            continue
+        if not chunk:
+            raise RuntimeError(f"serial closed waiting for {needle!r}; tail:\n{buf[0][-800:]}")
+        if log is not None:
+            log.write(chunk)
+        buf[0] += chunk.decode("latin1")
+
+
+class DesktopConsole:
+    """Consume serial markers in order, keeping even a partial next message."""
+
+    def __init__(self, serial, log=None):
+        self.serial = serial
+        self.log = log
+        self.pending = [""]
+
+    def expect(self, marker, timeout=35):
+        wait_for(self.serial, self.pending, marker, timeout, log=self.log)
+        before, self.pending[0] = self.pending[0].split(marker, 1)
+        return before + marker
+
+    def expect_line(self, marker, timeout=35):
+        # A move's frame can contain the same focus as the following click.
+        return self.expect(marker, timeout) + self.expect("\n", timeout=5)
+
+    def launch(self, shell, timeout=15):
+        self.serial.sendall(f"desktop {shell}\n".encode())
+        startup = self.expect("desktop-sci: frame ready", timeout)
+        mode = "alpenglowed" if shell == "alpenglowed" else "orbit"
+        if f"desktop-sci: ready mode={mode}" not in startup.splitlines():
+            raise RuntimeError(f"{shell}: missing guest readiness before first frame:\n{startup[-800:]}")
 
 
 def mon_cmd(mon_sock, cmd):
@@ -145,7 +185,7 @@ def capture(mon_sock, ppm_path, png_path):
     raise RuntimeError(f"screendump did not finish {ppm_path}")
 
 
-def check_shells(args, short_tiles):
+def check_shells(args, short_tiles, pressure=0):
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     serial_sock_path = out_dir / "serial.sock"
@@ -188,20 +228,20 @@ def check_shells(args, short_tiles):
         except socket.timeout:
             pass
 
-        buf = [""]
-        wait_for(serial, buf, "space> ", timeout=35.0)
+        console = DesktopConsole(serial)
+        expect = console.expect
+        expect("space> ")
 
         def send_and_wait_frame(payload: bytes, wait_text: str = "desktop-sci: frame done"):
-            buf[0] = ""
             serial.sendall(payload)
-            wait_for(serial, buf, wait_text, timeout=15.0)
-            wait_for(serial, buf, "\n", timeout=5.0)
+            if wait_text == "space> ":
+                return expect(wait_text, timeout=15)
+            return console.expect_line(wait_text, timeout=15)
 
-        def key_frame(key, marker, name):
-            buf[0] = ""
+        def key_frame(key, marker, name, ready=None):
             mon_cmd(mon, f"sendkey {key}")
-            wait_for(serial, buf, marker, timeout=10)
-            return capture(mon, out_dir / "frame.ppm", out_dir / f"{name}.png")
+            console.expect_line(marker, timeout=10)
+            return shot(name, ready)
 
         def shot(name, ready=None):
             # Motion and button events can each queue a frame with identical focus.
@@ -216,9 +256,8 @@ def check_shells(args, short_tiles):
         pointer = (960, 540)
 
         def mouse(command, marker="desktop-sci: frame done"):
-            buf[0] = ""
             mon_cmd(mon, command)
-            wait_for(serial, buf, marker, timeout=10)
+            return console.expect_line(marker, timeout=10)
 
         def move(x, y):
             nonlocal pointer
@@ -232,10 +271,86 @@ def check_shells(args, short_tiles):
         def click(x, y, marker):
             move(x, y)
             mouse("mouse_button 1", marker)
-            mouse("mouse_button 0")
+            return mouse("mouse_button 0")
 
         selected = (228, 228, 231)
         accent = (132, 197, 255)
+        if pressure:
+            def command(text):
+                return send_and_wait_frame(text + b"\n", "space> ")
+
+            # Desktop, four initial clients and Base Converter fill the domains.
+            # Leave one spare grant to detect a leak on refused Clocks opens.
+            caps = int(re.search(r"caps (0x[0-9a-f]+)", command(b"status"))[1], 16)
+            for _ in range(57 - caps):
+                assert "cap OK" in command(b"cap")
+            for _ in range(58):
+                if "total 0x000000000000003a" in command(b"domain"):
+                    break
+            else:
+                raise AssertionError("expected six free domains")
+            console.launch("gnome-apps")
+            for cycle in range(pressure):
+                send_and_wait_frame(b"\x0fbase converter\r", "focus=Base Converter ws=0 placement=0 base=10 value=0")
+                reset = shot(f"reset-{cycle}").region(885, 498, 230, 40)
+                if cycle == 0:
+                    initial = reset
+                assert reset == initial
+                send_and_wait_frame(b"165", "base=10 value=165 ")
+                shot(f"changed-{cycle}", lambda f: f.region(885, 498, 230, 40) != initial)
+                send_and_wait_frame(b"\x0fclocks\r", "focus=Base Converter ws=0 placement=0 base=10 value=165 ")
+                send_and_wait_frame(b"2", "base=10 value=1652 ")
+                click(1122, 356, "focus=Settings")
+            # A committed buffer still belongs to the client until DRAW returns.
+            # Cover Files and Calculator; Monitor lists the fifth window outside it.
+            overlap = (610, 380, 500, 115)
+            row = (1035, 795, 225, 25)
+            frames = (1590, 584, 120, 28)
+            stamp = (1321, 103)
+            display = (1190, 175, 116, 36)
+            trace = out_dir / "interrupts.log"
+            for key, failure, digits, previous in ((b"%", "aborted", b"42", "Settings"),
+                                                   (b"#", "timed out", b"83", "Calculator")):
+                before = shot(f"before-{failure}")
+                send_and_wait_frame(b"\x0fbase converter\r", "focus=Base Converter ws=0 placement=0 base=10 value=0")
+                opened = shot(f"open-{failure}")
+                assert opened.region(885, 498, 230, 40) == initial
+                assert opened.region(*row) != before.region(*row)
+                offset = trace.stat().st_size
+                send_and_wait_frame(key, f"window: CPL3 activation {failure}")
+                expect("focus=Base Converter", timeout=10)
+                failed = shot(f"failed-{failure}")
+                with trace.open() as log:
+                    log.seek(offset)
+                    events = [line for line in log if "cpl=3 IP=001b:000000006e" in line]
+                if failure == "aborted":
+                    assert any("v=0e e=0004" in line and "CR2=000000006d000040" in line for line in events)
+                    unavailable = failed.region(*overlap)
+                else:
+                    assert sum("v=20 e=0000 i=0" in line for line in events) >= 50
+                    assert failed.region(*overlap) == unavailable
+                assert failed.region(*frames) != opened.region(*frames), "System Monitor stalled"
+                assert failed.region(*row) == opened.region(*row)
+                assert failed.region(*overlap) != opened.region(*overlap)
+                assert b"\xff\x00\xff" * 8 not in failed.region(*overlap)
+                assert failed.region(*display) == before.region(*display)
+                click(1122, 356, f"focus={previous}")
+                restored = shot(f"restored-{failure}")
+                assert restored.region(*overlap) == before.region(*overlap)
+                assert restored.region(*row) == before.region(*row)
+                click(1100, 80, "focus=Calculator")
+                focused = shot(f"focused-{failure}")
+                send_and_wait_frame(b"c" + digits + b"\r", "focus=Calculator")
+                result = shot(f"result-{failure}", lambda f: f.region(*display) != focused.region(*display))
+                assert focused.getpixel(stamp)[0] == result.getpixel(stamp)[0] == 0xAC
+                assert result.getpixel(stamp) > focused.getpixel(stamp)
+            send_and_wait_frame(b"\x0fbase converter\r", "focus=Base Converter ws=0 placement=0 base=10 value=0")
+            assert shot("after-timeout").region(885, 498, 230, 40) == initial
+            print("PASS: CPL3 DRAW fault and timeout, live Monitor, restored overlap and Calculator input")
+            send_and_wait_frame(b"\x11", "space> ")
+            status = command(b"status")
+            assert "caps 0x000000000000003f" in status, status
+            return status, command(b"snapshot"), command(b"mem")
         if args.window_probe:
             # The probe Calculator stamps its private DRAW count at (w-8, 8).
             # Compare actual content too: omitting the blit would erase it.
@@ -243,7 +358,7 @@ def check_shells(args, short_tiles):
                 ("orbit", (920, 96), (1771, 501)),
                 ("alpenglowed", (966, 562), (1897, 861)),
             ):
-                send_and_wait_frame(f"desktop {shell}\n".encode(), "desktop-sci: frame ready")
+                console.launch(shell)
                 pointer = (960, 540)
                 if shell == "alpenglowed":
                     send_and_wait_frame(b"text editor\r", "focus=Text Editor")
@@ -278,14 +393,14 @@ def check_shells(args, short_tiles):
                     send_and_wait_frame(b"\t" + b"\x08" * 4 + b"?", "window: CPL3 activation aborted")
                 send_and_wait_frame(b"\x11", "desktop-sci: exited")
             pointer = (960, 540)
-            send_and_wait_frame(b"desktop gnome-apps\n", "desktop-sci: frame ready")
+            console.launch("gnome-apps")
             initial = shot("initial").region(1000, 120, 306, 96)
             click(1007, 260, "focus=Calculator")
             send_and_wait_frame(b"7*6\r", "focus=Calculator")
             answer = shot("answer", lambda f: f.region(1000, 120, 306, 96) != initial)
             send_and_wait_frame(b"\x0fclocks\r", "focus=Clocks")
             send_and_wait_frame(b"!", "window: CPL3 activation aborted")
-            wait_for(serial, buf, "focus=Clocks", timeout=10)
+            expect("focus=Clocks", timeout=10)
             shot("orbit-clocks-fault")
             click(1296, 263, "focus=Calculator")
             shot("orbit-sibling-survived", lambda f: f.region(1000, 120, 306, 96) == answer.region(1000, 120, 306, 96))
@@ -299,11 +414,11 @@ def check_shells(args, short_tiles):
             assert shot("refocused").region(1000, 120, 306, 96) == answer.region(1000, 120, 306, 96)
             send_and_wait_frame(b"!", "window: CPL3 activation aborted")
             # The abort precedes repaint. A half-cleared framebuffer also loses the result.
-            wait_for(serial, buf, "focus=Calculator", timeout=10)
+            expect("focus=Calculator", timeout=10)
             failed = shot("fault", lambda f: f.region(1190, 180, 116, 36) != answer.region(1190, 180, 116, 36))
             click(1310, 80, "focus=System Monitor")
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
-            send_and_wait_frame(b"desktop gnome-apps\n", "desktop-sci: frame ready")
+            console.launch("gnome-apps")
             shot("relaunched", lambda f: f.region(1000, 120, 306, 96) == initial)
             pointer = (960, 540)
             click(1007, 260, "focus=Calculator")
@@ -317,47 +432,47 @@ def check_shells(args, short_tiles):
             send_and_wait_frame(b"\x08calculator\r", "focus=Calculator")
             send_and_wait_frame(b"@", "window: CPL3 activation aborted")
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
-            send_and_wait_frame(b"desktop gnome-apps\n", "desktop-sci: frame ready")
+            console.launch("gnome-apps")
             pointer = (960, 540)
             click(1007, 260, "focus=Calculator")
             send_and_wait_frame(b"#", "window: CPL3 activation timed out")
-            wait_for(serial, buf, "focus=Calculator", timeout=10)
+            expect("focus=Calculator", timeout=10)
             shot("timeout", lambda f: f.region(1000, 120, 306, 96) == failed.region(1000, 120, 306, 96))
             send_and_wait_frame(b"\x0fbase converter\r", "focus=Base Converter")
             send_and_wait_frame(b"165", "base=10 value=165 ")
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
-            send_and_wait_frame(b"desktop alpenglowed\n", "desktop-sci: frame ready")
+            console.launch("alpenglowed")
             pointer = (960, 540)
             send_and_wait_frame(b"clocks\r", "bar=0 q=6 focus=Clocks")
             send_and_wait_frame(b"!", "window: CPL3 activation aborted")
-            wait_for(serial, buf, "focus=Clocks", timeout=10)
+            expect("focus=Clocks", timeout=10)
             shot("alpenglowed-clocks-fault")
             click(1888, 750, "focus=System Monitor")
             monitor = shot("monitor-before-fault")
             send_and_wait_frame(b"!", "window: CPL3 activation aborted")
-            wait_for(serial, buf, "focus=System Monitor", timeout=10)
+            expect("focus=System Monitor", timeout=10)
             shot("monitor-fault", lambda f: f.region(990, 720, 200, 80) != monitor.region(990, 720, 200, 80))
             send_and_wait_frame(b"\t\r", "bar=0 q=6 focus=Clocks")
             shot("alpenglowed-clocks-recovered", lambda f: f.getpixel((1555, 957)) == accent)
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
-            send_and_wait_frame(b"desktop alpenglowed\n", "desktop-sci: frame ready")
+            console.launch("alpenglowed")
             pointer = (960, 540)
             send_and_wait_frame(b"calendar\r", "month=202312")
             today = shot("alpenglowed-calendar")
             january = key_frame("right", "month=202401", "alpenglowed-calendar-january")
             assert today.region(980, 766, 100, 48) != january.region(980, 766, 100, 48)
             send_and_wait_frame(b"!", "window: CPL3 activation aborted")
-            wait_for(serial, buf, "focus=Calendar", timeout=10)
+            expect("focus=Calendar", timeout=10)
             click(1888, 750, "focus=System Monitor")
             send_and_wait_frame(b"\t\r", "month=202312")
             shot("calendar-reopened", lambda f: f.region(980, 766, 900, 260) == today.region(980, 766, 900, 260))
             send_and_wait_frame(b"\t" + b"\x08" * 8 + b"graph\r", "focus=Component Graph")
             send_and_wait_frame(b"!", "window: CPL3 activation aborted")
-            wait_for(serial, buf, "focus=Component Graph", timeout=10)
+            expect("focus=Component Graph", timeout=10)
             click(1888, 835, "focus=Calendar")
             key_frame("right", "month=202401", "calendar-survived-graph")
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
-            send_and_wait_frame(b"desktop alpenglowed\n", "desktop-sci: frame ready")
+            console.launch("alpenglowed")
             pointer = (960, 540)
             send_and_wait_frame(b"/README.md\r", "focus=Files")
             send_and_wait_frame(b"\x12", "read=89 scroll=0")
@@ -365,7 +480,7 @@ def check_shells(args, short_tiles):
             assert max(original) > 180
             for key in (b"!", b"@"):
                 send_and_wait_frame(key, "window: CPL3 activation aborted")
-                wait_for(serial, buf, "focus=Reader", timeout=10)
+                expect("focus=Reader", timeout=10)
                 click(1888, 750, "focus=Files")
                 send_and_wait_frame(b"\x12", "read=89 scroll=0")
                 shot(f"reader-restored-{key[0]}", lambda f: f.region(990, 830, 650, 80) == original)
@@ -374,7 +489,7 @@ def check_shells(args, short_tiles):
                 ("orbit", b"\x0ftest.sci\r", 276, 228, 1136),
                 ("alpenglowed", b"/test.sci\r", 966, 734, 1888),
             ):
-                send_and_wait_frame(f"desktop {shell}\n".encode(), "desktop-sci: frame ready")
+                console.launch(shell)
                 pointer = (960, 540)
                 send_and_wait_frame(search, "focus=Files ws=0 placement=0 selected=0")
                 send_and_wait_frame(b"#", "desktop-sci: refused Files request")
@@ -389,44 +504,44 @@ def check_shells(args, short_tiles):
                     click(x + 90, y + 90, "hex=0 bytes=40")
                     shot(f"{shell}-hex-back", lambda f: f.region(*rows) == binary)
                     send_and_wait_frame(key, "window: CPL3 activation aborted")
-                    wait_for(serial, buf, "focus=Hex Inspector", timeout=10)
+                    expect("focus=Hex Inspector", timeout=10)
                     shot(f"{shell}-hex-fault", lambda f: max(f.region(*rows)) < 100)
                     click(close_x, y + 16, "focus=Files")
                     send_and_wait_frame(b"\r", "hex=0 bytes=40")
                     shot(f"{shell}-hex-recovered", lambda f: f.region(*rows) == binary)
                 click(close_x, y + 16, "focus=Files")
                 send_and_wait_frame(b"!" if shell == "orbit" else b"@", "window: CPL3 activation aborted")
-                wait_for(serial, buf, "focus=Files", timeout=10)
+                expect("focus=Files", timeout=10)
                 send_and_wait_frame(b"\r", "focus=Files")
                 click(1082 if shell == "orbit" else 1888, 456 if shell == "orbit" else 64, "focus=")
                 send_and_wait_frame(b"\x0fREADME.md\r" if shell == "orbit" else b"\t" + b"\x08" * 9 + b"/README.md\r", "focus=Files")
                 send_and_wait_frame(b"\x12", "read=89 scroll=0")
                 send_and_wait_frame(b"\x11", "desktop-sci: exited")
-            send_and_wait_frame(b"desktop alpenglowed\n", "desktop-sci: frame ready")
+            console.launch("alpenglowed")
             pointer = (960, 540)
             send_and_wait_frame(b"tasks\r", "focus=Tasks")
             send_and_wait_frame(b"@#" + b"a" * 48 + b"\r", "focus=Tasks")
-            saved = shot("tasks-saved").region(1000, 840, 660, 24)
-            assert max(saved) > 180, "saved task text missing"
+            task_row = (1000, 840, 660, 24)
+            saved = shot("tasks-saved", lambda f: max(f.region(*task_row)) > 180).region(*task_row)
             send_and_wait_frame(b"!", "window: CPL3 activation aborted")
-            wait_for(serial, buf, "focus=Tasks", timeout=10)
+            expect("focus=Tasks", timeout=10)
             click(1888, 750, "focus=System Monitor")
             send_and_wait_frame(b"\t\r", "focus=Tasks")
-            shot("tasks-restored", lambda f: f.region(1000, 840, 660, 24) == saved)
+            shot("tasks-restored", lambda f: f.region(*task_row) == saved)
             send_and_wait_frame(b"\r", "focus=Tasks")
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
-            wait_for(serial, buf, "space> ", timeout=10)
-            send_and_wait_frame(b"cat tasks.txt\n", "space> ")
-            assert "[x] " + "a" * 48 in buf[0] and "[ ] " not in buf[0], buf[0]
+            expect("space> ", timeout=10)
+            reply = send_and_wait_frame(b"cat tasks.txt\n", "space> ")
+            assert "[x] " + "a" * 48 in reply and "[ ] " not in reply, reply
             # Seed the target of the forged four-byte filename through the command bar.
-            send_and_wait_frame(b"desktop alpenglowed\n", "desktop-sci: frame ready")
+            console.launch("alpenglowed")
             command = b"> write term intact"
             send_and_wait_frame(command + b"\r", f"bar=1 q={len(command)} ")
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
-            wait_for(serial, buf, "space> ", timeout=10)
-            send_and_wait_frame(b"cat term\n", "space> ")
-            assert "intact" in buf[0].splitlines(), buf[0]
-            send_and_wait_frame(b"desktop orbit\n", "desktop-sci: frame ready")
+            expect("space> ", timeout=10)
+            reply = send_and_wait_frame(b"cat term\n", "space> ")
+            assert "intact" in reply.splitlines(), reply
+            console.launch("orbit")
             pointer = (960, 540)
             click(180, 165, "focus=Terminal")
             send_and_wait_frame(b"write term.txt safeX\x08\r", "focus=Terminal")
@@ -434,22 +549,22 @@ def check_shells(args, short_tiles):
             send_and_wait_frame(b"write term.txt split\r", "focus=Terminal")
             send_and_wait_frame(b"write term.txt forged@\r", "focus=Terminal")
             send_and_wait_frame(b"write term.txt interrupted!", "window: CPL3 activation aborted")
-            wait_for(serial, buf, "focus=Terminal", timeout=10)
+            expect("focus=Terminal", timeout=10)
             send_and_wait_frame(b"\x0ftasks\r", "focus=Tasks")
             send_and_wait_frame(b"\r", "focus=Tasks")
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
-            wait_for(serial, buf, "space> ", timeout=10)
-            send_and_wait_frame(b"cat term.txt\n", "space> ")
-            assert "safe" in buf[0].splitlines() and "safeX" not in buf[0] and "forged" not in buf[0], buf[0]
-            send_and_wait_frame(b"cat term\n", "space> ")
-            assert "intact" in buf[0].splitlines(), buf[0]
-            send_and_wait_frame(b"cat tasks.txt\n", "space> ")
-            assert "[ ] " + "a" * 48 in buf[0], buf[0]
+            expect("space> ", timeout=10)
+            reply = send_and_wait_frame(b"cat term.txt\n", "space> ")
+            assert "safe" in reply.splitlines() and "safeX" not in reply and "forged" not in reply, reply
+            reply = send_and_wait_frame(b"cat term\n", "space> ")
+            assert "intact" in reply.splitlines(), reply
+            reply = send_and_wait_frame(b"cat tasks.txt\n", "space> ")
+            assert "[ ] " + "a" * 48 in reply, reply
             for mode, shell, search, x, y, close_x, switch_x, target in (
                 (0, "orbit", b"\x0fsettings\r", 396, 228, 1236, 1050, "alpenglowed"),
                 (1, "alpenglowed", b"settings\r", 966, 734, 1888, 1330, "orbit"),
             ):
-                send_and_wait_frame(f"desktop {shell}\n".encode(), "desktop-sci: frame ready")
+                console.launch(shell)
                 pointer = (960, 540)
                 send_and_wait_frame(search, "focus=Settings")
                 title = (x + 222, y + 48, 145, 34)
@@ -462,7 +577,7 @@ def check_shells(args, short_tiles):
                 click(x + 60, y + 70, "focus=Settings")
                 shot(f"{shell}-settings-appearance", lambda f: f.region(*title) != initial)
                 send_and_wait_frame(b"!", "window: CPL3 activation aborted")
-                wait_for(serial, buf, "focus=Settings", timeout=10)
+                expect("focus=Settings", timeout=10)
                 shot(f"{shell}-settings-fault", lambda f: max(f.region(*title)) < 100)
                 click(close_x, y + 16, "desktop-sci: frame done")
                 send_and_wait_frame(b"\t\r" if mode else search, "focus=Settings")
@@ -474,7 +589,7 @@ def check_shells(args, short_tiles):
                 ("alpenglowed", b"text editor\r", 966, 734, 1870, 1054, 1888),
             ):
                 send_and_wait_frame(b"write notes.txt seed\n", "written")
-                send_and_wait_frame(f"desktop {shell}\n".encode(), "desktop-sci: frame ready")
+                console.launch(shell)
                 pointer = (960, 540)
                 send_and_wait_frame(search, "modified=0 bytes=4")
                 send_and_wait_frame(b"%", "modified=1 bytes=5")
@@ -488,7 +603,7 @@ def check_shells(args, short_tiles):
                 send_and_wait_frame(b"#\x13", "desktop-sci: refused editor save")
                 shot(f"{shell}-editor-draft", lambda f: max(f.region(x + 58, y + 38, 50, 22)) > 180)
                 send_and_wait_frame(b"!", "window: CPL3 activation aborted")
-                wait_for(serial, buf, "focus=Text Editor", timeout=10)
+                expect("focus=Text Editor", timeout=10)
                 center = x + (380 if shell == "orbit" else 471)
                 shot(f"{shell}-editor-fault", lambda f: max(f.region(x + 58, y + 38, 50, 22)) < 100
                      and max(f.region(center - 50, y + 58, 100, 24)) > 120)
@@ -497,21 +612,21 @@ def check_shells(args, short_tiles):
                 rx, ry = (442, 210) if shell == "orbit" else (x, y)
                 shot(f"{shell}-editor-restored", lambda f: max(f.region(rx + 62, ry + 38, 26, 22)) > 180)
                 send_and_wait_frame(b"\x11", "desktop-sci: exited")
-                wait_for(serial, buf, "space> ", timeout=10)
-                send_and_wait_frame(b"cat notes.txt\n", "space> ")
-                assert "abc" in buf[0] and "aXbc" not in buf[0], buf[0]
-            send_and_wait_frame(b"desktop orbit\n", "desktop-sci: frame ready")
+                expect("space> ", timeout=10)
+                reply = send_and_wait_frame(b"cat notes.txt\n", "space> ")
+                assert "abc" in reply and "aXbc" not in reply, reply
+            console.launch("orbit")
             pointer = (960, 540)
             send_and_wait_frame(b"\x0ftext editor\rZ", "modified=1 bytes=4")
             click(180, 165, "focus=Terminal")
             send_and_wait_frame(b"write notes.txt xyz\r", "focus=Terminal")
             send_and_wait_frame(b"\x0ftext editor\r\x13", "desktop-sci: editor file changed")
-            wait_for(serial, buf, "modified=1 bytes=4", timeout=10)
+            expect("modified=1 bytes=4", timeout=10)
             shot("editor-stale")
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
-            wait_for(serial, buf, "space> ", timeout=10)
-            send_and_wait_frame(b"cat notes.txt\n", "space> ")
-            assert "xyz" in buf[0] and "Zabc" not in buf[0], buf[0]
+            expect("space> ", timeout=10)
+            reply = send_and_wait_frame(b"cat notes.txt\n", "space> ")
+            assert "xyz" in reply and "Zabc" not in reply, reply
             trace = (out_dir / "interrupts.log").read_text()
             assert sum("v=0e e=0004 i=0 cpl=3 IP=001b:0000000063" in line and "CR2=0000000065000040" in line
                        for line in trace.splitlines()) == 2, "expected editor denial in both shells"
@@ -549,7 +664,7 @@ def check_shells(args, short_tiles):
         if short_tiles:
             send_and_wait_frame(b"write tasks.txt keep-my-text\n", "written")
             # Each first search gets the short third tile in the right column.
-            send_and_wait_frame(b"desktop alpenglowed\n", "desktop-sci: frame ready")
+            console.launch("alpenglowed")
             send_and_wait_frame(b"clocks\r", "bar=0 q=6 focus=Clocks")
             idle = shot("alpenglowed-clocks")
             assert idle.getpixel((1555, 957)) == accent
@@ -573,7 +688,7 @@ def check_shells(args, short_tiles):
                 f.region(1570, 946, 54, 22) == label and f.region(1575, 875, 175, 44) == zero))
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
 
-            send_and_wait_frame(b"desktop alpenglowed\n", "desktop-sci: frame ready")
+            console.launch("alpenglowed")
             send_and_wait_frame(b"graph\r", "bar=0 q=5 focus=Component Graph")
             before = shot("alpenglowed-graph-before")
             # Open a window beside the graph, then close it without leaving the desktop.
@@ -590,10 +705,10 @@ def check_shells(args, short_tiles):
             closed = shot("alpenglowed-graph-closed")
             assert closed.region(986, 808, 897, 160) == before.region(986, 808, 897, 160)
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
-            wait_for(serial, buf, "space> ", timeout=10)
+            expect("space> ", timeout=10)
             for app in ("clock", "sysinfo", "clock"):
                 send_and_wait_frame(f"runapp {app}\n".encode(), f"runapp: app-{app} returned")
-            send_and_wait_frame(b"desktop alpenglowed\n", "desktop-sci: frame ready")
+            console.launch("alpenglowed")
             send_and_wait_frame(b"graph\r", "bar=0 q=5 focus=Component Graph")
             graph = shot("alpenglowed-graph")
 
@@ -619,13 +734,13 @@ def check_shells(args, short_tiles):
             up = key_frame("up", "focus=Component Graph", "graph-up")
             assert name(up, 0) == name(graph, 0)
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
-            wait_for(serial, buf, "space> ", timeout=10)
-            send_and_wait_frame(b"cat tasks.txt\n", "space> ")
-            assert "keep-my-text" in buf[0], buf[0]
+            expect("space> ", timeout=10)
+            reply = send_and_wait_frame(b"cat tasks.txt\n", "space> ")
+            assert "keep-my-text" in reply, reply
 
             # The same 4096-byte prefix must render identically. Only the
             # longer saved file should add the partial label to the footer.
-            send_and_wait_frame(b"desktop orbit\n", "desktop-sci: frame ready")
+            console.launch("orbit")
             pointer = (960, 540)
             for size, payload in ((4096, b"123456789abcdef\r" * 256), (4097, b"Z")):
                 send_and_wait_frame(b"\x0ftext editor\r", "focus=Text Editor")
@@ -658,14 +773,16 @@ def check_shells(args, short_tiles):
         print("[1/7] Booted standard.bin to shell")
         # First launch creates README.md. Supply the next Files entry ourselves
         # and exercise five desktop launches in the same boot.
-        send_and_wait_frame(b"desktop orbit\n", "desktop-sci: frame ready")
+        console.launch("orbit")
+        # A presented frame can contain an unavailable client. Require a Files
+        # action and the Reader's snapshot before accepting this cold launch.
+        send_and_wait_frame(b"\x0fREADME.md\r", "focus=Files ws=0 placement=0 selected=1 ")
+        send_and_wait_frame(b"\x12", "focus=Reader ws=0 placement=0 read=89 scroll=0 ")
         send_and_wait_frame(b"\x11", "desktop-sci: exited")
-        wait_for(serial, buf, "space> ", timeout=10)
+        expect("space> ", timeout=10)
         send_and_wait_frame(b"write fixture.txt sample\n", "written")
         # Launch Orbit desktop
-        buf[0] = ""
-        serial.sendall(b"desktop orbit\n")
-        wait_for(serial, buf, "desktop-sci: frame ready", timeout=25.0)
+        console.launch("orbit", timeout=25)
         time.sleep(0.15)
         img_gnome = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-desktop.png")
         assert img_gnome.size == (1920, 1080), f"unexpected size {img_gnome.size}"
@@ -675,7 +792,7 @@ def check_shells(args, short_tiles):
 
         # Orbit Activities Overview (Ctrl+O)
         send_and_wait_frame(b"\x0f", "m=0 ov=1 qs=0 cal=0")
-        wait_for(serial, buf, "desktop-sci: motion anim=0 appdraw=0", timeout=10)
+        expect("desktop-sci: motion anim=0 appdraw=0", timeout=10)
         img_ov = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-overview.png")
         assert img_ov.getpixel((200, 100))[0] < 20 and img_ov.getpixel((200, 100)) != img_gnome.getpixel((200, 100)), "Overview backdrop mismatch"
         print("[3/7] Captured Orbit Activities Overview + Dash")
@@ -696,11 +813,10 @@ def check_shells(args, short_tiles):
         send_and_wait_frame(b"\x0fzzzz", "ov=1 qs=0 cal=0 bar=1 q=4")
         capture(mon, out_dir / "frame.ppm", out_dir / "gnome-empty.png")
         send_and_wait_frame(b"\r\x08\x08\x08\x08te", "ov=1 qs=0 cal=0 bar=1 q=2")
-        buf[0] = ""
         mon_cmd(mon, "sendkey down")
-        wait_for(serial, buf, "ov=1 qs=0 cal=0 bar=1 q=2", timeout=5.0)
-        results = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-selected.png")
-        assert results.getpixel((960, 212)) == (66, 66, 72), "second result not selected"
+        expect("ov=1 qs=0 cal=0 bar=1 q=2", timeout=5.0)
+        # Both results share the same query marker. Wait for the Down frame.
+        shot("gnome-selected", lambda f: f.getpixel((960, 212)) == (66, 66, 72))
         send_and_wait_frame(b"\r", "ov=0 qs=0 cal=0 bar=1 q=0 focus=Text Editor")
         move(860, 400)
         new = shot("editor-new")
@@ -727,16 +843,21 @@ def check_shells(args, short_tiles):
         assert held.getpixel(letter) == idle
         shot("files-release", lambda f: f.getpixel(ctrl) == idle)
         move(890, 502)
-        opened = shot("files-open-hover", lambda f: f.getpixel(enter) == lit)
-        assert opened.getpixel(ctrl) == idle
+        edit = shot("files-edit-hover", lambda f: f.getpixel(enter) == lit)
+        assert edit.getpixel(ctrl) == idle
         move(780, 502)
-        edit = shot("files-edit-hover", lambda f: f.getpixel(letter) == lit)
-        assert edit.getpixel(ctrl) == lit and edit.getpixel(enter) == idle
+        read = shot("files-read-hover", lambda f: f.getpixel(letter) == lit)
+        assert read.getpixel(ctrl) == lit and read.getpixel(enter) == idle
         click(926, 502, "modified=0 bytes=89")
         click(965, 111, "modified=1 bytes=82")
         send_and_wait_frame(b"\x0fREADME.md\r", "focus=Files ws=0 placement=0 selected=1")
-        send_and_wait_frame(b"\r", "modified=0 bytes=89")
-        shot("editor-readme")
+        opened = send_and_wait_frame(b"\r", "focus=Text Editor ws=0 placement=0 modified=0 bytes=89 ")
+        # Orbit repaints the tabs during focus motion. Wait for the selected
+        # README.md label through its extension, not just the document bytes.
+        if " anim=1 " in opened.splitlines()[-1]:
+            expect("desktop-sci: motion anim=0 ", timeout=10)
+        shot("editor-readme", lambda f: all(max(f.region(x, 108, 18, 12)) > 200
+                                            for x in (1076, 1104, 1134)))
         click(965, 111, "modified=1 bytes=82")
         send_and_wait_frame(b"\x0e", "modified=0 bytes=89")
         send_and_wait_frame(b"\x10", "modified=1 bytes=82")
@@ -824,14 +945,14 @@ def check_shells(args, short_tiles):
 
         # Orbit Quick Settings Popover (Ctrl+K)
         send_and_wait_frame(b"\x0b", "m=0 ov=0 qs=1 cal=0")
-        wait_for(serial, buf, "desktop-sci: motion anim=0 appdraw=0", timeout=10)
+        expect("desktop-sci: motion anim=0 appdraw=0", timeout=10)
         img_qs = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-quick-settings.png")
         assert img_qs.getpixel((1560, 56)) != img_gnome.getpixel((1560, 56)) and 36 <= img_qs.getpixel((1560, 56))[0] <= 51, "Quick Settings card mismatch"
         print("[4/7] Captured Orbit Quick Settings popover")
 
         # Orbit calendar and session counts (Ctrl+L)
         send_and_wait_frame(b"\x0c", "m=0 ov=0 qs=0 cal=1")
-        wait_for(serial, buf, "desktop-sci: motion anim=0 appdraw=0", timeout=10)
+        expect("desktop-sci: motion anim=0 appdraw=0", timeout=10)
         capture(mon, out_dir / "frame.ppm", out_dir / "gnome-calendar.png")
         print("[5/7] Captured Orbit calendar and session counts")
 
@@ -860,8 +981,8 @@ def check_shells(args, short_tiles):
         shot("appearance-reset", lambda f: f.getpixel((900, 349)) == selected and
              f.region(1700, 150, 210, 230) == graphite.region(1700, 150, 210, 230))
         click(460, 345, "focus=Settings")
-        click(1050, 400, "desktop-sci: switched mode=alpenglowed")
-        wait_for(serial, buf, "m=1 ov=0 qs=0 cal=0 bar=1", timeout=15.0)
+        switched = click(1050, 400, "desktop-sci: switched mode=alpenglowed")
+        assert "desktop-sci: frame done m=1 ov=0 qs=0 cal=0 bar=1" in switched, switched
         # A second repaint can still be drawing the tiles. Wait for the search caret.
         img_alp = shot("alpenglowed-bar", lambda f: f.getpixel((605, 305))[0] > 180)
         assert img_alp.getpixel((960, 500)) != img_gnome.getpixel((960, 500)), "Alpenglowed did not repaint"
@@ -872,9 +993,8 @@ def check_shells(args, short_tiles):
         key_frame("up", "selection=14 ws=0", "alpenglowed-last")
         key_frame("down", "selection=0 ws=0", "alpenglowed-first")
         for index in range(1, 9):
-            buf[0] = ""
             mon_cmd(mon, "sendkey down")
-            wait_for(serial, buf, f"selection={index}", timeout=5)
+            expect(f"selection={index}", timeout=5)
         shot("alpenglowed-scroll", lambda f: f.getpixel((600, 644)) == (55, 55, 61) != f.getpixel((600, 604)))
         send_and_wait_frame(b"zzz", "bar=1 q=3")
         capture(mon, out_dir / "frame.ppm", out_dir / "alpenglowed-empty.png")
@@ -893,7 +1013,7 @@ def check_shells(args, short_tiles):
 
         # Dismiss Alpenglowed Command Bar (Esc) -> 2-Column Tiled Workspace
         send_and_wait_frame(b"\x1b", "m=1 ov=0 qs=0 cal=0 bar=0")
-        wait_for(serial, buf, "desktop-sci: motion anim=0 appdraw=0", timeout=10)
+        expect("desktop-sci: motion anim=0 appdraw=0", timeout=10)
         tiled = capture(mon, out_dir / "frame.ppm", out_dir / "alpenglowed-tiled.png")
         check_terminal_header(tiled, 14, 46, 939, 32)
         # Three visible rows out of four. Moving off the last item scrolls
@@ -922,22 +1042,17 @@ def check_shells(args, short_tiles):
         # Escape dismisses the bar. Ctrl+Q returns to the serial shell.
         key_frame("tab", "m=1 ov=0 qs=0 cal=0 bar=1", "alpenglowed-reopened")
         key_frame("esc", "m=1 ov=0 qs=0 cal=0 bar=0", "alpenglowed-dismissed")
-        buf[0] = ""
         mon_cmd(mon, "sendkey ctrl-q")
-        wait_for(serial, buf, "desktop-sci: exited", timeout=10.0)
-        wait_for(serial, buf, "space> ", timeout=10.0)
-        buf[0] = ""
+        expect("desktop-sci: exited", timeout=10.0)
+        expect("space> ", timeout=10.0)
         serial.sendall(b"cat notes.txt\n")
-        wait_for(serial, buf, "two words", timeout=10.0)
-        wait_for(serial, buf, "space> ", timeout=10.0)
-        buf[0] = ""
+        expect("two words", timeout=10.0)
+        expect("space> ", timeout=10.0)
         serial.sendall(b"runapp wc notes.txt\n")
-        wait_for(serial, buf, "wc: notes.txt lines=5 words=15 bytes=82 longest-line-bytes=31", timeout=10.0)
-        wait_for(serial, buf, "runapp: app-wc returned 0x0000000000000000", timeout=10.0)
-        wait_for(serial, buf, "space> ", timeout=10.0)
-        buf[0] = ""
-        serial.sendall(b"desktop gnome-apps\n")
-        wait_for(serial, buf, "desktop-sci: frame ready", timeout=20.0)
+        expect("wc: notes.txt lines=5 words=15 bytes=82 longest-line-bytes=31", timeout=10.0)
+        expect("runapp: app-wc returned 0x0000000000000000", timeout=10.0)
+        expect("space> ", timeout=10.0)
+        console.launch("gnome-apps", timeout=20)
         time.sleep(0.15)
         pointer = (960, 540)
         apps = shot("gnome-apps")
@@ -959,10 +1074,10 @@ def check_shells(args, short_tiles):
         click(350, 656, "split=40")
         shot("settings-40")
         # Files opens a saved text snapshot without changing the editor buffer.
-        click(642, 130, "focus=Reader ws=0 placement=0 read=89")
+        click(642, 130, "focus=Reader ws=0 placement=0 read=89 scroll=0 ")
         shot("reader-readme")
         send_and_wait_frame(b"\x0fnotes.txt\r", "focus=Files ws=0 placement=0 selected=3")
-        send_and_wait_frame(b"\x12", "focus=Reader ws=0 placement=0 read=82")
+        send_and_wait_frame(b"\x12", "focus=Reader ws=0 placement=0 read=82 scroll=0 ")
         shot("reader-notes")
         send_and_wait_frame(b"\x06", "read=82 scroll=0")
         down = key_frame("down", "read=82 scroll=1", "reader-scrolled")
@@ -973,7 +1088,7 @@ def check_shells(args, short_tiles):
         binary = key_frame("up", "selected=0", "files-binary")
         assert binary.region(445, 96, 92, 24) != text_file.region(445, 96, 92, 24), "Read still visible on binary"
         click(490, 108, "focus=Files ws=0 placement=0 selected=0")
-        send_and_wait_frame(b"\r", "focus=Hex Inspector")
+        send_and_wait_frame(b"\r", "focus=Hex Inspector ws=0 placement=0 hex=0 bytes=40 ")
         shot("files-hex")
         send_and_wait_frame(b"\x0fbase converter\r", "focus=Base Converter ws=0 placement=0 base=10 value=0")
         send_and_wait_frame(b"165", "base=10 value=165 ")
@@ -1004,12 +1119,10 @@ def check_shells(args, short_tiles):
         click(1140, 304, "month=202312")
         assert shot("calendar-reset").region(700, 327, 520, 350) == december.region(700, 327, 520, 350)
         serial.sendall(b"\x11")
-        wait_for(serial, buf, "desktop-sci: exited", timeout=10.0)
-        wait_for(serial, buf, "space> ", timeout=10.0)
+        expect("desktop-sci: exited", timeout=10.0)
+        expect("space> ", timeout=10.0)
 
-        buf[0] = ""
-        serial.sendall(b"desktop gnome-extra\n")
-        wait_for(serial, buf, "desktop-sci: frame ready", timeout=20.0)
+        console.launch("gnome-extra", timeout=20)
         time.sleep(0.15)
         pointer = (960, 540)
         extra = shot("gnome-extra")
@@ -1036,19 +1149,18 @@ def check_shells(args, short_tiles):
         graph = shot("gnome-extra-graph")
         assert len({graph.getpixel((x, y)) for x in range(200, 1700, 8) for y in range(600, 1000, 8)}) >= 8
         serial.sendall(b"\x11")
-        wait_for(serial, buf, "desktop-sci: exited", timeout=10.0)
-        wait_for(serial, buf, "space> ", timeout=10)
-        buf[0] = ""
+        expect("desktop-sci: exited", timeout=10.0)
+        expect("space> ", timeout=10)
         serial.sendall(b"cat tasks.txt\n")
-        wait_for(serial, buf, "space> ", timeout=10)
-        assert "[x] one\n" in buf[0].replace("\r", "") and "[ ] ship-qa" in buf[0], buf[0]
-        assert "[ ] four" in buf[0], buf[0]
-        assert "[x] nine" in buf[0] and "[ ] ten" in buf[0] and "[x] five" in buf[0], buf[0]
+        reply = expect("space> ", timeout=10)
+        assert "[x] one\n" in reply.replace("\r", "") and "[ ] ship-qa" in reply, reply
+        assert "[ ] four" in reply, reply
+        assert "[x] nine" in reply and "[ ] ten" in reply and "[x] five" in reply, reply
         print("[7/7] Exercised all 13 apps and verified saved tasks through SpaciousFS")
 
         # Open Settings from a filtered bar. Reselecting the active desktop must
         # leave Settings visible, and switching away and back starts a fresh query.
-        send_and_wait_frame(b"desktop alpenglowed\n", "desktop-sci: frame ready")
+        console.launch("alpenglowed")
         send_and_wait_frame(b"settings\r", "bar=0 q=8 focus=Settings")
         pointer = (960, 540)
         click(1060, 850, "bar=0 q=8 focus=Settings")
@@ -1069,33 +1181,57 @@ def check_shells(args, short_tiles):
             if name == "gnome":
                 assert switched.getpixel((500, 10)) == img_gnome.getpixel((500, 10))
         send_and_wait_frame(b"\x11", "desktop-sci: exited")
-        wait_for(serial, buf, "space> ", timeout=10)
-        send_and_wait_frame(b"desktop orbit\n", "desktop-sci: frame ready")
+        expect("space> ", timeout=10)
+        console.launch("orbit")
         pointer = (960, 540)
         click(180, 165, "focus=Terminal")
         send_and_wait_frame(b"fetch\rwc notes.txt\r", "focus=Terminal")
         shot("terminal-fetch")
         send_and_wait_frame(b"vro draft.txt\r", "modified=0 bytes=0")
         send_and_wait_frame(b"blue red blue", "modified=1 bytes=13")
-        key_frame("ctrl-f", "focus=Text Editor", "find-start")
-        send_and_wait_frame(b"blue", "modified=1 bytes=13")
 
         # Query edits don't change the document byte count. Wait for all four
         # highlighted cells above the glyphs, not an arbitrary frame of typing.
-        def highlighted_columns(frame):
-            return [i for i in range(13) if frame.getpixel((984 + 10 * i, 135)) == (54, 85, 121)]
+        def find_frame(name, start, width, reference=None, *, key=None):
+            previous = None
+            observed = []
 
-        first = shot("find-first", lambda f: highlighted_columns(f) == [0, 1, 2, 3])
-        mon_cmd(mon, "sendkey right")
-        shot("find-next", lambda f: highlighted_columns(f) == [9, 10, 11, 12])
-        mon_cmd(mon, "sendkey right")
-        shot("find-wrapped", lambda f: f.region(978, 132, 200, 26) == first.region(978, 132, 200, 26))
-        key_frame("esc", "modified=1 bytes=13", "find-dismissed")
+            def settled(frame):
+                nonlocal previous
+                columns = [i for i in range(13) if frame.getpixel((984 + 10 * i, 135)) == (54, 85, 121)]
+                carets = [i for i in range(14) if frame.getpixel((979 + 10 * i, 154)) == accent]
+                row = frame.region(978, 132, 200, 26)
+                state = (columns, carets, row == reference if reference is not None else None)
+                if not observed or observed[-1] != state:
+                    observed.append(state)
+                # Scanout copies rows in order. Don't compare a wrapped match against
+                # a partially painted reference, even if its first scanline is ready.
+                stable = row == previous
+                previous = row
+                return (stable and columns == list(range(start, start + width)) and carets == [start]
+                        and (reference is None or row == reference))
+
+            try:
+                # The guest writes a serial report synchronously after each repaint.
+                # Consume it even when only the pixels distinguish successive hits.
+                frame = (key_frame(key, "modified=1 bytes=13", name, settled) if key
+                         else shot(name, settled))
+                return frame.region(978, 132, 200, 26)
+            except AssertionError as error:
+                raise AssertionError(f"{error}; observed (highlights, carets, matches reference): {observed}") from error
+
+        draft = find_frame("find-draft", 13, 0)
+        key_frame("ctrl-f", "modified=1 bytes=13", "find-start")
+        send_and_wait_frame(b"blue", "modified=1 bytes=13")
+        first = find_frame("find-first", 0, 4)
+        find_frame("find-next", 9, 4, key="right")
+        find_frame("find-wrapped", 0, 4, first, key="right")
+        find_frame("find-dismissed", 13, 0, draft, key="esc")
         send_and_wait_frame(b"\x13", "modified=0 bytes=13")
         send_and_wait_frame(b"\x11", "desktop-sci: exited")
-        wait_for(serial, buf, "space> ", timeout=10)
-        send_and_wait_frame(b"cat draft.txt\n", "space> ")
-        assert "blue red blue" in buf[0].splitlines(), buf[0]
+        expect("space> ", timeout=10)
+        reply = send_and_wait_frame(b"cat draft.txt\n", "space> ")
+        assert "blue red blue" in reply.splitlines(), reply
 
         serial.close()
         mon.close()
@@ -1115,4 +1251,9 @@ if __name__ == "__main__":
     args = parse_args()
     if not args.window_probe:
         check_shells(args, short_tiles=True)
+    else:
+        warm = check_shells(args, short_tiles=False, pressure=1)
+        repeated = check_shells(args, short_tiles=False, pressure=5)
+        assert repeated == warm, (warm, repeated)
+        print('PASS five clean leases with full domains, refused sibling and stable resources')
     check_shells(args, short_tiles=False)

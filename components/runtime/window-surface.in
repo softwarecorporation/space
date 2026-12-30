@@ -60,9 +60,64 @@ fn window-map-font(domain: Int) -> void {
   return
 }
 
+const WINDOW-INUIT-FONT-SIZE = 55040
+var window-inuit-scratch: Int = 0
+
+// Files lookup already validated the entire boot table. A second record of
+// the requested kind makes boot-image-record return zero, just like absence.
+fn window-inuit-image() -> Int {
+  let record = boot-image-record(BOOT-IMAGE-INUIT)
+  if record == 0 {
+    let table = load64(0x40D0)
+    let count = load64(table + 8)
+    for i in 0..count {
+      if load64(table + 16 + i * 32) == BOOT-IMAGE-INUIT { return -1 }
+    }
+    return 0
+  }
+  let image = load64(record + 8)
+  let size = load64(record + 16)
+  if size < 4096 { return -1 }
+  if load64(image) != 0x494e554954303031 || load64(image + 8) != 1 { return -1 }
+  if load64(image + 16) != 4096 || load64(image + 56) != INUIT-CODE { return -1 }
+  let length = load64(image + 24)
+  let entry = load64(image + 32)
+  if length <= 0 || length > INUIT-INFO - INUIT-CODE || entry < 0 || entry >= length { return -1 }
+  let font = 4096 + ((length + 4095) & -4096)
+  if load64(image + 40) != font || load64(image + 48) != WINDOW-INUIT-FONT-SIZE { return -1 }
+  if size != font + ((WINDOW-INUIT-FONT-SIZE + 4095) & -4096) { return -1 }
+  // All three regions are mapped directly, including their final page tails.
+  for i in 64..4096 { if load8(image + i) != 0 { return -1 } }
+  for i in (4096 + length)..font { if load8(image + i) != 0 { return -1 } }
+  for i in (font + WINDOW-INUIT-FONT-SIZE)..size { if load8(image + i) != 0 { return -1 } }
+  return image
+}
+
+fn window-map-inuit(domain: Int, image: Int) -> void {
+  domain-map-user-readonly(domain, INUIT-INFO, image)
+  let font = load64(image + 40)
+  for i in 0..((font - 4096) / 4096) {
+    domain-map-user-code(domain, INUIT-CODE + i * 4096, image + 4096 + i * 4096)
+  }
+  for i in 0..((WINDOW-INUIT-FONT-SIZE + 4095) / 4096) {
+    domain-map-user-readonly(domain, INUIT-FONT + i * 4096, image + font + i * 4096)
+  }
+  // One allocation for the Files slot. Leave the virtual page before the tile
+  // unmapped. The first OPEN clears both regions through window-revoke.
+  window-inuit-scratch = (alloc(INUIT-BYTES + 4096 + 4095) + 4095) & -4096
+  for i in 0..(INUIT-BYTES / 4096) {
+    domain-map-user-data(domain, INUIT-SCRATCH + i * 4096, window-inuit-scratch + i * 4096)
+  }
+  domain-map-user-data(domain, INUIT-TILE, window-inuit-scratch + INUIT-BYTES)
+  return
+}
+
 fn window-revoke(slot: Int) -> void {
   mem-fill64(slot + window-cache-offset(), 0, window-cache-size() / 8)
   if slot == window-editor-slot { mem-fill64(window-editor-buffers, 0, EDITOR-TABS * NOTES-MAX / 8) }
+  if slot == window-files-slot && window-inuit-scratch != 0 {
+    mem-fill64(window-inuit-scratch, 0, (INUIT-BYTES + 4096) / 8)
+  }
   let snapshot = load64(slot + WINDOW-FILE-PAGE)
   if snapshot != 0 { mem-fill64(snapshot, 0, 512) }
   store64(slot + 32, 0)

@@ -16,6 +16,7 @@ DENY="$BUILD_DIR/deny.log"
 DENY_CAP="$BUILD_DIR/deny-cap.log"
 DENY_ENTRY="$BUILD_DIR/deny-entry.log"
 DENY_MAGIC="$BUILD_DIR/deny-magic.log"
+DENY_CALL="$BUILD_DIR/deny-call.log"
 DENY_ORDER="$BUILD_DIR/deny-order.log"
 QEMU_STARTUP_TIMEOUT=${QEMU_STARTUP_TIMEOUT-300}
 if [[ ! $QEMU_STARTUP_TIMEOUT =~ ^[1-9][0-9]{0,3}$ ]]; then
@@ -76,6 +77,15 @@ struct.pack_into("<Q", reversed_tables, pos + 40, exp + imports * 16)
 struct.pack_into("<Q", reversed_tables, pos + 56, exp)
 (build / "deny-order.bin").write_bytes(reversed_tables)
 
+# Change only the final import's opcode in the compiler-produced module.
+count, table = struct.unpack_from("<QQ", orig, 48)
+assert count > 1
+site = struct.unpack_from("<Q", orig, table + (count - 1) * 16 + 8)[0]
+assert orig[64 + site:69 + site] == b"\xe8\0\0\0\0"
+bad_call = bytearray(base_img)
+bad_call[pos + 64 + site] = 0x90
+(build / "deny-call.bin").write_bytes(bad_call)
+
 bad_entry = bytearray(base_img)
 orig_entry = struct.unpack_from("<Q", orig, 16)[0]
 struct.pack_into("<Q", bad_entry, pos + 16, orig_entry + 8)
@@ -133,6 +143,7 @@ boot_image "$BUILD_DIR/deny.bin" "$DENY" deny
 boot_image "$BUILD_DIR/deny-cap.bin" "$DENY_CAP" denycap
 boot_image "$BUILD_DIR/deny-entry.bin" "$DENY_ENTRY" denyentry
 boot_image "$BUILD_DIR/deny-magic.bin" "$DENY_MAGIC" denymagic
+boot_image "$BUILD_DIR/deny-call.bin" "$DENY_CALL" denycall
 boot_image "$BUILD_DIR/deny-order.bin" "$DENY_ORDER" denyorder
 
 for marker in \
@@ -158,7 +169,7 @@ grep -qF "SCI: DENIED unresolved import no-such-service" "$DENY" \
 grep -qF "SCI: DENIED undeclared cap 0x00000000000000fe" "$DENY_CAP" \
   || { echo "MISSING: undeclared-cap deny" >&2; exit 1; }
 
-for log in "$DENY" "$DENY_CAP" "$DENY_ENTRY" "$DENY_MAGIC" "$DENY_ORDER"; do
+for log in "$DENY" "$DENY_CAP" "$DENY_ENTRY" "$DENY_MAGIC" "$DENY_CALL" "$DENY_ORDER"; do
   if grep -qE 'SCI: starting (dynmod|app-calc|app-sysinfo)|SCI: dynmod thread|dynmod: kernel services bound|consumer: |data-consumer: ' "$log"; then
     echo "FAIL: provider or consumer started in $log" >&2; exit 1
   fi
@@ -176,7 +187,7 @@ for log in "$DENY" "$DENY_CAP" "$DENY_ENTRY" "$DENY_MAGIC" "$DENY_ORDER"; do
 done
 
 # The boot reader rejects malformed images before the loader sees them.
-for log in "$DENY_ENTRY" "$DENY_MAGIC" "$DENY_ORDER"; do
+for log in "$DENY_ENTRY" "$DENY_MAGIC" "$DENY_CALL" "$DENY_ORDER"; do
   if grep -qF 'SCI: loading dynmod' "$log"; then
     echo "FAIL: malformed provider reached loader in $log" >&2; exit 1
   fi

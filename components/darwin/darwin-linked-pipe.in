@@ -11,20 +11,20 @@ fn darwin-linked-pipe-backing(fd: Int) -> Int {
   return darwin-pipe-fds[fd - DARWIN-PIPE-FD-BASE]
 }
 
-// x86_64 syscall 42 takes no argument and returns eax/edx. Borrow the
-// saved kernel-side rax word as scratch, not a caller-supplied pointer.
-fn darwin-bundle-pipe(frame: Int) -> Int {
+// Translate both backing descriptors in the supervisor's 8-byte pair.
+fn darwin-bundle-pipe(pair: Int) -> Int {
   let reader = -1
   for slot in 0..DARWIN-PIPE-FD-COUNT {
     if darwin-pipe-fds[slot] == 0 {
       if reader < 0 { reader = slot }
       else {
-        let rc = darwin-sys-pipe(frame)
+        let rc = darwin-sys-pipe(pair)
         if rc < 0 { return rc }
-        darwin-pipe-fds[reader] = load32(frame)
-        darwin-pipe-fds[slot] = load32(frame + 4)
-        store64(frame + 24, DARWIN-PIPE-FD-BASE + slot)
-        return DARWIN-PIPE-FD-BASE + reader
+        darwin-pipe-fds[reader] = load32(pair)
+        darwin-pipe-fds[slot] = load32(pair + 4)
+        store32(pair, DARWIN-PIPE-FD-BASE + reader)
+        store32(pair + 4, DARWIN-PIPE-FD-BASE + slot)
+        return 0
       }
     }
   }

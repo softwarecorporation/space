@@ -8,15 +8,16 @@ import subprocess
 import sys
 import time
 
+CELL_WIDTH = 10  # Mono advance at the 1920x1080 terminal profile's scale.
+
 
 def cells(frame, row, count):
-    # Each 18x21 cell includes the gap after the glyph.
     y = 116 + row * 21
     result = []
     for col in range(count):
-        x = 76 + col * 18
+        x = 76 + col * CELL_WIDTH
         starts = [(line * 1920 + x) * 3 for line in range(y, y + 21)]
-        result.append(b''.join(frame[i:i + 54] for i in starts))
+        result.append(b''.join(frame[i:i + CELL_WIDTH * 3] for i in starts))
     return result
 
 
@@ -71,12 +72,15 @@ def check(vm, out, args):
     wait(b'launcher opened')
     keys('x', 'esc')
     wait(b'launcher dismissed')
-    click(657, -478)  # Minimize from the center of the screen.
+    # tty-session sizes the window for 80 columns plus seven prompt cells.
+    right = 60 + (80 + 7) * CELL_WIDTH + 32
+    minimize_dx = right - 41 - 960
+    click(minimize_dx, -478)
     hidden = capture('minimized')
     assert len(set(cells(baseline, 0, 10))) > 1
     assert len(set(cells(hidden, 0, 10))) == 1, 'terminal did not minimize'
     keys('z', 'ctrl-d')
-    click(-657, 1003)  # Restore from the taskbar.
+    click(-minimize_dx, 1003)  # Restore from the taskbar.
     keys(*initial[1:])
     wait(b'tty: exit 0')
     first = capture('exited')

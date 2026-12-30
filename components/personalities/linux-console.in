@@ -140,8 +140,9 @@ fn linux-console-call(number: Int, arg: Int, address: Int, length: Int) -> Int {
 }
 
 fn linux-console-trap(frame: Int) -> Int {
-  let number = load64(frame)
+  let saved = view64(UserSyscallFrame, frame, 72)
+  let number = saved.rax
   if number == 60 || number == 231 { return console-user-trap(frame) }
-  store64(frame, linux-console-call(number, load64(frame + 8), load64(frame + 16), load64(frame + 24)))
+  saved.rax = linux-console-call(number, saved.arg1, saved.arg2, saved.arg3)
   return 0
 }

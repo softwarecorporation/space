@@ -78,6 +78,9 @@ const COMP-HEAP-SIZE = 0x200000
 const COMP-SHARED-VIRT = 0x70000000
 const COMP-PIXEL-VIRT = 0x70001000
 
+// Armed by the seat driver only while claimed. Minimal has no input driver.
+var sci-seat-close-hook: Int = 0
+
 // Last successful synchronous launch page, retained by its live domain.
 var sci-sync-ring-unit: Int = 4
 var sci-sync-page: Int = 0
@@ -366,6 +369,25 @@ fn sci-proof-deliver-key(time: Int, key: Int) -> Int {
   return 42
 }
 
+// The shell has retired this endpoint and detached any surface. A poll may
+// have switched the current snapshot to its peer, so use only owned backing.
+fn runtime-instance-release-proof(handle: Int) -> Int {
+  let record = runtime-instance-record(handle, 2)
+  if record == 0 { return -1 }
+  let state = load64(record)
+  let page = load64(state + 32)
+  if load64(state + 120) != 0 || page < 0x100000 || page >= heap-end || (page & 4095) != 0 { return -1 }
+  if sci-sync-handle == handle {
+    sci-sync-ring-unit = 0
+    sci-sync-handle = 0
+    sci-sync-domain = 0
+    sci-sync-page = 0
+  }
+  store64(page, 0)
+  store64(page + 8, 0)
+  return runtime-instance-release(handle)
+}
+
 // Optional APP-API display extension; nongranted launches expose no pixel mapping.
 fn sci-display-cap-info(info: Int, pixel: Int) -> void {
   store64(info + 72, 0)
@@ -544,6 +566,7 @@ fn dyn-kernel-exportable(name: Int) -> Int {
   if dyn-name-prefix(name,"gui-") != 0 && dyn-str-eq(name,"gui-note-read") == 0 && dyn-str-eq(name,"gui-note-write") == 0 { return 0 }
   if dyn-str-eq(name,"dsp-surface-stride") != 0 { return 0 }
   if dyn-str-eq(name,"sci-load-retained-component") != 0 || dyn-str-eq(name,"domain-destroy-clone-owned") != 0 || dyn-str-eq(name,"domain-restore-service-context") != 0 { return 0 }
+  if dyn-str-eq(name,"sci-run-guest") != 0 || dyn-str-eq(name,"domain-release-entry-page") != 0 { return 0 }
   return 1
 }
 
@@ -811,6 +834,11 @@ fn sci-bind-imports(port: Int, load-addr: Int, domain: Int, entry: Int) -> Int {
       serial-line(port, "  SCI: DENIED malformed import record")
       return -1
     }
+    // A packed image may already have a bound displacement on relaunch.
+    if load8(load-addr + SCI-V2-HEADER + site) != 0xE8 {
+      serial-line(port, "  SCI: DENIED invalid import opcode")
+      return -1
+    }
     let name = load-addr + load64(rec)
     if dyn-resolve-idx(name) < 0 {
       serial-write-cstr(port, "  SCI: DENIED unresolved import ")
@@ -832,11 +860,7 @@ fn sci-bind-imports(port: Int, load-addr: Int, domain: Int, entry: Int) -> Int {
     let site = load64(rec + 8)
     let idx = dyn-resolve-idx(name)
     dyn-map-provider(domain, idx)
-    // rel32 displacement relative to the next instruction (site + 5).
-    // Site offsets are manifest-relative (the 64-byte SCI v2 header precedes
-    // the code), and `entry` is the linked code start (base + 64), so
-    // entry + site is the call's virtual address — the same byte the store
-    // below patches through the kernel's identity map of `load-addr`.
+    // The site is code-relative. rel32 counts from the end of the call.
     let site-virt = entry + site
     let target = runtime-instance-image-target(name,idx,owned)
     if runtime-instance-binding != 0 {
@@ -1072,6 +1096,7 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
     if prev == 0 && cap-check(current-cap, root-realm, cap-graph()) != 0 && load-addr == boot-image-find(BOOT-IMAGE-APP-DESKTOP) {
       graph-reader = component
     }
+    let component-id = obj-id(component)
     domain-switch(domain)
     store64(component + 56, 2)
     runtime-instance-active = lifecycle
@@ -1081,6 +1106,8 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
     }
     let rc = runtime-invoke-entry(entry, cap-info)
     if sync == 2 && runtime-instance-launch-guard == 2 { cli(); runtime-instance-launch-guard = 1 }
+    // An abort skips desktop close. Both input drivers still need the owner's domain.
+    if sci-seat-close-hook != 0 { invoke1(sci-seat-close-hook, component-id) }
     runtime-instance-active = 0
     store64(component + 56, 3)
     graph-reader = reader
@@ -1638,13 +1665,30 @@ fn sci-load(port: Int, load-addr: Int) -> Int {
     return -1
   }
   let domain = domain-create-user()
+  let status = -1
   if domain <= 0 {
     serial-line(port, "  SCI: domain_create failed")
-    cap-revoke(cap-idx)
-    component-unregister(component)
-    return -1
+  } else {
+    domain-set-cap(domain, cap-idx)
+    status = sci-run-guest(port, load-addr, component, domain, header)
+    if domain-destroy-user(domain) != 0 {
+      cap-revoke(cap-idx)
+      component-unregister(component)
+      serial-line(port, "  SCI: guest teardown refused")
+      return -1
+    }
   }
-  domain-set-cap(domain, cap-idx)
+  // Synchronous, serial-only entry cannot mint grants or publish a handle.
+  // Retire only this private tail slot, never a general revoked capability.
+  cap-revoke(cap-idx)
+  if cap-idx == cap-count - 1 { cap-count = cap-idx }
+  component-unregister(component)
+  return status
+}
+
+fn sci-run-guest(port: Int, load-addr: Int, component: Int, domain: Int, header: Int) -> Int {
+  let entry = load64(load-addr + 16)
+  let image-size = load64(load-addr + 24)
   let virt-load = entry - header
   let image-pages = (image-size + 4095) / 4096
   let i = 0
@@ -1652,7 +1696,6 @@ fn sci-load(port: Int, load-addr: Int) -> Int {
     domain-map-user-code(domain, virt-load + i * 4096, load-addr + i * 4096)
     i = i + 1
   }
-  // Keep the rest of the 2 MiB guest window executable after any 4 KiB split.
   serial-write-cstr(port, "  SCI: domain 0x")
   serial-write-hex(port, domain)
   serial-write-cstr(port, ", mapped 0x")
@@ -1660,27 +1703,24 @@ fn sci-load(port: Int, load-addr: Int) -> Int {
   serial-line(port, " pages, cap check passed")
   // Bind imports before the component ever runs (SCI v2 dynamic linking).
   if sci-bind-imports(port, load-addr, domain, entry) != 0 {
-    cap-revoke(cap-idx)
-    component-unregister(component)
     return -1
   }
-  if magic == SCI-MAGIC-V2 && dyn-register-image-exports(port, load-addr, entry, image-size) != 0 {
-    cap-revoke(cap-idx)
-    component-unregister(component)
+  if header == SCI-V2-HEADER && dyn-register-image-exports(port, load-addr, entry, image-size) != 0 {
     return -1
   }
-  component-publish(component, domain)
+  // The guest name is a literal, not the shell's reusable name buffer.
+  store64(component + 40, domain)
+  let previous = load64(root-realm + 24)
   obj-link(root-realm, component)
   serial-write-cstr(port, "  SCI: registered component object id 0x")
   serial-write-hex(port, obj-id(component))
   serial-nl(port)
-  let cap-info = alloc(16)
-  store64(cap-info + 0, required)
-  store64(cap-info + 8, 0)
+  let cap-info = frame-alloc()
+  store64(cap-info, load64(load-addr + 8))
   store64(component + 56, 2)
   let status = domain-enter-user(entry, cap-info, domain)
-  store64(component + 56, 3)
-  store64(component + 48, status)
+  frame-free(cap-info)
+  obj-link(root-realm, previous)
   serial-write-cstr(port, "  SCI: component returned status 0x")
   serial-write-hex(port, status)
   serial-nl(port)

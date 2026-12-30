@@ -72,6 +72,7 @@ const BOOT-IMAGE-WINDOW-SETTINGS = 63
 const BOOT-IMAGE-WINDOW-TERMINAL = 64
 const BOOT-IMAGE-WINDOW-FILES = 65
 const BOOT-IMAGE-WINDOW-EDITOR = 66
+const BOOT-IMAGE-INUIT = 67 // Optional renderer and font, not a component entry
 // Optional standard-image synchronous native GUI session. Its seat input is
 // launched on demand; kind3 remains the separate asynchronous boot input role.
 const BOOT-IMAGE-GUI-CALC = 68

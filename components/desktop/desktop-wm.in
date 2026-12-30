@@ -221,7 +221,7 @@ fn wm-create(role: Int, title: Int, x: Int, y: Int, w: Int, h: Int) -> Int {
     idx += 1
   }
   if idx >= WM-MAX-WINS { return -1 }
-  if window-kind(role) != 0 { window-event(role, WINDOW-OPEN, 0, 0) }
+  if window-kind(role) != 0 && window-event(role, WINDOW-OPEN, 0, 0) != 0 { return -1 }
   windows[idx] = DesktopWindow {
     active: 1, role: role, workspace: wm-active-ws, x: x, y: y, width: w, height: h,
     savedX: x, savedY: y, savedWidth: w, savedHeight: h,

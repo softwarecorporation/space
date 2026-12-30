@@ -6,10 +6,13 @@
 
 extern mach_port_t host_self_trap(void);
 extern mach_port_t mach_reply_port(void);
+extern int timed_wait_trap(uint64_t name, uint64_t seconds, uint64_t nanos);
 extern int legacy_message(mach_msg_header_t *, unsigned, unsigned, unsigned,
                           mach_port_t, unsigned, mach_port_t);
 typedef union {
     __Request__mach_port_deallocate_t drop;
+    __Request__semaphore_create_t create;
+    __Reply__semaphore_create_t created;
     __Reply___host_page_size_t page;
     mach_msg_header_t h;
     unsigned char raw[64];
@@ -24,6 +27,11 @@ static int rpc(Message *m, int id, mach_port_t dest, mach_port_t local,
         m->drop.NDR = (NDR_record_t){.int_rep = NDR_INT_LITTLE_ENDIAN};
         m->drop.name = name;
         n = sizeof(m->drop);
+    } else if (id == 3418) {
+        m->create.NDR = (NDR_record_t){.int_rep = NDR_INT_LITTLE_ENDIAN};
+        m->create.policy = SYNC_POLICY_FIFO;
+        m->create.value = 1;
+        n = sizeof(m->create);
     }
     return legacy_message(&m->h, MACH_SEND_MSG | MACH_RCV_MSG, n, capacity, receive, 0, MACH_PORT_NULL);
 }
@@ -68,6 +76,13 @@ int main(int argc, char **argv) {
         for (int j = 0; j < i; ++j) if (r[j] == r[i]) return 7;
     }
     if (mach_reply_port() != MACH_PORT_NULL) return 8;
+    if (rpc(&m, 3418, task, r[0], r[0], 0, sizeof m) || m.h.msgh_id != 3518 ||
+        m.h.msgh_size != sizeof(m.created) || m.created.msgh_body.msgh_descriptor_count != 1) return 21;
+    // The three trap arguments are 32-bit even when the caller leaves high bits set.
+    uint64_t high = 1ULL << 32, sem = high | m.created.semaphore.name;
+    if (timed_wait_trap(sem, high, 1000000000) != KERN_INVALID_ARGUMENT ||
+        timed_wait_trap(sem, high, high + 999999999) != KERN_SUCCESS ||
+        timed_wait_trap(sem, high, high) != KERN_OPERATION_TIMED_OUT) return 22;
     // Put the SDK request header across two mapped pages, not just its reply.
     static unsigned char pages[8192] __attribute__((aligned(4096)));
     if (!page((Message *)(pages + 4096 - 16), host, r[0])) return 17;

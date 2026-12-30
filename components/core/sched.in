@@ -11,53 +11,21 @@ var ctxsw: Int = 0
 var kernel-slot: Int = 0
 var thread-sp: Int = 0
 var thread-state: Int = 0
+var thread-wait: Int = 0  // [queue address, next task] per scheduler slot
 var thread-count: Int = 0
 var thread-max: Int = 0
 var current-task: Int = 0
 var thr-last: Int = 0
-var chan-free-list: Int = 0
-
-// Channel heap blocks carry a 16-byte header: [size][next_free].
-fn chan-alloc(n: Int) -> Int {
-  let aligned = (n + 15) & -16
-  let size = aligned + 16
-
-  let prev = 0
-  let curr = chan-free-list
-  while curr != 0 {
-    let block-size = load64(curr)
-    if block-size >= size {
-      let next-block = load64(curr + 8)
-      if prev == 0 {
-        chan-free-list = next-block
-      } else {
-        store64(prev + 8, next-block)
-      }
-      return curr + 16
-    }
-    prev = curr
-    curr = load64(curr + 8)
-  }
-
-  let p = alloc(size)
-  store64(p, size)
-  store64(p + 8, 0)
-  return p + 16
-}
-
-fn chan-heap-free(ptr: Int) -> void {
-  if ptr == 0 {
-    return
-  }
-  let block = ptr - 16
-  store64(block + 8, chan-free-list)
-  chan-free-list = block
-  return
-}
+const MAX-PREEMPT-COMPS = 8
+var timer-wait-id: Int = 0
 
 fn thr-init(max: Int) -> void {
   thread-sp = alloc(max * 8)
   thread-state = alloc(max * 8)
+  // Reserve disjoint wait identities for the timer root and its workers.
+  let slots = max + MAX-PREEMPT-COMPS + 1
+  thread-wait = alloc(slots * 16)
+  mem-fill64(thread-wait, 0, slots * 2)
   thread-count = 1
   thread-max = max
   for i in 0..max {
@@ -68,6 +36,18 @@ fn thr-init(max: Int) -> void {
   return
 }
 
+// context_switch pops six callee-saved registers, then returns into the task.
+struct ThreadStartFrame {
+  Int r15
+  Int r14
+  Int r13
+  Int r12
+  Int rbp
+  Int rbx
+  Int entry
+  Int onReturn
+}
+
 fn thr-create(entry: Int) -> Int {
   if thread-count >= thread-max {
     return -1
@@ -75,15 +55,12 @@ fn thr-create(entry: Int) -> Int {
   let t = thread-count
   let stack = alloc(16384)
   let sp = stack + 16384 - 64
-  store64(sp + 0, 0)
-  store64(sp + 8, 0)
-  store64(sp + 16, 0)
-  store64(sp + 24, 0)
-  store64(sp + 32, 0)
-  store64(sp + 40, 0)
-  store64(sp + 48, entry)
-  store64(sp + 56, thr-exit)
+  mem-fill64(sp, 0, 6)
+  let frame = view64(ThreadStartFrame, sp, 64)
+  frame.entry = entry
+  frame.onReturn = thr-exit
   store64(thread-sp + t * 8, sp)
+  store64(thread-wait + t * 16, 0)
   store64(thread-state + t * 8, THR-RUNNABLE)
   thread-count = thread-count + 1
   return t
@@ -95,8 +72,10 @@ fn thr-exit() -> void {
 }
 
 fn thr-switch(t: Int) -> void {
+  let caller = current-task
   current-task = t
   invoke2(ctxsw, kernel-slot, load64(thread-sp + t * 8))
+  current-task = caller
   return
 }
 
@@ -115,6 +94,109 @@ fn thr-block() -> void {
 fn thr-wake(tid: Int) -> void {
   if tid >= 0 && tid < thread-count {
     store64(thread-state + tid * 8, THR-RUNNABLE)
+  }
+  return
+}
+
+// Callers supply one stable word per queue and recheck their condition on wake.
+// The word holds a circular FIFO's tail. A task can wait on only one queue.
+fn thr-wait-init(queue: Int) -> void {
+  store64(queue, -1)
+  return
+}
+
+fn thr-wait-tail(queue: Int) -> Int {
+  let tail = load64(queue)
+  if tail <= 0 || thread-wait == 0 || tail > thread-max + MAX-PREEMPT-COMPS { return -1 }
+  if tail >= thread-count && tail < thread-max { return -1 }
+  if load64(thread-wait + tail * 16) != queue { return -1 }
+  return tail
+}
+
+// Interrupts are masked across condition check, registration and park.
+// A zero link means runnable. Retain the queue until resume so close can
+// cancel even a task that has already been removed from the FIFO.
+fn thr-wait-on(queue: Int, enabled: Int) -> Int {
+  let id = current-task
+  if timer-wait-id != 0 { id = timer-wait-id }
+  if id == 0 || enabled == 0 { return -1 }
+  let tail = thr-wait-tail(queue)
+  let node = thread-wait + id * 16
+  store64(node, queue)
+  if tail == -1 {
+    store64(node + 8, id)
+  } else {
+    let link = thread-wait + tail * 16 + 8
+    store64(node + 8, load64(link))
+    store64(link, id)
+  }
+  store64(queue, id)
+  if timer-wait-id != 0 {
+    while load64(node + 8) != 0 {
+      sti()
+      hlt()
+      cli()
+    }
+  } else {
+    // Cooperative switches do not save flags. Only the counting ISR is active.
+    sti()
+    thr-block()
+    cli()
+  }
+  if load64(node) != queue { return -1 }
+  store64(node, 0)
+  return 0
+}
+
+fn thr-wake-one(queue: Int) -> void {
+  let tail = thr-wait-tail(queue)
+  if tail == -1 { return }
+  let link = thread-wait + tail * 16 + 8
+  let head = load64(link)
+  let node = thread-wait + head * 16
+  if head == tail {
+    store64(queue, -1)
+  } else {
+    store64(link, load64(node + 8))
+  }
+  store64(node + 8, 0)
+  if head < thread-max { thr-wake(head) }
+  return
+}
+
+fn thr-cancel-waits(queue: Int) -> void {
+  thr-wait-init(queue)
+  if thread-wait == 0 { return }
+  for id in 1..(thread-max + MAX-PREEMPT-COMPS + 1) {
+    let node = thread-wait + id * 16
+    if load64(node) == queue {
+      store64(node, 0)
+      store64(node + 8, 0)
+      if id < thread-max { thr-wake(id) }
+    }
+  }
+  return
+}
+
+fn thr-timer-blocked(index: Int) -> Int {
+  return load64(thread-wait + (thread-max + index) * 16 + 8)
+}
+
+fn thr-timer-select(index: Int) -> void {
+  timer-wait-id = thread-max + index
+  return
+}
+
+fn thr-timer-stop() -> void {
+  timer-wait-id = 0
+  for i in 0..(MAX-PREEMPT-COMPS + 1) {
+    let node = thread-wait + (thread-max + i) * 16
+    // Unlink retiring contexts. Cooperative peers must retry, not observe close.
+    let queue = load64(node)
+    if queue != 0 {
+      while load64(node + 8) != 0 { thr-wake-one(queue) }
+      store64(node, 0)
+    }
   }
   return
 }

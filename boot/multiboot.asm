@@ -170,12 +170,15 @@ long_mode:
     mov qword [0x4010], isr_default
     mov qword [0x4018], context_switch
     mov qword [0x4020], isr_timer_preempt
+    mov qword [0x41E8], isr_keyboard
+    mov qword [0x41F0], isr_aux
     ; Publish exception stub addresses: divide(0), invalid-opcode(6),
     ; general-protection(13), page-fault(14).
     mov qword [0x4030], exc_0
     mov qword [0x4038], exc_6
     mov qword [0x4040], exc_13
     mov qword [0x4048], exc_14
+    mov qword [0x41B0], divide_error_probe
     mov qword [0x4068], isr_syscall
     mov qword [0x4078], syscall_write_demo
     mov rax, [boot_image_table]
@@ -209,11 +212,24 @@ isr_timer:
     test byte [rsp + 8], 3          ; CPU-saved CS, before register changes
     jnz isr_user_timer
 .kernel:
+    push rdi
+    mov edi, 32
+    jmp irq_dispatch
+
+; The desktop can be interrupted inside a CPL3 window. Use the mapped
+; trampoline and current trap stack until the kernel page table is active.
+isr_keyboard:
+    push rdi
+    mov edi, 33
+    jmp irq_dispatch
+isr_aux:
+    push rdi
+    mov edi, 44
+irq_dispatch:
     push rax
     push rcx
     push rdx
     push rsi
-    push rdi
     push r8
     push r9
     push r10
@@ -230,8 +246,11 @@ isr_timer:
     jz .dispatch
     mov cr3, rax
 .dispatch:
-    mov rdi, 32
     mov rax, [0x4000]
+    cmp edi, 32
+    je .call
+    mov rax, [0x41F8]
+.call:
     cld                            ; interrupted kernel code may have DF set
     call rax
     fxrstor64 [rsp + 80]
@@ -242,14 +261,20 @@ isr_timer:
     pop r10
     pop r9
     pop r8
-    pop rdi
     pop rsi
     pop rdx
     pop rcx
     pop rax
+    pop rdi
     iretq
 
 ; --- CPU exception stubs ---------------------------------------------------
+; Inauguration checks zero divisors before DIV. Only this diagnostic needs #DE.
+divide_error_probe:
+    xor ecx, ecx
+    div ecx
+    ret
+
 ; Each stub normalizes the stack to [vector][error_code][RIP][CS][RFLAGS]...
 ; then calls the `.in` handler published at [0x4050] with
 ; (vector, error_code, faulting_rip, saved_cs). Only an active CPL3 fault may
@@ -370,7 +395,7 @@ exc_common:
 %endmacro
 
 ; User IRQ0 arrives on TSS.RSP0. No guest pointers or callbacks run at CPL0.
-; Copy the selected frame back to that stack before restoring the user CR3.
+; domain-select-user replaces the trap frame in place on a context switch.
 user_timer_tick:
     mov esi, 1                     ; IRQ0 must be acknowledged once
 user_select_context:
@@ -392,9 +417,6 @@ user_select_context:
     add rsp, 72
     pop rdi
     mov rsp, rdi
-    mov rsi, rax
-    mov ecx, 20
-    rep movsq
     mov rax, [active_fx]
     mov rcx, [rax - 8]
     fxrstor64 [rcx]
@@ -462,21 +484,7 @@ isr_user_timer:
 isr_syscall:
     cmp qword [rel user_syscall_handler], 0
     jne abort_syscall_user         ; no native int 80 services in a foreign task
-    push rax
-    push rbx
-    push rcx
-    push rdx
-    push rsi
-    push rdi
-    push rbp
-    push r8
-    push r9
-    push r10
-    push r11
-    push r12
-    push r13
-    push r14
-    push r15
+    push_context
     mov rax, cr3
     mov r11, rsp
     and rsp, -16
@@ -582,21 +590,7 @@ foreign_syscall_entry:
     je .inactive
     lea rsp, [rsp - 128]             ; skip the SysV red zone: leaf payloads may
                                      ; keep live data in the 128 bytes below RSP
-    push rax
-    push rbx
-    push rcx
-    push rdx
-    push rsi
-    push rdi
-    push rbp
-    push r8
-    push r9
-    push r10
-    push r11
-    push r12
-    push r13
-    push r14
-    push r15
+    push_context
     mov rdi, rsp                     ; same GP frame layout as int 0x80
     sub rsp, 64                      ; reserve .in callee parameter scratch
     cld
@@ -652,7 +646,7 @@ foreign_saved_rsp: dq 0
 ; SYSCALL does not switch stacks or schedule another context. Save only
 ; into supervisor memory until the kernel CR3 and saved kernel stack are live.
 ; The callback sees the nine words {nr, args 1..6, user rsp, return flags};
-; it replaces nr with the result and returns nonzero to finish the activation.
+; domain-dispatch-user returns 0 to resume, 1 to finish or 2 to park.
 personality_syscall_entry:
     mov [rel user_iret + 24], rsp
     mov [rel user_iret], rcx
@@ -687,9 +681,10 @@ personality_syscall_entry:
     cld
     call [user_syscall_handler]
     add rsp, 72
-    test rax, rax
+    cmp rax, 1
+    je .finish
+    mov rcx, rax
     pop rax
-    jnz .finish
     pop rdi
     pop rsi
     pop rdx
@@ -698,16 +693,6 @@ personality_syscall_entry:
     pop r9
     add rsp, 8
     pop r11
-    and r11d, 0x8d5                ; only user arithmetic flags survive
-    or r11d, 2
-    mov rcx, [active_fx]
-    cmp qword [rcx + 1928 - 48], 0 ; DOMAIN-CONTEXT.started, relative to kernel FX
-    jne .timer
-    cmp qword [rcx + 1936 - 48], 0 ; DOMAIN-TIMER-IRQ: tick, no worker switch
-    je .flags
-.timer:
-    or r11d, 0x200
-.flags:
     mov [user_iret + 16], r11
     pop r15
     pop r14
@@ -716,15 +701,11 @@ personality_syscall_entry:
     pop rbx
     pop rbp
     mov rsp, user_iret
+    cmp rcx, 2                     ; MOV and FXRSTOR preserve the condition flags
     mov rcx, [active_fx]
     mov rcx, [rcx - 8]
     fxrstor64 [rcx]
-    mov rcx, [active_fx]
-    cmp qword [rcx + 1904 - 48], 1 ; only a parked worker yields at syscall return
-    jne .resume
-    cmp qword [rcx + 1912 - 48], 0
     je .park
-.resume:
     mov rcx, [user_cr3]
     mov cr3, rcx
     mov rcx, [rsp]
@@ -742,7 +723,7 @@ personality_syscall_entry:
     xor esi, esi                   ; voluntary handoff, no PIC acknowledgement
     jmp user_select_context
 .finish:
-    mov rdi, rax
+    pop rdi
     jmp leave_user
 
 abort_syscall_user:
@@ -857,17 +838,14 @@ enter_nested_user:
 
 ; enter_user(args): rdi -> {rip, arg, user_rsp, user_cr3}. IRETQ to CPL3.
 enter_syscall_user:
-    lea rax, [rdi + 48]            ; supervisor-owned, aligned activation records
+    lea rax, [rdi + 64]            ; DOMAIN-FX follows UserEntryHeader.activeFx
     mov [active_fx], rax
     fxsave64 [rax]
     mov rax, [rdi + 32]
     mov [user_syscall_handler], rax
     mov rax, [rdi + 24]
     mov [user_cr3], rax
-    mov eax, 2                     ; IOPL=0, IRQ0 only for a metered entry
-    cmp qword [rdi + 1944], 0
-    je enter_user_common.prepare
-    or eax, 0x200
+    mov rax, [rdi + 48]            ; supervisor-owned flags, IOPL=0
     jmp enter_user_common.prepare
 enter_user:
     mov eax, 0x3002

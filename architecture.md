@@ -245,7 +245,13 @@ nanokernel:
 - **Virtual memory** — 4 KiB page table walking and mapping
 - **Object graph** — arena-allocated objects with checkpoint/restore
 - **Capability table** — mint and track authority per realm
-- **Interrupts** — IDT, 8259 PIC, PIT timer, exception handlers
+- **Interrupts** — IDT, 8259 PIC, PIT timer, exception handlers.
+  In the standard shell, `divcheck` verifies that scalar division by zero
+  returns 1 from the compiled function and the prompt resumes. `divzero`
+  executes an unchecked x86 `DIV` in the trampoline. It must report vector 0
+  and halt the VM. `fault` reads the first address beyond the 4 GiB identity
+  map and must report vector 14 with CR2 set to `0x100000000`. Run each
+  fatal probe in a separate disposable guest.
 - **Component supervisor** — validates and activates components
 - **Cooperative scheduler** — M:N threading with ctxsw, blocking, yield
 - **Preemptive scheduler** — timer-driven context switching during boot only:
@@ -264,7 +270,8 @@ nanokernel:
 - **Linux personality** — POSIX syscall translation layer (Phase 5)
 - **USB xHCI** — host controller + HID keyboard driver
 - **VBE framebuffer** — Bochs VBE graphics mode, drawing primitives, bitmap font
-- **PS/2 mouse** — polling-based mouse driver with packet parsing
+- **PS/2 input** — the packaged desktop takes IRQ1 and IRQ12 for its session;
+  the shell and standalone input proofs poll outside it
 - **Compositor** — Wayland-style window manager with desktop rendering
 
 ---
@@ -277,7 +284,8 @@ Domains are separate page-table trees. Two regimes exist today:
   off physical `0x1000` onto a heap frame using Inauguration's `cr3-write` and
   `mem-copy64` intrinsics directly; `boot/multiboot.asm` no longer defines or
   publishes `cr3_read`, `cr3_write`, `cpu_random_word`, or `comp_invoke_stub`,
-  so low-memory slots `0x4058`/`0x4060`/`0x4080`/`0x4158` remain unused.
+  so low-memory slots `0x4058`/`0x4060`/`0x4080` remain unused. The runtime
+  publishes `runtime_abort` at `0x4158`.
   Kernel code reads the root from domain zero instead of a second slot at
   `0x40B8`. Trap entry still needs `kernel_cr3` in the trampoline before it
   can access the domain table. `leave_user` is internal to that trampoline.
@@ -311,6 +319,14 @@ Domains are separate page-table trees. Two regimes exist today:
   values across those contexts without granting accessibility access.
   Both contexts share the activation's page table, grants and teardown. IRQ0
   can switch between guest contexts; it never runs a Block in the kernel.
+  [Domain code](components/core/domain.in) initializes both floating-point
+  records, filters syscall return flags and decides whether to resume, finish
+  or park. It replaces the saved trap frame only when switching contexts.
+  The [trampoline](boot/multiboot.asm) consumes the 64-byte activation header
+  and handles register, stack and page-table transitions. It does not read
+  the scheduler's private state. Each `UserActivation` keeps its own timer
+  budget and worker state outside that header. Repeated wakes coalesce into
+  one permit. The first park consumes it; the next waits for another wake.
   A synchronous helper instead suspends the caller inside its syscall. The
   gate saves one outer continuation on the supervisor stack and enters a
   separate user domain with its own register state and no inherited cap.
@@ -504,17 +520,35 @@ Run `bash scripts/check-qemu-shell.sh` to exercise restore and refusal paths.
 
 ## Channels
 
-In-address-space channels are ring buffers with poll-with-yield
-blocking. Cross-domain channels use shared physical pages mapped into
-both domains' page tables.
+In-address-space channels are bounded FIFO rings. Cooperative and timer-driven
+kernel tasks block on full sends and empty receives. Each transfer wakes the
+oldest opposite waiter. A wakeup does not reserve a slot. On one CPU the
+scheduler and channel protect registration and ring updates by saving and
+masking interrupts. `irq-save` reads `runtime_rflags` through `0x4198` and
+disables interrupts. `irq-restore` re-enables them only if they were enabled.
+`0x4170` remains the CPU entropy callback.
+
+Close discards the ring and cancels pending operations, including tasks woken
+but not resumed. Send returns 0 on success. Cancellation and attempts to block
+without a schedulable task or with interrupts already masked return -1. For
+receive, -1 is also a possible payload. Raw handles must not be used again
+after close. Cross-domain shared-page channels use a separate protocol.
 
 ---
 
 ## Syscall Interface
 
-User programs request kernel services via `int 0x80`. The assembly stub
-saves all 15 GP registers into a frame on the stack and calls
-`syscall_dispatch` with a pointer to that frame. The dispatch function
+Native programs request kernel services via `int 0x80`. The assembly stub
+saves 15 GP registers and passes the 120-byte [SavedRegisters](components/core/syscall.in)
+frame to `syscall-dispatch`. Trusted foreign fixtures use the same register
+layout. CPL3 `SYSCALL` uses a separate 72-byte [UserSyscallFrame](components/core/domain.in).
+Native SCI entry uses the first four words of the 64-byte `UserEntryHeader`.
+The syscall trampoline also reads the handler, flags and active SIMD state.
+Timer-switched kernel tasks and user workers share `SavedRegisters` followed
+by a 40-byte `InterruptReturnFrame` with different segment selectors.
+Cooperative threads use a separate `ThreadStartFrame`: six callee-saved
+registers, the entry address and the return address for `thr-exit`.
+The native dispatch function
 reads the syscall number from RAX and arguments from RDI, RSI, RDX,
 then writes the return value back into the RAX slot for `iretq` to
 deliver to the caller. The IDT entry for vector 0x80 has DPL=3, so

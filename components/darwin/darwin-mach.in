@@ -29,20 +29,21 @@ fn mach-stack-range(address: Int, length: Int) -> Int {
 fn darwin-mach-rpc(frame: Int) -> Int {
   // Legacy mach_msg_trap: one inline integer, atomic send/receive, no
   // descriptors, timeout, voucher or notify right. Default format-0 trailer.
-  if load64(frame + 16) != 3 || load64(frame + 24) != 28 || load64(frame + 48) != 0 { return 0x10000002 }
-  let stack = mach-stack-range(load64(frame + 56), 16)
+  let saved = view64(UserSyscallFrame, frame, 72)
+  if saved.arg2 != 3 || saved.arg3 != 28 || saved.arg6 != 0 { return 0x10000002 }
+  let stack = mach-stack-range(saved.userRsp, 16)
   if stack == 0 { return 0x10000002 }
   if load64(stack + 8) != 0 { return 0x10000002 }
-  let msg = mach-stack-range(load64(frame + 8), 28)
+  let msg = mach-stack-range(saved.arg1, 28)
   if msg == 0 { return 0x10000002 }
   if load32(msg + 8) != MACH-SERVICE || cap-check(current-cap, mach-service-channel, cap-graph()) == 0 { return 0x10000003 }
   if load32(msg) != 0x1513 || load32(msg + 16) != 0 { return 0x1000000F }
   let reply = load32(msg + 12)
   if mach-slot(reply) != MACH-FIRST-REPLY { return 0x10000009 }
-  if load64(frame + 40) != reply { return 0x10004002 }
+  if saved.arg5 != reply { return 0x10004002 }
   if load32(msg + 20) != 100 { return 0x10000002 }
-  if load64(frame + 32) < 36 { return 0x10004004 }
-  if mach-stack-range(load64(frame + 8), 36) == 0 { return 0x10004008 }
+  if saved.arg4 < 36 { return 0x10004004 }
+  if mach-stack-range(saved.arg1, 36) == 0 { return 0x10004008 }
   chan-send(mach-service-channel, load32(msg + 24))
   let payload = chan-recv(mach-service-channel)
   store32(msg, 0x1200)
@@ -56,33 +57,37 @@ fn darwin-mach-rpc(frame: Int) -> Int {
   return 0
 }
 
+// Only BSD errors become positive errno with carry set.
+fn darwin-bsd-return(frame: Int, rc: Int) -> Int {
+  let saved = view64(UserSyscallFrame, frame, 72)
+  let flags = saved.flags & -2
+  if rc < 0 { flags = flags | 1; rc = 0 - rc }
+  saved.rax = rc
+  saved.flags = flags
+  return 0
+}
+
 fn darwin-user-trap(frame: Int) -> Int {
-  let number = load64(frame)
+  let saved = view64(UserSyscallFrame, frame, 72)
+  let number = saved.rax
   if number == 0x2000001 {
-    store64(frame, load64(frame + 8) & 255)
+    saved.rax = saved.arg1 & 255
     return 1
   }
-  if mach-stack-range(load64(frame + 56), 0) == 0 {
-    store64(frame, -1)
+  if mach-stack-range(saved.userRsp, 0) == 0 {
+    saved.rax = -1
     return 1
   }
-  let result = 0
-  let flags = load64(frame + 64) & -2
+  if number == 0x20000dc { return darwin-bsd-return(frame, darwin-user-getattrlist(frame)) }
+  if (number >> 24) != 1 { return darwin-bsd-return(frame, DARWIN-ENOSYS) }
+  let result = 46 // KERN_NOT_SUPPORTED
   if number == 0x100001A {
     result = mach-allocate-reply(MACH-FIRST-REPLY + 1)
   } else if number == 0x100001F {
     result = darwin-mach-rpc(frame)
-  } else if number == 0x20000dc {
-    result = darwin-user-getattrlist(frame)
-    if result < 0 { result = 0 - result; flags = flags | 1 }
-  } else if (number >> 24) == 1 {
-    result = 46 // KERN_NOT_SUPPORTED; Mach errors are not BSD errno.
-  } else {
-    result = 78
-    flags = flags | 1
   }
-  store64(frame, result)
-  store64(frame + 64, flags)
+  saved.rax = result
+  saved.flags = saved.flags & -2
   return 0
 }
 

@@ -19,6 +19,17 @@ const SYSCALL-FMASK-FLAGS = 0x44700
 
 var cpu-scratch: Int = 0
 
+fn irq-save() -> Int {
+  let flags = invoke1(load64(0x4198), 0)
+  cli()
+  return flags & 0x200
+}
+
+fn irq-restore(enabled: Int) -> void {
+  if enabled != 0 { sti() }
+  return
+}
+
 // CPU interfaces used by the supervisor window and protected client runtimes.
 fn cpu-load-tr(selector: Int) -> void {
   ltr(selector)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify SCI v1/v2 malformed-image, denied-grant, and denial-cleanup paths.
+"""Verify SCI v1/v2 denials, one-shot teardown and registry saturation.
 
 Executes the production loader routines (`sci-image-acceptable`,
 `sci-register-library`, `sci-load-runtime-component`, `sci-load`,
@@ -21,13 +21,20 @@ args = parser.parse_args()
 
 root = Path(__file__).resolve().parent.parent
 loader = (root / "components/runtime/sci-loader.in").read_text()
+mouse = (root / "components/devices/mouse.in").read_text()
 libc = (root / "components/core/libc.in").read_text()
+objects = (root / "components/core/object.in").read_text()
 instance = (root / "components/runtime-instance.in").read_text()
 validation = (root / "components/sci-validate.in").read_text().replace("package space.kernel", "")
 bindings = (root / "components/runtime-link-validation.in").read_text().replace("package space.kernel", "")
 
 names = [
     "strcmp",
+    "cap-mint",
+    "cap-revoke",
+    "ps2-seat-open",
+    "ps2-seat-close",
+    "runtime-instance-close-seat",
     "dyn-str-eq",
     "runtime-instance-new",
     "runtime-instance-dispose",
@@ -43,14 +50,19 @@ names = [
     "sci-register-library",
     "sci-bind-imports",
     "sci-load-runtime-component",
+    "sci-run-guest",
     "sci-load",
 ]
 
-functions = [validation, bindings]
+functions = [validation, bindings, mouse[mouse.index("var ps2-ring:"):mouse.index("fn ps2-capture(")]]
 for name in names:
     module = libc if name == "strcmp" else loader
-    if name.startswith("runtime-instance-"):
+    if name.startswith("ps2-") or name == "runtime-instance-close-seat":
+        module = mouse
+    elif name.startswith("runtime-instance-"):
         module = instance
+    elif name.startswith("cap-"):
+        module = objects
     start = module.index("fn " + name + "(")
     open_brace = module.index("{", start)
     depth = 1
@@ -132,8 +144,6 @@ const RUNTIME-INSTANCE-ALLOCATIONS = 472;
 const NATIVE-PROTECTED-KIND = 1;
 const SCI-CANVAS-BYTES = 0;
 var domain-current: Int = 0;
-var domain-table: Int = 0;
-var domain-count: Int = 2;
 var domain-clone-owned: Int = 0;
 var domain-user-owned: Int = 0;
 fn cr3-read() -> Int { return 0; }
@@ -152,7 +162,12 @@ fn cap-check(i: Int, target: Int, rights: Int) -> Int { return 0; }
 fn boot-image-find(kind: Int) -> Int { return 0; }
 
 var heap: Int = 8192;
-var active-caps: Int = 0;
+const cap-table-base = 2048;
+const cap-table-cap = 16;
+var cap-count: Int = 0;
+const domain-table = 2560;
+const DOMAIN-ACTIVE = 1;
+var domain-count: Int = 1;
 var active-comps: Int = 0;
 var domain-creates: Int = 0;
 var invoke-calls: Int = 0;
@@ -186,22 +201,64 @@ fn cap-display() -> Int { return 16; }
 fn component-register(name: Int, entry: Int, req: Int) -> Int { active-comps += 1; return alloc(64); }
 fn component-publish(c: Int, d: Int) -> Void { invoke-calls += 1; return; }
 fn component-unregister(c: Int) -> Void { active-comps -= 1; return; }
-fn cap-mint(c: Int, req: Int) -> Int { active-caps += 1; return active-caps; }
-fn cap-revoke(idx: Int) -> Void { active-caps -= 1; return; }
+fn active-caps() -> Int {
+  let i = 0; let live = 0;
+  while i < cap-count { if load64(cap-table-base + i * 16) != 0 { live += 1; } i += 1; }
+  return live;
+}
 fn obj-id(o: Int) -> Int { return o; }
 fn obj-link(a: Int, b: Int) -> Void { return; }
 fn domain-create() -> Int { domain-creates += 1; domain-clone-owned = 2; return domain-creates; }
 fn domain-destroy-clone-owned(d: Int) -> Int { domain-clone-owned = 0; return 0; }
-fn domain-destroy-user(d: Int) -> Int { return -1; }
-fn domain-create-user() -> Int { domain-creates += 1; return domain-creates; }
-fn domain-set-cap(d: Int, c: Int) -> Void { return; }
+fn domain-destroy-user(d: Int) -> Int {
+  if d != 1 || domain-user-owned != 2 || load64(domain-table + 32) != DOMAIN-ACTIVE { return -1; }
+  domain-user-owned = 0;
+  store64(domain-table + 24, 0); store64(domain-table + 32, 0); store64(domain-table + 40, -1);
+  return 0;
+}
+fn domain-create-user() -> Int {
+  if domain-user-owned != 0 { return -1; }
+  domain-creates += 1; domain-user-owned = 2; return 1;
+}
+fn domain-set-cap(d: Int, c: Int) -> Void {
+  domain-count = d + 1;
+  store64(domain-table + d * 24, 4096);
+  store64(domain-table + d * 24 + 8, DOMAIN-ACTIVE);
+  store64(domain-table + d * 24 + 16, c);
+  return;
+}
 fn domain-map-user-code(d: Int, v: Int, p: Int) -> Void { return; }
 fn domain-map-user-data(d: Int, v: Int, p: Int) -> Void { return; }
-fn domain-create-shared-page(a: Int, b: Int, c: Int, d: Int) -> Int { return alloc(64); }
-fn domain-get-current() -> Int { return 0; }
-fn domain-switch(d: Int) -> Void { return; }
+fn domain-create-shared-page(a: Int, b: Int, c: Int, d: Int) -> Int { active-frames += 1; return 4096; }
+fn sci-sync-pixels(domain: Int, pool: Int) -> Int { return 0; }
+fn domain-get-current() -> Int { return domain-current; }
+fn domain-switch(d: Int) -> Void { domain-current = d; return; }
 fn sci-display-cap-info(a: Int, b: Int) -> Void { return; }
-fn runtime-invoke-entry(entry: Int, info: Int) -> Int { invoke-calls += 1; return 0; }
+var sci-seat-close-hook: Int = 0;
+var old-owner-id: Int = 0;
+var keyboard-closes: Int = 0;
+var master: Int = 255;
+var slave: Int = 255;
+fn desktop-caller(d: Int) -> Int { return d; }
+fn irq-save() -> Int { return 0; }
+fn irq-restore(flags: Int) -> Void { return; }
+fn inb(port: Int) -> Int { if port == 0x21 { return master; } return slave; }
+fn outb(port: Int, v: Int) -> Void { if port == 0x21 { master = v; } else { slave = v; } }
+fn ps2-capture() -> Void { return; }
+fn vk-open() -> Void { return; }
+fn vk-close() -> Void { if ps2-owner != 0 && ps2-owner == domain-current { keyboard-closes += 1; } }
+fn invoke1(hook: Int, id: Int) -> Int {
+  if hook != runtime-instance-close-seat { return -1; }
+  return runtime-instance-close-seat(id);
+}
+fn runtime-invoke-entry(entry: Int, info: Int) -> Int {
+  invoke-calls += 1;
+  if ps2-ring == 0 { return 0; }
+  if ps2-seat-open() != 0 { return -1; }
+  old-owner-id = ps2-owner-id;
+  runtime-aborted = 1;
+  return 134;
+}
 fn runtime-instance-image-boot-size(image: Int) -> Int { return boot-size; }
 fn runtime-instance-image-report-import(port: Int, image: Int) -> Void { return; }
 fn runtime-instance-component(name: Int, entry: Int, req: Int) -> Int { return component-register(name,entry,req); }
@@ -229,7 +286,8 @@ fn reset() -> Void {
   boot-size = SIZE;
   dyn-name-tab = 0; dyn-count = 0; dyn-capacity = 0;
   lib-phys = 0; lib-entry = 0; lib-size = 0; lib-registered = 0;
-  active-caps = 0; active-comps = 0; domain-creates = 0;
+  cap-count = 0; active-comps = 0; domain-creates = 0; domain-count = 1;
+  domain-clone-owned = 0; domain-user-owned = 0;
   invoke-calls = 0; enter-user-calls = 0;
   dyn-ensure-tables(1);
   // Register single known provider symbol "ok"
@@ -299,25 +357,25 @@ fn main() -> Int {
   if sci-load-runtime-component(1, IMG, 7000, 1, 1, 0) != -1 || invoke-calls != 0 || domain-creates != 0 { return 23; }
   reset();
   write-v2(7, ENTRY, SIZE, 0, SIZE, 0, SIZE); // requests caps 0x7 when only 0x1 granted
-  if sci-load-runtime-component(1, IMG, 7000, 1, 1, 0) != -1 || invoke-calls != 0 || domain-creates != 0 || active-caps != 0 || active-comps != 0 { return 24; }
+  if sci-load-runtime-component(1, IMG, 7000, 1, 1, 0) != -1 || invoke-calls != 0 || domain-creates != 0 || active-caps() != 0 || active-comps != 0 { return 24; }
   // Boot images fail preflight; the same raw image must unwind an owned launch.
   reset();
   write-v2(1, ENTRY, SIZE, 0, 320, 1, 320);
   store64(IMG + 320, 336); store64(IMG + 328, 16); // imports "bad"
   if runtime-instance-image-valid(IMG, SIZE) != 1 { return 16; }
-  if sci-load-runtime-component(1, IMG, 7000, 1, 1, 0) != -1 || invoke-calls != 0 || active-caps != 0 || active-comps != 0 { return 25; }
+  if sci-load-runtime-component(1, IMG, 7000, 1, 1, 0) != -1 || invoke-calls != 0 || active-caps() != 0 || active-comps != 0 { return 25; }
   if domain-creates != 0 { return 17; }
   boot-size = 0;
-  if sci-load-runtime-component(1, IMG, 7000, 1, 1, 0) != -1 || invoke-calls != 0 || active-caps != 0 || active-comps != 0 { return 27; }
+  if sci-load-runtime-component(1, IMG, 7000, 1, 1, 0) != -1 || invoke-calls != 0 || active-caps() != 0 || active-comps != 0 { return 27; }
   if domain-creates != 1 || domain-clone-owned != 0 || runtime-instance-live != 0 || active-frames != 0 { return 28; }
   // Only asynchronous providers register exports after allocation.
   reset();
   write-v2(1, ENTRY, SIZE, 1, 320, 0, SIZE);
   store64(IMG + 320, 9999); store64(IMG + 328, 0); // out-of-bounds export name
-  if sci-load-runtime-component(1, IMG, 7000, 1, 1, 0) != -1 || invoke-calls != 0 || active-caps != 0 || active-comps != 0 { return 26; }
+  if sci-load-runtime-component(1, IMG, 7000, 1, 1, 0) != -1 || invoke-calls != 0 || active-caps() != 0 || active-comps != 0 { return 26; }
   if domain-creates != 0 { return 18; }
   boot-size = 0;
-  if sci-load-runtime-component(1, IMG, 7000, 1, 0, 0) != -1 || invoke-calls != 0 || active-caps != 0 || active-comps != 0 { return 29; }
+  if sci-load-runtime-component(1, IMG, 7000, 1, 0, 0) != -1 || invoke-calls != 0 || active-caps() != 0 || active-comps != 0 { return 29; }
   if domain-creates != 1 || domain-clone-owned != 0 || dyn-count != 1 { return 19; }
 
   // 4. sci-load (CPL3 guest path) negative cases + zero leaks
@@ -326,15 +384,58 @@ fn main() -> Int {
   reset();
   write-v2(1, ENTRY, SIZE, 0, 64, 0, 64);
   store64(IMG, 0xDEADBEEF);
-  if sci-load(1, IMG) != -1 || enter-user-calls != 0 || active-caps != 0 || active-comps != 0 { return 31; }
+  if sci-load(1, IMG) != -1 || enter-user-calls != 0 || active-caps() != 0 || active-comps != 0 { return 31; }
   reset();
   write-v2(0x10, ENTRY, SIZE, 0, 64, 0, 64); // undeclared cap outside SCI-GUEST-GRANTS=1
-  if sci-load(1, IMG) != -1 || enter-user-calls != 0 || domain-creates != 0 || active-caps != 0 || active-comps != 0 { return 32; }
+  if sci-load(1, IMG) != -1 || enter-user-calls != 0 || domain-creates != 0 || active-caps() != 0 || active-comps != 0 { return 32; }
   reset();
   write-v2(1, ENTRY, SIZE, 0, 320, 1, 320);
   store64(IMG + 320, 336); store64(IMG + 328, 16); // unresolved import
-  if sci-load(1, IMG) != -1 || enter-user-calls != 0 || active-caps != 0 || active-comps != 0 || domain-creates != 1 { return 33; }
+  if sci-load(1, IMG) != -1 || enter-user-calls != 0 || active-caps() != 0 || active-comps != 0 || domain-creates != 1 { return 33; }
+  if domain-user-owned != 0 || cap-count != 0 || active-frames != 0 { return 41; }
 
+  // Only the packed guest image remains a provider after its activation ends.
+  reset();
+  write-v2(1, ENTRY, SIZE, 1, 304, 1, 320);
+  store64(IMG + 304, 400); store64(IMG + 312, 0);
+  store8(IMG + 400, 97); // export "a"
+  store64(IMG + 320, 408); store64(IMG + 328, 16);
+  store8(IMG + 408, 111); store8(IMG + 409, 107); // import "ok"
+  let round = 0;
+  while round < 2 {
+    if sci-load(1, IMG) != 0 || enter-user-calls != round + 1 { return 34; }
+    if domain-user-owned != 0 || active-comps != 0 || active-frames != 0 { return 35; }
+    if active-caps() != 0 || cap-count != 0 || load64(cap-table-base) != 0 { return 36; }
+    if round == 0 {
+      if dyn-count != 2 { return 40; }
+      let i = 2;
+      while i < dyn-capacity { dyn-add(7000, 0x101000, 0, 0, 0); i += 1; }
+      // A distinct provider cannot enter, but the original can still relaunch.
+      let other = IMG + SIZE;
+      i = 0;
+      while i < SIZE { store8(other + i, load8(IMG + i)); i += 1; }
+      store64(other + 16, ENTRY + 4096);
+      if sci-load(1, other) != -1 || enter-user-calls != 1 { return 37; }
+      if domain-user-owned != 0 || active-comps != 0 || active-frames != 0 || cap-count != 0 || load64(cap-table-base) != 0 { return 38; }
+    }
+    round += 1;
+  }
+  if domain-creates != 3 || dyn-count != dyn-capacity || dyn-resolve-idx(IMG + 400) != 1 { return 39; }
+
+  // Abort after claiming the seat, then reuse the domain with a new component.
+  reset();
+  write-v2(1, ENTRY, SIZE, 0, SIZE, 0, SIZE);
+  ps2-ring = 1;
+  if sci-load-runtime-component(1, IMG, 7000, 1, 1, 0) != 134 || domain-current != 0 || active-frames != 0 { return 43; }
+  if ps2-owner != 0 || sci-seat-close-hook != 0 || keyboard-closes != 1 || master != 255 || slave != 255 { return 44; }
+  domain-switch(1);
+  current-cap = cap-mint(5000, 1);
+  if ps2-seat-open() != 0 { return 45; }
+  runtime-instance-close-seat(old-owner-id);
+  domain-switch(2); ps2-seat-close();
+  if ps2-owner != 1 || keyboard-closes != 1 || master != 0xF9 || slave != 0xEF { return 46; }
+  domain-switch(1); ps2-seat-close(); ps2-seat-close();
+  if ps2-owner != 0 || sci-seat-close-hook != 0 || keyboard-closes != 2 || master != 255 || slave != 255 { return 47; }
   return 42;
 }
 """
@@ -357,4 +458,4 @@ with tempfile.TemporaryDirectory(prefix="space-sci-negative-") as directory:
             raise SystemExit(f"FAIL {profile}: compiler did not emit JSON\n{result.stdout}\n{result.stderr}")
         if not report.get("success") or report.get("eval_result") != {"Int": 42}:
             raise SystemExit(f"FAIL {profile}: eval_result={report.get('eval_result')} error={report.get('error')}")
-        print(f"PASS {profile}: SCI malformed images, denied grants, and denial cleanup verified")
+        print(f"PASS {profile}: SCI denials, one-shot teardown and relaunch at registry capacity")
