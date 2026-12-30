@@ -238,10 +238,10 @@ def check_shells(args, short_tiles, pressure=0):
                 return expect(wait_text, timeout=15)
             return console.expect_line(wait_text, timeout=15)
 
-        def key_frame(key, marker, name):
+        def key_frame(key, marker, name, ready=None):
             mon_cmd(mon, f"sendkey {key}")
             console.expect_line(marker, timeout=10)
-            return capture(mon, out_dir / "frame.ppm", out_dir / f"{name}.png")
+            return shot(name, ready)
 
         def shot(name, ready=None):
             # Motion and button events can each queue a frame with identical focus.
@@ -1187,7 +1187,7 @@ def check_shells(args, short_tiles, pressure=0):
 
         # Query edits don't change the document byte count. Wait for all four
         # highlighted cells above the glyphs, not an arbitrary frame of typing.
-        def find_frame(name, start, width, reference=None):
+        def find_frame(name, start, width, reference=None, *, key=None):
             previous = None
             observed = []
 
@@ -1207,7 +1207,11 @@ def check_shells(args, short_tiles, pressure=0):
                         and (reference is None or row == reference))
 
             try:
-                return shot(name, settled).region(978, 132, 200, 26)
+                # The guest writes a serial report synchronously after each repaint.
+                # Consume it even when only the pixels distinguish successive hits.
+                frame = (key_frame(key, "modified=1 bytes=13", name, settled) if key
+                         else shot(name, settled))
+                return frame.region(978, 132, 200, 26)
             except AssertionError as error:
                 raise AssertionError(f"{error}; observed (highlights, carets, matches reference): {observed}") from error
 
@@ -1215,12 +1219,9 @@ def check_shells(args, short_tiles, pressure=0):
         key_frame("ctrl-f", "modified=1 bytes=13", "find-start")
         send_and_wait_frame(b"blue", "modified=1 bytes=13")
         first = find_frame("find-first", 0, 4)
-        mon_cmd(mon, "sendkey right")
-        find_frame("find-next", 9, 4)
-        mon_cmd(mon, "sendkey right")
-        find_frame("find-wrapped", 0, 4, first)
-        mon_cmd(mon, "sendkey esc")
-        find_frame("find-dismissed", 13, 0, draft)
+        find_frame("find-next", 9, 4, key="right")
+        find_frame("find-wrapped", 0, 4, first, key="right")
+        find_frame("find-dismissed", 13, 0, draft, key="esc")
         send_and_wait_frame(b"\x13", "modified=0 bytes=13")
         send_and_wait_frame(b"\x11", "desktop-sci: exited")
         expect("space> ", timeout=10)
