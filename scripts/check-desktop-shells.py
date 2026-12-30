@@ -843,16 +843,21 @@ def check_shells(args, short_tiles, pressure=0):
         assert held.getpixel(letter) == idle
         shot("files-release", lambda f: f.getpixel(ctrl) == idle)
         move(890, 502)
-        opened = shot("files-open-hover", lambda f: f.getpixel(enter) == lit)
-        assert opened.getpixel(ctrl) == idle
+        edit = shot("files-edit-hover", lambda f: f.getpixel(enter) == lit)
+        assert edit.getpixel(ctrl) == idle
         move(780, 502)
-        edit = shot("files-edit-hover", lambda f: f.getpixel(letter) == lit)
-        assert edit.getpixel(ctrl) == lit and edit.getpixel(enter) == idle
+        read = shot("files-read-hover", lambda f: f.getpixel(letter) == lit)
+        assert read.getpixel(ctrl) == lit and read.getpixel(enter) == idle
         click(926, 502, "modified=0 bytes=89")
         click(965, 111, "modified=1 bytes=82")
         send_and_wait_frame(b"\x0fREADME.md\r", "focus=Files ws=0 placement=0 selected=1")
-        send_and_wait_frame(b"\r", "modified=0 bytes=89")
-        shot("editor-readme")
+        opened = send_and_wait_frame(b"\r", "focus=Text Editor ws=0 placement=0 modified=0 bytes=89 ")
+        # Orbit repaints the tabs during focus motion. Wait for the selected
+        # README.md label through its extension, not just the document bytes.
+        if " anim=1 " in opened.splitlines()[-1]:
+            expect("desktop-sci: motion anim=0 ", timeout=10)
+        shot("editor-readme", lambda f: all(max(f.region(x, 108, 18, 12)) > 200
+                                            for x in (1076, 1104, 1134)))
         click(965, 111, "modified=1 bytes=82")
         send_and_wait_frame(b"\x0e", "modified=0 bytes=89")
         send_and_wait_frame(b"\x10", "modified=1 bytes=82")
