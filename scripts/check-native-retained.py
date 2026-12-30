@@ -23,6 +23,8 @@ rust.add_argument('--rust-adler', dest='oracle', action='store_const', const='ad
                   help='compare guest adler2 with a native Cargo oracle')
 rust.add_argument('--rust-murmur', dest='oracle', action='store_const', const='murmur',
                   help='compare guest hash32 Murmur3 with a native Cargo oracle')
+rust.add_argument('--rust-inflate', action='store_true',
+                  help='check raw DEFLATE output and rejection of a reserved block type')
 a = p.parse_args()
 startup = os.environ.get('QEMU_STARTUP_TIMEOUT', '300')
 if not re.fullmatch('[1-9][0-9]{0,3}', startup):
@@ -41,6 +43,23 @@ if a.rust_checksum or a.oracle:
     package = root/'fixtures/runtime-failure'/('checksum' if a.rust_checksum else a.oracle)
     (out/'inauguration.package').write_bytes((package/'inauguration.package').read_bytes())
     source = 'import '+json.dumps(str(package/'reference.in'))+'\n'+source
+if a.rust_inflate:
+    package = root/'fixtures/runtime-failure/inflate'
+    (out/'src').mkdir()
+    for name in ('inauguration.package', 'Cargo.toml', 'src/lib.rs'):
+        (out/name).write_bytes((package/name).read_bytes())
+    source = 'import '+json.dumps(str(package/'reference.in'))+'\n'+source
+    decoded = subprocess.check_output([
+        'cargo', 'run', '--quiet', '--locked', '--manifest-path', str(package/'Cargo.toml'),
+        '--target-dir', str(out/'oracle')], timeout=180)
+    if decoded != b'Space!' * 6:
+        raise SystemExit(f'unexpected miniz_oxide oracle output: {decoded!r}')
+    expected.append(f'retained-contract: miniz_oxide corrupt rejected, exact bytes {len(decoded)}')
+    check = '''  let size = retained-inflate()
+  serial-write-cstr(port,"retained-contract: miniz_oxide corrupt rejected, exact bytes ")
+  serial-write-dec-wide(port,size)
+  serial-nl(port)
+''' + check
 if a.rust_checksum:
     expected.append('retained-contract: crc32fast 1734147188')
     check = '''  let reference = runtime-instance-checksum(alloc(24))
@@ -146,6 +165,14 @@ with serial,guest,(out/'qemu.log').open('w') as qlog:
                 'derived_from_cycles':list(derived),**derived,
                 'checksum_reference':'crc32fast in guest kernel' if a.rust_checksum else 'known CRC-32',
                 'initial_abort_no_handle':True,'initial_abort_exact_cap_domain_bytes':True,'initial_abort_peer_survives':True,'next_valid_same_image_fresh':True,'resumed_allocator_context':True,'allocator_free_realloc_reuse':True,'normal_allocator_release_reuse':True,'concurrent_allocator_peers_isolated':True,'source_images_byte_identical':True,'same_image_private_globals':True,'stale_generation_denied':True,'resource_invariants':['free-frame count','heap high water','domain count','capability count','object arena','exports','clone ownership'],'compiler':a.compiler,'compiler_sha256':hashlib.sha256(Path(a.compiler).read_bytes()).hexdigest(),'kernel_sha256':hashlib.sha256(kernel).hexdigest(),'image_sha256':hashlib.sha256((out/'combined.bin').read_bytes()).hexdigest()}
+        if a.rust_inflate:
+            report['miniz_oxide'] = {
+                'oracle': decoded.decode('ascii'), 'guest_bytes': int(transcript[0].split()[-1]),
+                'corrupt_rejected': True,
+                'source_sha256': {name: hashlib.sha256((package/name).read_bytes()).hexdigest()
+                                  for name in ('reference.in', 'inauguration.package', 'src/lib.rs',
+                                               'src/main.rs', 'Cargo.toml', 'Cargo.lock')},
+            }
         if a.oracle:
             report[crate] = {
                 'oracle': int(oracle), 'guest': int(transcript[0].split()[-1]),
