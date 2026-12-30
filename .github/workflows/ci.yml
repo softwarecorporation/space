@@ -178,4 +178,12 @@ jobs:
           test ! -e dist/console
           test ! -e dist/shell.js
       - run: python3 ../scripts/check-desktop-shells.py --image dist/v64/standard.bin --out-dir /tmp/space-website-shells
+      - name: Keep the guest frames from the packed desktop check
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: packed-desktop-frames
+          path: /tmp/space-website-shells/*.png
+          retention-days: 3
+          if-no-files-found: warn
       - run: bun test
