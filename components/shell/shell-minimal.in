@@ -18,6 +18,7 @@ fn shell(port: Int) -> void {
   while true {
     serial-write-cstr(port, "space> ")
     let n = read-line(port)
+    if n < 0 { continue }
     shell-strip-bg(port)
     if shell-try-pipe(port) != 0 {
     } else if shell-try-redir(port) != 0 {

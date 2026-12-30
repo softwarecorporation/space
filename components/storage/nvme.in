@@ -18,22 +18,10 @@ fn nvme-start-storage-component(port: Int) -> Int {
     return -1
   }
 
-  let shared-mailbox = domain-create-shared-page(0, storage-domain, STORAGE-MAILBOX-VIRT, STORAGE-MAILBOX-VIRT)
-  if shared-mailbox == 0 {
-    storage-mailbox = alloc(4096)
-  } else {
-    storage-mailbox = STORAGE-MAILBOX-VIRT
-  }
-  let shared-data = domain-create-shared-page(0, storage-domain, STORAGE-DATA-VIRT, STORAGE-DATA-VIRT)
-  if shared-data == 0 {
-    storage-data-page = alloc(4096)
-    storage-data-phys = storage-data-page
-  } else {
-    storage-data-page = STORAGE-DATA-VIRT
-    storage-data-phys = shared-data
-  }
-
-  mem-fill64(storage-mailbox, 0, 512)
+  // Both CPL0 domains already identity-map these kernel-owned frames for the
+  // life of the driver. Remapping fixed low addresses can hide page tables.
+  storage-mailbox = frame-alloc()
+  storage-data-page = frame-alloc()
 
   storage-cap-info = alloc(24)
   store64(storage-cap-info + 0, cap-storage() | cap-memory() | cap-serial())

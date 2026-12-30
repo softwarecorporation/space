@@ -231,6 +231,25 @@ exercise_apps() {
   fi
   run_cmd "runapp manx" "runapp: unknown app"
   run_cmd "apps" "usage: runapp"
+  # A truncated write would replace the file before the next prompt.
+  local data
+  data=$(printf '%0242d' 1)
+  run_cmd "write proof $data" "  written"
+  run_cmd "write proof X$data" "  command too long"
+  run_cmd "write proof Y$data$data$data" "  command too long"
+  run_cmd "cat proof" "$data"
+  run_cmd "write proof recovered" "  written"
+  run_cmd "cat proof" "recovered"
+  run_cmd "mem | cat" "  heap free:"
+  local before
+  before=$(grep -F 'kernel heap unallocated:' "$log" | tail -1)
+  run_cmd "mem | cat" "  heap free:"
+  [[ $(grep -F 'kernel heap unallocated:' "$log" | tail -1) == "$before" ]] || {
+    echo "FAIL ($tag): repeated pipe consumed heap" >&2; return 1
+  }
+  run_cmd "echo lost | cat /absent/child" "  pipe: write failed"
+  run_cmd "echo ok | cat proof" "  piped to proof"
+  run_cmd "cat proof" "ok"
 }
 
 expect_apps() {
@@ -268,7 +287,20 @@ for app, offset, value in [('clock', 8, 3), ('sum', 8, 1), ('tree', 40, 0xffffff
     image = bytearray((build / f'app-{app}.sci').read_bytes())
     struct.pack_into('<Q', image, offset, value)
     (build / f'bad-{app}.sci').write_bytes(image)
+
+# Put the record table where the original packed Files image placed it.
+# The old fixed NVMe mailbox then overlapped a page table during boot.
+kernel = (build / 'kernel-standard.bin').read_bytes()
+libs = sum((build.joinpath(name).stat().st_size + 4095) & -4096 for name in ('libspace.sci', 'appapi.sci'))
+size = 0x56b000 - 0x100000 - libs
+assert len(kernel) <= size, 'kernel no longer fits the storage layout regression image'
+(build / 'padded-kernel.bin').write_bytes(kernel.ljust(size, b'\0'))
 PY
+python3 "$SCRIPT_DIR/pack-sci-image.py" "$BUILD_DIR/padded-kernel.bin" "$BUILD_DIR/storage-layout.bin" \
+  "7:$BUILD_DIR/libspace.sci" "14:$BUILD_DIR/appapi.sci" >/dev/null
+KERNEL_BIN="$BUILD_DIR/storage-layout.bin" BUILD_DIR="$BUILD_DIR/storage-layout" \
+  bash "$SCRIPT_DIR/check-qemu-boot-nvme.sh"
+
 python3 "$SCRIPT_DIR/pack-sci-image.py" "$BUILD_DIR/kernel-minimal.bin" "$BUILD_DIR/repacked.bin" \
   "7:$BUILD_DIR/libspace.sci" "14:$BUILD_DIR/appapi.sci" \
   "99:$BUILD_DIR/app-man.sci" "54:$BUILD_DIR/app-sysmon.sci" "55:$BUILD_DIR/app-files.sci" \
