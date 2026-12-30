@@ -119,6 +119,15 @@ prefix from 0 through 24 bytes. The serial log must contain
 `retained-contract: crc32fast 1734147188` and cycles 1 through 70 in order.
 The recovered allocator computes the 24-byte CRC from its private heap.
 
+`--rust-inflate` links `miniz_oxide` 0.8.9 with default features disabled.
+The [guest](../fixtures/runtime-failure/inflate/reference.in) passes an
+11-byte raw DEFLATE stream to a [no_std adapter](../fixtures/runtime-failure/inflate/src/lib.rs).
+It inflates into a 36-byte stack buffer and compares every byte with six
+copies of `Space!`. The [Cargo oracle](../fixtures/runtime-failure/inflate/src/main.rs)
+feeds the stream in five-byte chunks and returns the decoded bytes to the
+checker. Both require `TINFLStatus::Failed` when the block type changes to
+the reserved value 3. The guest reports the byte count only after both checks.
+
 `--rust-adler` links `adler2` 2.0.1 without default features. Its
 `adler32_slice` takes a byte slice and returns a `u32`, so the
 [guest](../fixtures/runtime-failure/adler/reference.in) uses the same
@@ -144,9 +153,10 @@ rustup target add x86_64-unknown-none
 /tmp/checksum
 python3 scripts/check-native-retained.py --in "$IN" --rust-zlib --out /tmp/retained-zlib
 python3 scripts/check-native-retained.py --in "$IN" --rust-checksum --out /tmp/retained-rust
+python3 scripts/check-native-retained.py --in "$IN" --rust-inflate --out /tmp/retained-inflate
 python3 scripts/check-native-retained.py --in "$IN" --rust-adler --out /tmp/retained-adler
 ```
 
-On `qemu64` the plain and Rust modes passed and emitted byte-identical SCI payloads.
+On `qemu64` all five modes passed and emitted byte-identical SCI payloads.
 As a negative control, passing only 16 bytes to Rust for the 17-byte prefix
 made the host exit 19 and the kernel report −19 and halt before cycle 1.
