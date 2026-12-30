@@ -79,8 +79,10 @@ wait "$QPID" 2>/dev/null || true
 rm -f "$FIFO"
 # --- assertions ---
 for m in "kernel root entered" "nvme: storage component ready" \
-         "interactive shell" "  disk formatted" "  written" "storage-truth"; do
+         "interactive shell" "  disk formatted" "  written"; do
   if grep -qF "$m" "$SERIAL" 2>/dev/null; then echo "  ok: $m"
   else echo "  MISSING: $m" >&2; fail=1; fi
 done
+# The shell echoes the filename even if the read fails.
+if ! grep -Fxq 'x' "$SERIAL"; then echo '  MISSING: NVMe readback' >&2; fail=1; fi
 [ -z "${fail:-}" ] && { echo "PASS"; exit 0; } || { echo "FAIL" >&2; exit 1; }
