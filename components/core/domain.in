@@ -469,6 +469,16 @@ fn domain-create() -> Int {
   return id
 }
 
+fn domain-release-slot(domain: Int) -> void {
+  let enabled = irq-save()
+  sys-chan-retire(domain, -1)
+  store64(domain-table + domain * 24, 0)
+  store64(domain-table + domain * 24 + 8, DOMAIN-FREE)
+  store64(domain-table + domain * 24 + 16, -1)
+  irq-restore(enabled)
+  return
+}
+
 // Structural table ledger for the explicit clone kind. Every non-huge child
 // table was privately copied/allocated; huge identity leaves are borrowed.
 // Validate the bounded four-directory shape and kernel-table separation first.
@@ -526,10 +536,8 @@ fn domain-destroy-clone-owned(domain: Int) -> Int {
   }
   frame-free(pdpt)
   frame-free(root)
-  store64(domain-table + domain * 24, 0)
-  store64(domain-table + domain * 24 + 8, DOMAIN-FREE)
-  store64(domain-table + domain * 24 + 16, -1)
   domain-clone-owned = domain-clone-owned & (-1 ^ (1 << domain))
+  domain-release-slot(domain)
   return 0
 }
 
@@ -615,11 +623,9 @@ fn domain-destroy-user(domain: Int) -> Int {
     a = a + 1
   }
   frame-free(root)
-  store64(domain-table + domain * 24, 0)
-  store64(domain-table + domain * 24 + 8, DOMAIN-FREE)
-  store64(domain-table + domain * 24 + 16, -1)
   domain-user-owned = domain-user-owned & (-1 ^ (1 << domain))
   domain-user-relocated = domain-user-relocated & (-1 ^ (1 << domain))
+  domain-release-slot(domain)
   return 0
 }
 

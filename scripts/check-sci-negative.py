@@ -246,6 +246,7 @@ var slave: Int = 255;
 fn desktop-caller(d: Int) -> Int { return d; }
 fn irq-save() -> Int { return 0; }
 fn irq-restore(flags: Int) -> Void { return; }
+fn sys-chan-retire(owner: Int, grant: Int) -> Void { return; }
 fn inb(port: Int) -> Int { if port == 0x21 { return master; } return slave; }
 fn outb(port: Int, v: Int) -> Void { if port == 0x21 { master = v; } else { slave = v; } }
 fn ps2-capture() -> Void { return; }

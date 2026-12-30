@@ -44,9 +44,8 @@ if grep -nE 'required & \(-1 \^ realm-grants\)' \
   fail "sci-load-file uses realm-grants instead of SCI-GUEST-GRANTS"
 fi
 
-# sys-cap-mint must stay a stub that denies userspace minting, and every
-# gated syscall must keep its own capability guard inside its function —
-# a file-wide match would let one syscall's guard satisfy another's check.
+# Check each gated syscall, including those using the shared channel lookup.
+# A file-wide match would let one syscall's guard satisfy another's check.
 python3 - "$SPACE_DIR/components/core/syscall.in" <<'PY' || fail "syscall capability guards are missing or file-wide only"
 import pathlib, re, sys
 
@@ -76,11 +75,14 @@ for fn in serial_guarded:
     check(f"{fn} exists", b is not None)
     check(f"{fn} consults cap-serial", "cap-require(cap-serial())" in b)
 
-graph_guarded = ("sys-chan-create", "sys-chan-send", "sys-chan-recv", "sys-chan-close")
+graph_guarded = ("sys-chan-create", "sys-chan-slot")
 for fn in graph_guarded:
     b = body(fn)
     check(f"{fn} exists", b is not None)
     check(f"{fn} consults cap-graph", "cap-require(cap-graph())" in b)
+for fn in ("sys-chan-send", "sys-chan-recv", "sys-chan-close"):
+    b = body(fn) or ""
+    check(f"{fn} resolves the caller's channel", "sys-chan-slot(ch)" in b and "if slot == 0" in b)
 PY
 
 if ! grep -qF "clone the 4 GiB identity map" architecture.md; then

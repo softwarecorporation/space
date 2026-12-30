@@ -42,6 +42,9 @@ var heap-next:Int=65536;var heap-end:Int=120000;
 var cap-table-base:Int=256;var cap-table-cap:Int=16;var cap-count:Int=0;
 var kernel:Int=1;
 fn user-space-kernel()->Int{return kernel;}
+fn irq-save()->Int{return 0;}
+fn irq-restore(flags:Int)->void{return;}
+fn sys-chan-retire(owner:Int,grant:Int)->void{return;}
 fn load64(p:Int)->Int{return memory[p];}
 fn store64(p:Int,v:Int)->void{memory[p]=v;}
 fn alloc(n:Int)->Int{let p=heap-next;heap-next+=(n+7)&-8;return p;}

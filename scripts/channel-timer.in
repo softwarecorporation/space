@@ -1,5 +1,6 @@
 // Real PIT contexts, with per-worker result buffers so the observer never
 // needs an atomic increment or a lock shared with the channel under test.
+var race-handle: Int = 0
 var race-ring: Int = 0
 var race-control: Int = 0
 var race-rounds: Int = 0
@@ -14,13 +15,42 @@ fn race-fail(code: Int) -> void {
   return
 }
 
+// Resolve the backing ring for raw fixture operations only, never as a syscall argument.
+fn race-open(capacity: Int) -> void {
+  race-handle = sys-chan-create(capacity)
+  let enabled = irq-save()
+  let slot = sys-chan-slot(race-handle)
+  race-ring = 0
+  if slot != 0 { race-ring = load64(slot + 24) }
+  irq-restore(enabled)
+  if race-handle == 0 || race-ring == 0 || race-ring == race-handle { race-fail(27) }
+  return
+}
+
+fn race-reopen() -> void {
+  let stale = race-handle
+  let previous = race-ring
+  race-open(1)
+  if race-ring != previous { race-fail(3) }
+  if race-handle == stale { race-fail(17) }
+  // Try the stale send on an empty ring and receive on a full one. Neither
+  // denial can be explained by the observer being unable to block.
+  if sys-chan-send(stale, 91) != -1 || chan-count(race-ring) != 0 { race-fail(28) }
+  if sys-chan-send(race-handle, 92) != 0 { race-fail(29) }
+  if sys-chan-recv(stale) != -1 { race-fail(30) }
+  if sys-chan-close(stale) != -1 { race-fail(36) }
+  if sys-chan-recv(race-handle) != 92 { race-fail(37) }
+  return
+}
+
 fn race-worker(id: Int) -> Int {
+  let handle = race-handle
   let row = race-results + id * race-rounds * 8
   for i in 0..race-rounds {
     if id < 3 {
-      store64(row + i * 8, sys-chan-send(race-ring, id * race-rounds + i))
+      store64(row + i * 8, sys-chan-send(handle, id * race-rounds + i))
     } else {
-      store64(row + i * 8, sys-chan-recv(race-ring))
+      store64(row + i * 8, sys-chan-recv(handle))
     }
   }
   store64(race-done + id * 8, 1)
@@ -32,7 +62,7 @@ fn race-run(capacity: Int, rounds: Int, first: Int, closing: Int) -> void {
   let port = com1()
   let workers = 6
   if closing != 0 { workers = 3 }
-  race-ring = chan-new(capacity)
+  race-open(capacity)
   race-control = chan-new(1)
   race-rounds = rounds
   race-results = alloc(6 * rounds * 8)
@@ -63,10 +93,15 @@ fn race-run(capacity: Int, rounds: Int, first: Int, closing: Int) -> void {
       cli()
       if first == 0 {
         if chan-recv(race-ring) != 77 { race-fail(1) }
-      } else { chan-send(race-ring, 88) }
-      if sys-chan-close(race-ring) != 0 { race-fail(2) }
-      if sys-chan-close(race-ring) != -1 { race-fail(19) }
-      if chan-new(1) != race-ring { race-fail(3) }
+      } else if chan-send(race-ring, 88) != 0 { race-fail(38) }
+      let blocked = 0
+      for i in 1..4 {
+        if thr-timer-blocked(i) != 0 { blocked += 1 }
+      }
+      if blocked != 2 { race-fail(39) }
+      if sys-chan-close(race-handle) != 0 { race-fail(2) }
+      if sys-chan-close(race-handle) != -1 { race-fail(19) }
+      race-reopen()
       if first != 0 { chan-send(race-ring, 99) }
       if irq-save() != 0 { race-fail(20) }
       cancelled = 1
@@ -108,11 +143,12 @@ fn race-run(capacity: Int, rounds: Int, first: Int, closing: Int) -> void {
   if chan-count(race-ring) != 0 { race-fail(11) }
   chan-send(race-ring, 1234)
   if chan-recv(race-ring) != 1234 { race-fail(12) }
+  if sys-chan-close(race-handle) != 0 { race-fail(42) }
   return
 }
 
 fn race-reader() -> Int {
-  if sys-chan-recv(race-ring) != -1 { race-fail(13) }
+  if sys-chan-recv(race-handle) != -1 { race-fail(13) }
   return 0
 }
 
@@ -124,6 +160,7 @@ fn race-retry() -> Int {
 fn race-stop(port: Int) -> void {
   // A cooperative reader survives the end of a timer scheduling window.
   thr-reset()
+  race-open(1)
   thr-switch(thr-create(race-retry))
   preempt-start(port)
   cli()
@@ -134,22 +171,29 @@ fn race-stop(port: Int) -> void {
   sti()
   while thr-timer-blocked(1) == 0 { hlt() }
   preempt-stop(port)
+  if thr-next(1) != 1 { race-fail(43) }
   chan-send(race-ring, 101)
   thr-run()
   if chan-count(race-ring) != 0 { race-fail(26) }
+  if sys-chan-close(race-handle) != 0 { race-fail(44) }
   serial-line(port, "timer stop: PASS")
   return
 }
 
 fn race-all(port: Int) -> void {
   thr-reset()
-  race-ring = chan-new(1)
+  // PIT slots reload domain zero's grant; cooperative switches only change tasks.
+  if domain-current != 0 || current-cap != load64(domain-table + 16) || cap-require(cap-graph()) == 0 { race-fail(40) }
+  race-open(1)
   for i in 0..3 { thr-switch(thr-create(race-reader)) }
   if thr-next(1) != -1 { race-fail(14) }
-  chan-send(race-ring, 42)
-  if sys-chan-close(race-ring) != 0 { race-fail(15) }
-  if thr-next(2) != 2 { race-fail(16) }
-  if chan-new(1) != race-ring { race-fail(17) }
+  // Starting at reader two must wrap to one: only the oldest woke.
+  if chan-send(race-ring, 42) != 0 || thr-next(2) != 1 { race-fail(41) }
+  if sys-chan-close(race-handle) != 0 { race-fail(15) }
+  for i in 1..4 {
+    if thr-next(i) != i { race-fail(16) }
+  }
+  race-reopen()
   chan-send(race-ring, 43)
   thr-run()
   if chan-count(race-ring) != 1 || chan-recv(race-ring) != 43 { race-fail(18) }
@@ -157,6 +201,7 @@ fn race-all(port: Int) -> void {
   cli()
   if chan-recv(race-ring) != -1 || irq-save() != 0 { race-fail(23) }
   sti()
+  if sys-chan-close(race-handle) != 0 { race-fail(45) }
   serial-line(port, "cooperative close: PASS")
   outb(0x43, 0x36)
   outb(0x40, 596 & 255)

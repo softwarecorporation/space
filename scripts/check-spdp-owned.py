@@ -26,6 +26,9 @@ source += '\n' + '\n'.join(line for line in caps.splitlines() if line.startswith
 source += '\nvar memory:[Int]=[' + ','.join(['0'] * 128) + '];\n' + '''
 var cap-count:Int=1; var cap-table-base:Int=16; var active:Int=0;
 fn domain-get-current()->Int{return active;}
+fn irq-save()->Int{return 0;}
+fn irq-restore(flags:Int)->Void{return;}
+fn sys-chan-retire(owner:Int,grant:Int)->Void{return;}
 fn load64(p:Int)->Int{return memory[p/4];}
 fn store64(p:Int,v:Int)->Void{memory[p/4]=v;}
 var reads:Int=0;var writes:Int=0;
