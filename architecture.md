@@ -475,7 +475,7 @@ require `cap-graph`. `sys-cap-mint` / `sys-cap-revoke` always return `-1`.
 `sys-cap-check` may only query the caller's current cap and compares both the
 requested target and rights. The trusted foreign-file path checks the storage
 realm as its target. Component-level `cap-require` is still an ambient mask
-check; in particular it does not make the raw channel syscall arguments safe.
+check. Channel syscalls also check the handle's domain and grant slot.
 
 The full x86 PC build keeps a supervisor-owned `SystemAlert(play)` capability
 (internal right `512`) targeting the alert endpoint. The linked Darwin launcher
@@ -533,6 +533,13 @@ but not resumed. Send returns 0 on success. Cancellation and attempts to block
 without a schedulable task or with interrupts already masked return -1. For
 receive, -1 is also a possible payload. Raw handles must not be used again
 after close. Cross-domain shared-page channels use a separate protocol.
+
+Only kernel callers use ring addresses. Syscalls 5–8 create, send, receive
+and close channels by opaque ID. Up to 128 can be live at once. Creation
+returns 0 on refusal. Other calls return -1 for a stale ID, a different
+domain or grant, or a missing graph right. Close, grant revocation and
+domain teardown cancel pending operations. The kernel can reuse the ring
+and table slot, but never the ID within a boot.
 
 ---
 

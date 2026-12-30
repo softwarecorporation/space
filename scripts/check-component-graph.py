@@ -32,6 +32,9 @@ var obj-arena:Int=500; var obj-arena-next:Int=800; var root-realm:Int=500;
 var graph-reader:Int=700; var heap:Int=1200;
 fn domain-get-current()->Int{return caller;}
 fn cap-graph()->Int{return 8;}
+fn irq-save()->Int{return 0;}
+fn irq-restore(flags:Int)->Void{return;}
+fn sys-chan-retire(owner:Int,grant:Int)->Void{return;}
 fn load64(p:Int)->Int{return memory[p];}
 fn store64(p:Int,v:Int)->Void{memory[p]=v;}
 fn store32(p:Int,v:Int)->Void{memory[p]=v;}
