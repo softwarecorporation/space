@@ -111,8 +111,17 @@ the oracle (`retained-contract: adler2 36700203`). The 70 cycles still check
 CRC-32. `report.json` records both Adler values and hashes of the fixture
 sources and manifests alongside the compiler, kernel and packed image hashes.
 
+`--rust-murmur` runs `hash32` 0.3.1's non-cryptographic Murmur3 hasher.
+The [no_std adapter](../fixtures/runtime-failure/murmur/src/lib.rs) passes
+the guest's 24 bytes to `Murmur3Hasher` in one write. The independent
+[Cargo oracle](../fixtures/runtime-failure/murmur/src/main.rs) writes the
+same three little-endian words separately. The first event must match the
+full 32-bit result (`retained-contract: hash32 24193024`). Changing only
+the guest's last word from 24 to 25 produced 1308068509 and the checker
+rejected event 1. The retained cycles still check CRC-32.
+
 Native CI compares `counter.sci` and `allocation.sci` byte for byte against
-the plain build in both Rust modes. Only the test kernel links Rust. The
+the plain build in all three Rust modes. Only the test kernel links Rust. The
 plain check still needs no Cargo.
 
 Use an Inauguration compiler that supports `bytes-u32` buffer bindings and
@@ -126,8 +135,9 @@ rustup target add x86_64-unknown-none
 /tmp/checksum
 python3 scripts/check-native-retained.py --in "$IN" --rust-checksum --out /tmp/retained-rust
 python3 scripts/check-native-retained.py --in "$IN" --rust-adler --out /tmp/retained-adler
+python3 scripts/check-native-retained.py --in "$IN" --rust-murmur --out /tmp/retained-murmur
 ```
 
-On `qemu64` all three modes passed and emitted byte-identical SCI payloads.
+On `qemu64` all four modes passed and emitted byte-identical SCI payloads.
 As a negative control, passing only 16 bytes to Rust for the 17-byte prefix
 made the host exit 19 and the kernel report −19 and halt before cycle 1.
