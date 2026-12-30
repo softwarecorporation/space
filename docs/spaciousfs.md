@@ -151,6 +151,12 @@ ambiguous ownership, missing allocation bits and nonzero journal sequences
 before publishing any repair. The normal startup flush persists the rebuilt
 map without changing the v1 layout.
 
+To add a slot to an existing indirect table, Volume copies the table to a
+free block. The loader writes this copy and the new data before publishing
+the new size and table pointer together in the inode. Until then, the old
+table still matches the old size. Only after the inode write can the loader
+release the old table. Mount still rejects missing or extra slots.
+
 Deletion clears the inode and directory entry before releasing the allocation
 bit. If QEMU stops before the inode write, the file survives. After that write,
 mount clears any remaining name for the free inode before another file can
@@ -179,6 +185,10 @@ and checks that the removed name cannot read a replacement file. Move cases
 cover both parent block orders, a new destination block and a shared block.
 They verify the nested payload and exact allocation map after restart, then
 reuse the source name and verify both files after a second restart.
+For a one-byte append to a 53,248-byte file, a test kernel drives the Volume
+RPC past the shell's line limit. The stock kernel remounts the disk after
+each cut. The raw image must contain the old file after the new table write
+and the extended file after the inode write, with no stranded blocks.
 This check does not simulate torn sectors or device cache loss.
 
 ## Runtime state
@@ -216,7 +226,8 @@ Volume RPC uses positional writes. A short overwrite preserves the suffix
 even when the file occupies a data block and the new bytes fit inline.
 The loader sends the remaining byte count in argument 2 alongside each
 chunk. Before writing, Volume checks space for the pending range, including
-the first indirect table. A nonempty first write creates the name only if
+the first indirect table and one temporary block if this or a later chunk
+must replace a table. A nonempty first write creates the name only if
 the parent can grow without consuming space needed for the file. Explicit
 create-on-open still creates an empty file. These capacity checks do not
 make a sequence of writes atomic across a device failure or restart.
