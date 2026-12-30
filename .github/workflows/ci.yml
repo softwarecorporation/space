@@ -110,6 +110,9 @@ jobs:
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-fs-dirs.sh
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-qemu-boot-nvme.sh
         IN="$IN_BIN" bash scripts/check-qemu-volume-nvme.sh
+        IN="$IN_BIN" KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-volume-soak.sh
+        IN="$IN_BIN" KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-volume-deep-soak.sh
+        IN="$IN_BIN" KERNEL_BIN=/tmp/space-boot/kernel.bin python3 scripts/check-volume-interrupt.py
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-audit-fixes.sh
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-shell-redir.sh
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-qemu-smoke.sh
