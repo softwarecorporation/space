@@ -1,0 +1,8 @@
+[package]
+name = "retained-adler-oracle"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+adler2 = { version = "=2.0.1", default-features = false }

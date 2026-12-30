@@ -16,8 +16,11 @@ p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('--in', dest='compiler', required=True)
 p.add_argument('--out', type=Path, required=True)
 p.add_argument('--cpu', choices=['qemu64','max'], default='qemu64')
-p.add_argument('--rust-checksum', action='store_true',
-               help='link crc32fast into the test kernel and compute the reference in QEMU')
+rust = p.add_mutually_exclusive_group()
+rust.add_argument('--rust-checksum', action='store_true',
+                  help='link crc32fast into the test kernel and compute the reference in QEMU')
+rust.add_argument('--rust-adler', action='store_true',
+                  help='compare guest adler2 with a native Cargo oracle')
 a = p.parse_args()
 startup = os.environ.get('QEMU_STARTUP_TIMEOUT', '300')
 if not re.fullmatch('[1-9][0-9]{0,3}', startup):
@@ -31,15 +34,30 @@ source = re.sub(r'import "\.\./([^"]+)"', lambda m: 'import '+json.dumps(str(roo
 if source.count('  shell(port)') != 1:
     raise SystemExit('expected exactly one shell entry in kernel-root.in')
 check = '  retained-contract-run(port,1734147188)'
-if a.rust_checksum:
-    package = root/'fixtures/runtime-failure/checksum'
+expected = []
+if a.rust_checksum or a.rust_adler:
+    package = root/'fixtures/runtime-failure'/('checksum' if a.rust_checksum else 'adler')
     (out/'inauguration.package').write_bytes((package/'inauguration.package').read_bytes())
     source = 'import '+json.dumps(str(package/'reference.in'))+'\n'+source
+if a.rust_checksum:
+    expected.append('retained-contract: crc32fast 1734147188')
     check = '''  let reference = runtime-instance-checksum(alloc(24))
   serial-write-cstr(port,"retained-contract: crc32fast ")
   serial-write-dec-wide(port,reference)
   serial-nl(port)
   retained-contract-run(port,reference)'''
+if a.rust_adler:
+    oracle = subprocess.check_output([
+        'cargo', 'run', '--quiet', '--locked', '--manifest-path', str(package/'Cargo.toml'),
+        '--target-dir', str(out/'oracle')], text=True, timeout=180)
+    if not re.fullmatch(r'[0-9]+\n', oracle):
+        raise SystemExit(f'invalid adler2 oracle output: {oracle!r}')
+    expected.append(f'retained-contract: adler2 {int(oracle)}')
+    check = '''  let reference = retained-adler32(alloc(24))
+  serial-write-cstr(port,"retained-contract: adler2 ")
+  serial-write-dec-wide(port,reference)
+  serial-nl(port)
+''' + check
 source = source.replace('  shell(port)', check+'\n  shell(port)')
 source = 'import '+json.dumps(str(root/'fixtures/runtime-failure/retained-contract.in'))+'\n'+source
 (out/'kernel.in').write_text(source)
@@ -96,7 +114,6 @@ with serial,guest,(out/'qemu.log').open('w') as qlog:
         receive_until(rb'halting on request', 20, 'halt acknowledgment')
         lines = received.decode(errors='replace').replace('\r\n', '\n').split('\n')
         transcript = [line for line in lines[:-1] if 'retained-contract:' in line or 'space interactive shell' in line]
-        expected = ['retained-contract: crc32fast 1734147188'] if a.rust_checksum else []
         recovery = 'retained-contract: cumulative quota recovered 4'
         reuse = 'retained-contract: allocator release reuse 1734147188'
         for cycle in range(1, 71):
@@ -117,6 +134,13 @@ with serial,guest,(out/'qemu.log').open('w') as qlog:
                 'derived_from_cycles':list(derived),**derived,
                 'checksum_reference':'crc32fast in guest kernel' if a.rust_checksum else 'known CRC-32',
                 'initial_abort_no_handle':True,'initial_abort_exact_cap_domain_bytes':True,'initial_abort_peer_survives':True,'next_valid_same_image_fresh':True,'resumed_allocator_context':True,'allocator_free_realloc_reuse':True,'normal_allocator_release_reuse':True,'concurrent_allocator_peers_isolated':True,'source_images_byte_identical':True,'same_image_private_globals':True,'stale_generation_denied':True,'resource_invariants':['free-frame count','heap high water','domain count','capability count','object arena','exports','clone ownership'],'compiler':a.compiler,'compiler_sha256':hashlib.sha256(Path(a.compiler).read_bytes()).hexdigest(),'kernel_sha256':hashlib.sha256(kernel).hexdigest(),'image_sha256':hashlib.sha256((out/'combined.bin').read_bytes()).hexdigest()}
+        if a.rust_adler:
+            report['adler2'] = {
+                'oracle': int(oracle), 'guest': int(transcript[0].split()[-1]),
+                'source_sha256': {name: hashlib.sha256((package/name).read_bytes()).hexdigest()
+                                  for name in ('reference.in', 'inauguration.package', 'src/main.rs',
+                                               'Cargo.toml', 'Cargo.lock')},
+            }
         (out/'report.json').write_text(json.dumps(report,indent=2)+'\n')
         print(f'PASS: retained SCI ownership and independent instance globals; {out}')
     finally:
