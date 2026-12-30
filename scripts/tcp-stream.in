@@ -70,13 +70,21 @@ fn stream-probe(port: Int) -> void {
     if i < 4 && accepted != 700 { outb(0xf4, 11) }
     if i == 4 && accepted != 0 { outb(0xf4, 12) }
   }
-  if tcp-remote-ack != 3244 || sock-recv(fd, buf + 17, 4000) != 3483 { outb(0xf4, 13) }
+  // Only 613 bytes are free. Accept the new half of a 700-byte retransmission.
+  if tcp-remote-ack != 3244 { outb(0xf4, 13) }
+  net-store-be32(pkt + 38, 2894)
+  if tcp-parse-data(pkt, 754, 0x0A000202, 8080) != 350 { outb(0xf4, 25) }
+  if tcp-remote-ack != 3594 || sock-recv(fd, buf + 17, 4000) != 3833 { outb(0xf4, 26) }
   for i in 0..3500 {
     let index = i % 700
     if load8(buf + i) != ((index * 17 + index / 256) & 255) { outb(0xf4, 14) }
   }
-  if tcp-parse-data(pkt, 754, 0x0A000202, 8080) != 700 { outb(0xf4, 15) }
-  if sock-recv(fd, buf, 700) != 700 || tcp-remote-ack != 3944 { outb(0xf4, 16) }
+  for i in 0..350 {
+    if load8(buf + 3500 + i) != load8(pkt + 54 + 350 + i) { outb(0xf4, 27) }
+  }
+  net-store-be32(pkt + 38, 3244)
+  if tcp-parse-data(pkt, 754, 0x0A000202, 8080) != 350 { outb(0xf4, 15) }
+  if sock-recv(fd, buf, 700) != 350 || tcp-remote-ack != 3944 { outb(0xf4, 16) }
 
   // Drop that ACK and replay the segment after the last byte was read.
   let tx = nic-tx-tail
@@ -101,6 +109,18 @@ fn stream-probe(port: Int) -> void {
   if nic-tx-tail != (tx + 2) % TX-NDESC || load8(nic-tx-buf + 47) != 0x10 { outb(0xf4, 23) }
   if load8(nic-tx-buf + 41) != 2 || tcp-remote-ack != 3944 { outb(0xf4, 24) }
   serial-line(port, "tcp duplicate: ACK repeated once, no bytes redelivered")
+
+  // A gap stays pending, then a segment crossing zero fills the next 350 bytes.
+  tcp-remote-ack = 94
+  net-store-be32(pkt + 38, 95)
+  if tcp-parse-data(pkt, 754, 0x0A000202, 8080) != TCP-REACK { outb(0xf4, 28) }
+  net-store-be32(pkt + 38, 0xFFFFFF00)
+  stream-queue(pkt, 754)
+  if sock-recv(fd, buf, 700) != 350 || tcp-remote-ack != 444 { outb(0xf4, 29) }
+  for i in 0..350 {
+    if load8(buf + i) != load8(pkt + 54 + 350 + i) { outb(0xf4, 30) }
+  }
+  serial-line(port, "tcp overlap: new suffix retained across sequence wrap")
   serial-line(port, "tcp stream: PASS")
   outb(0xf4, 0)
   return
