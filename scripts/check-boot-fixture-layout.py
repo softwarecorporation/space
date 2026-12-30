@@ -17,9 +17,12 @@ for physical in (0x2b0000,0x2c0000,0x2d0000,0x2e0000,0x2f0000):
     kernel=b'kernel'+bytes(physical-IMAGE_BASE-7)
     payload=b'fixture'+bytes(HEAP_BASE-physical-7)
     packed=stage_fixture(kernel,payload,physical)
-    assert packed[:len(kernel)]==kernel
-    assert packed[len(kernel):physical-IMAGE_BASE]==b'\0'
-    assert packed[physical-IMAGE_BASE:]==payload and IMAGE_BASE+len(packed)==HEAP_BASE
+    if packed[:len(kernel)] != kernel:
+        raise AssertionError(f'kernel changed at fixture slot {physical:#x}')
+    if packed[len(kernel):physical-IMAGE_BASE] != b'\0':
+        raise AssertionError(f'incorrect padding before {physical:#x}')
+    if packed[physical-IMAGE_BASE:] != payload or IMAGE_BASE+len(packed) != HEAP_BASE:
+        raise AssertionError(f'fixture at {physical:#x} does not fill the slot intact')
     checks.append({'physical':hex(physical),'status':'passed','packed_sha256':hashlib.sha256(packed).hexdigest()})
 for kernel,payload,physical in [
     (b'x'*(0x1f0000+1),b'x',0x2f0000),
@@ -38,8 +41,11 @@ try:stage_fixture(kernel,payload,0x280000)
 except ValueError:pass
 else:raise AssertionError('old overlapping slot accepted')
 packed=stage_fixture(kernel,payload,0x2f0000)
-assert packed[0x1f0000:]==payload
-checks.append({'old_slot':'refused','new_slot':'passed','heap_unchanged':HEAP_BASE==0x300000})
+if packed[0x1f0000:] != payload:
+    raise AssertionError('relocated fixture changed')
+if HEAP_BASE != 0x300000:
+    raise AssertionError(f'heap moved to {HEAP_BASE:#x}')
+checks.append({'old_slot':'refused','new_slot':'passed','heap_unchanged':True})
 # The standard kernel now overlaps the old duplicate input image. Retained
 # launches use the same source for the paired proof and single-service recovery.
 kernel=bytes(0x1d11f8)
@@ -49,8 +55,10 @@ except ValueError:pass
 else:raise AssertionError('input fixture overlaps the standard kernel')
 packed=stage_fixture(kernel,b'client',0x2e0000)
 packed=stage_fixture(packed,seat,0x2f0000)
-assert packed[:len(kernel)]==kernel and packed[0x1e0000:0x1e0006]==b'client'
-assert packed[0x1f0000:]==seat and IMAGE_BASE+len(packed)<HEAP_BASE
+if packed[:len(kernel)] != kernel or packed[0x1e0000:0x1e0006] != b'client':
+    raise AssertionError('staging the seat changed the kernel or client')
+if packed[0x1f0000:] != seat or IMAGE_BASE+len(packed) >= HEAP_BASE:
+    raise AssertionError('seat changed or reached the heap')
 checks.append({'input_pair':'passed','old_input_slot':'refused'})
 (a.out/'report.json').write_text(json.dumps({'status':'passed','checks':checks},indent=2)+'\n')
 print(f'PASS: {len(checks)} boot fixture layout checks; heap remains at {HEAP_BASE:#x}')
