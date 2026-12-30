@@ -8,6 +8,8 @@ import socket
 import subprocess
 import time
 
+from sci_fixture import check_binding, fixture_events
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--in', dest='compiler', type=Path, required=True)
 parser.add_argument('--out', type=Path, required=True)
@@ -45,6 +47,13 @@ run(['nasm','-DCLOCK_PROBE','-DLOAD_BASE=0x7A000000','-f','bin',root/'fixtures/r
 run(['python3',root/'scripts/pack-sci-image.py',a.out/'kernel.bin',a.out/'combined.bin',
      f'7:{a.out}/libspace.sci',f'14:{a.out}/appapi.sci',f'9:{a.out}/calc.sci',
      f'16:{a.out}/allocation.sci',f'5:{a.out}/ud2.sci',f'6:{a.out}/pf.sci'],'pack.log')
+clock = fixture_events(a.out/'allocation.sci', 0x7a000040,
+    'serial-write-cstr serial-nl malloc malloc abort serial-write-cstr serial-nl')
+calculator = fixture_events(a.out/'calc.sci', 0x73000040,
+    'serial-write-cstr serial-nl serial-write-cstr lib-readline serial-write-cstr serial-nl '
+    'serial-write-cstr serial-write-cstr serial-nl serial-write-cstr lib-write serial-write-cstr '
+    'lib-write-dec serial-write-cstr serial-write-hex serial-write-cstr serial-nl')
+kernel_fault = fixture_events(a.out/'kernel-ud2.sci', 0x7a000040)
 report = {'compiler_sha256': hashlib.sha256(a.compiler.read_bytes()).hexdigest(),
           'image_sha256': hashlib.sha256((a.out/'combined.bin').read_bytes()).hexdigest(),
           'scope': 'Trusted CPL0 scoped allocation abort and actual CPL3 guest exception recovery; no clone-domain reclamation claim.',
@@ -67,6 +76,8 @@ with (a.out/'qemu.log').open('w') as log:
             while marker.encode() not in data[start:]:
                 if b'nanokernel fault' in data[start:] or b'*** CPU EXCEPTION' in data[start:]:
                     raise AssertionError('kernel fault instead of instance recovery')
+                if b'space> ' in data[start:]:
+                    raise SystemExit(f'shell returned without {marker!r}: {data[start:]!r}')
                 if time.monotonic()>deadline: raise TimeoutError(f'waiting for {marker!r}')
                 try:
                     block=serial.recv(65536)
@@ -78,22 +89,30 @@ with (a.out/'qemu.log').open('w') as log:
             start=len(data);serial.sendall(text.encode()+b'\n');return start
         def calc():
             start=command('runapp calc');wait('calc: integer REPL',start)
+            check_binding(data[start:], calculator)
             start=command('2+3*4');wait('calc: 2+3*4 = 14',start)
             start=command('q');wait('runapp: app-calc returned 0x0000000000000000',start)
+            wait('space> ', start)
         wait('space interactive shell')
+        wait('space> ')
         for cycle in range(2):
             start=command('runapp clock')
             wait('runtime-failure: before allocation',start)
             wait('SCI: app-clock aborted 0x0000000000000086',start)
             wait('runapp: app-clock returned 0x0000000000000086',start)
-            assert b'INVALID resumed' not in data[start:]
+            wait('space> ', start)
+            check_binding(data[start:], clock)
+            if b'INVALID resumed' in data[start:]:
+                raise SystemExit('allocation continued after quota failure')
             calc()
             report['checks'].append(f'allocation quota failure {cycle+1}: abort134, no return to caller, calculator survives')
-        for command_name, vector, status in [('hello','0000000000000006','0000000000000086'),
-                                             ('uecho','000000000000000e','000000000000008e')]:
+        for command_name, image, vector, status in [('hello','ud2.sci','0000000000000006','0000000000000086'),
+                                                    ('uecho','pf.sci','000000000000000e','000000000000008e')]:
             start=command(command_name)
-            wait('guest fault vector 0x'+vector,start)
+            wait('guest fault vector 0x'+vector+' rip 0x0000000070000040',start)
             wait('SCI: component returned status 0x'+status,start)
+            wait('space> ', start)
+            check_binding(data[start:], fixture_events(a.out/image, 0x70000040, user=True))
             calc()
             report['checks'].append(f'CPL3 {command_name} fault: exact vector/status, calculator survives')
         start=command('halt');wait('halting on request',start)
@@ -123,24 +142,30 @@ with (a.out/'kernel-fault-qemu.log').open('w') as log:
             time.sleep(.02)
         serial=socket.socket(socket.AF_UNIX);serial.settimeout(.1);serial.connect(str(serial_path))
         wait('space interactive shell')
+        wait('space> ')
         start=command('runapp clock')
         # This control expects the fatal marker that ordinary wait() refuses.
         deadline=time.monotonic()+15
         while b'nanokernel fault handler halting' not in data[start:]:
+            if b'space> ' in data[start:]:
+                raise SystemExit(f'kernel fault control returned to shell: {data[start:]!r}')
             if time.monotonic()>deadline: raise TimeoutError('kernel fault was not fatal')
             try:
                 block=serial.recv(65536)
                 if not block: raise RuntimeError('kernel control serial closed')
                 data.extend(block)
             except socket.timeout: pass
-        assert b'*** CPU EXCEPTION vector 0x0000000000000006' in data[start:]
-        assert b'guest fault vector' not in data[start:]
+        check_binding(data[start:], kernel_fault)
+        if (b'*** CPU EXCEPTION vector 0x0000000000000006 error 0x0000000000000000 rip 0x000000007a000040'
+                not in data[start:] or b'guest fault vector' in data[start:]):
+            raise SystemExit('expected a fatal CPL0 UD2 at the clock entry')
         serial.sendall(b'runapp calc\n')
         deadline=time.monotonic()+1
         while time.monotonic()<deadline:
             try: data.extend(serial.recv(65536))
             except socket.timeout: pass
-        assert b'calc: integer REPL' not in data[start:]
+        if b'calc: integer REPL' in data[start:]:
+            raise SystemExit('calculator ran after a fatal kernel fault')
         report['checks'].append('CPL0 UD2 remains fatal with active scoped continuation; no fabricated recovery')
         report['passed']=True
     finally:
