@@ -6,6 +6,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   ci:
     uses: softwarecorporation/ci-recipes/.github/workflows/inauguration-ci.yml@40a181a4b2ed35f57d6352b92262931217b77894
@@ -20,6 +23,7 @@ jobs:
         trap 'echo "::error::Space CI failed (exit $?): $BASH_COMMAND"' ERR
         test -s /tmp/space-boot/kernel.bin
         echo "Boot image: $(wc -c < /tmp/space-boot/kernel.bin) bytes"
+        IN="$IN_BIN" bash scripts/check-tcp-stream.sh
         mkdir -p "$RUNNER_TEMP/crepus-bin"
         curl -fsSL --retry 3 https://github.com/softwarecorporation/crepuscularity/releases/download/v0.16.5/crepus-x86_64-linux -o "$RUNNER_TEMP/crepus-bin/crepus"
         echo "c04560674e122ebe78bd85ed917bbfc1fc263ec0394672b8474c63fbdf6cf4d8  $RUNNER_TEMP/crepus-bin/crepus" | sha256sum -c -
@@ -85,7 +89,6 @@ jobs:
         python3 scripts/check-windows-wait-result.py --in "$IN_BIN"
         python3 scripts/check-hd-byte.py --in "$IN_BIN"
         python3 scripts/check-ps2-mouse-init.py --in "$IN_BIN"
-        python3 scripts/check-desktop-interaction.py --in "$IN_BIN" --build-dir /tmp/space-desktop-interaction-ci
         git clone --quiet https://github.com/bellard/mquickjs.git /tmp/space-mquickjs
         git clone --quiet --depth 1 --branch bzip2-1.0.8 https://github.com/libarchive/bzip2.git /tmp/space-bzip2
         git clone --quiet --depth 1 --branch R_2_9_0 https://github.com/libexpat/libexpat.git /tmp/space-expat
@@ -102,6 +105,7 @@ jobs:
         python3 scripts/check-sci-validation.py --in "$IN_BIN" --out /tmp/space-sci-validation-ci --artifacts /tmp/space-dynmod-ci/{dynmod,consumer,data-consumer,appapi,libspace,user-echo,user-hello}.sci
         IN="$IN_BIN" BUILD_DIR=/tmp/space-user-sci-ci bash scripts/check-user-sci.sh
         IN="$IN_BIN" BUILD_DIR=/tmp/space-images-ci bash scripts/check-image-variants.sh
+        python3 scripts/check-desktop-interaction.py --in "$IN_BIN" --build-dir /tmp/space-desktop-interaction-ci --image /tmp/space-images-ci/standard.bin
         IN="$IN_BIN" BUILD_DIR=/tmp/space-images-ci bash scripts/check-window-isolation.sh
         python3 scripts/check-desktop-shells.py --image /tmp/space-images-ci/standard.bin --out-dir /tmp/space-desktop-shells-ci
         python3 scripts/check-display-output-text.py --in "$IN_BIN" --out /tmp/space-output-text-ci
