@@ -1,0 +1,10 @@
+name: adler
+version: 0.1.0
+entry: reference.in
+dependencies:
+  adler2:
+    kind: rust
+    version: =2.0.1
+    build:
+      default-features: false
+      bytes-u32: adler32_slice

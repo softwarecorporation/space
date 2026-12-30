@@ -100,10 +100,29 @@ as the host. It checks the `sum` app's `.in` routine against Rust on each
 prefix from 0 through 24 bytes. The serial log must contain
 `retained-contract: crc32fast 1734147188` and cycles 1 through 70 in order.
 The recovered allocator computes the 24-byte CRC from its private heap.
-Native CI runs the default guest, builds and runs the host reference, then
-runs the checksum guest. It compares `counter.sci` and `allocation.sci`
-byte for byte across the two guest builds. Only the kernel links Rust there.
-The default check still needs no Cargo.
+
+`--rust-inflate` links `miniz_oxide` 0.8.9 with default features disabled.
+The [guest](../fixtures/runtime-failure/inflate/reference.in) passes an
+11-byte raw DEFLATE stream to a [no_std adapter](../fixtures/runtime-failure/inflate/src/lib.rs).
+It inflates into a 36-byte stack buffer and compares every byte with six
+copies of `Space!`. The [Cargo oracle](../fixtures/runtime-failure/inflate/src/main.rs)
+feeds the stream in five-byte chunks and returns the decoded bytes to the
+checker. Both require `TINFLStatus::Failed` when the block type changes to
+the reserved value 3. The guest reports the byte count only after both checks.
+
+`--rust-adler` links `adler2` 2.0.1 without default features. Its
+`adler32_slice` takes a byte slice and returns a `u32`, so the
+[guest](../fixtures/runtime-failure/adler/reference.in) uses the same
+Inauguration buffer binding without an OS adapter. A separate
+[Cargo oracle](../fixtures/runtime-failure/adler/src/main.rs) encodes 7, 11
+and 24 as little-endian 64-bit words. The first retained event must match
+the oracle (`retained-contract: adler2 36700203`). The 70 cycles still check
+CRC-32. `report.json` records both Adler values and hashes of the fixture
+sources and manifests alongside the compiler, kernel and packed image hashes.
+
+Native CI compares `counter.sci` and `allocation.sci` byte for byte against
+the plain build in each Rust mode. Only the test kernel links Rust. The
+plain check still needs no Cargo.
 
 Use an Inauguration compiler that supports `bytes-u32` buffer bindings and
 `build.default-features`. The guest build needs the `x86_64-unknown-none`
@@ -115,8 +134,10 @@ rustup target add x86_64-unknown-none
 "$IN" build --path fixtures/runtime-failure/checksum --out /tmp/checksum
 /tmp/checksum
 python3 scripts/check-native-retained.py --in "$IN" --rust-checksum --out /tmp/retained-rust
+python3 scripts/check-native-retained.py --in "$IN" --rust-inflate --out /tmp/retained-inflate
+python3 scripts/check-native-retained.py --in "$IN" --rust-adler --out /tmp/retained-adler
 ```
 
-On `qemu64` both modes passed and emitted byte-identical SCI payloads.
+On `qemu64` all four modes passed and emitted byte-identical SCI payloads.
 As a negative control, passing only 16 bytes to Rust for the 17-byte prefix
 made the host exit 19 and the kernel report −19 and halt before cycle 1.
