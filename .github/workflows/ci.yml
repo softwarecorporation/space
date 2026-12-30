@@ -15,7 +15,7 @@ jobs:
     with:
       inauguration-path: inauguration
       # The standard image links a no_std Rust package into a shared SCI.
-      inauguration-ref: e4f6e695b738891725ec9184327efc7dda5ec363
+      inauguration-ref: 0fe1b3e1ca508c9cba44b09173170f09442bda26
       install-deps: "nasm qemu-system-x86 llvm libxkbcommon-x11-0 python3-venv"
       build-command: bash scripts/select-kernel.sh /tmp/space-boot
       test-command: |
