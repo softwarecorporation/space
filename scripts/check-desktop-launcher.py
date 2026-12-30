@@ -50,7 +50,8 @@ fn main()->Int{{heap[8+24]=9;heap[8+64+24]=42;heap[8+128+24]=7;comp-win-close({c
         run = subprocess.run([a.compiler,'compile','--path',str(path),'--target','jit','--profile',profile,'--out',str(out/'close-proof'),'--json'],capture_output=True,text=True,check=True,timeout=30)
         report = json.loads(run.stdout)
         (out/f'close-{focus}-{closed}-{profile}.json').write_text(run.stdout)
-        assert report.get('success') and report.get('eval_result') == {'Int':42}, report
+        if not (report.get('success') and report.get('eval_result') == {'Int':42}):
+            raise AssertionError('expected keyboard proof result 42', report)
 # Exercise both actual PS/2 decoders: Ctrl make/break, letters, and nonletters.
 for decoder, path in [('ps2-keyboard', 'ps2-keyboard.in'), ('input', 'devices/input.in')]:
     decoder_text = (root/'components'/path).read_text()
@@ -107,7 +108,8 @@ return 42;}
         run = subprocess.run([a.compiler, 'compile', '--path', str(path), '--target', 'jit', '--profile', profile, '--out', str(out/'keyboard-proof'), '--json'], capture_output=True, text=True, check=True, timeout=30)
         report = json.loads(run.stdout)
         (out/f'keyboard-{decoder}-{profile}.json').write_text(run.stdout)
-        assert report.get('success') and report.get('eval_result') == {'Int':42}, report
+        if not (report.get('success') and report.get('eval_result') == {'Int':42}):
+            raise AssertionError('unexpected PPM header', report)
 serial_path, monitor_path = out/'serial.sock', out/'monitor.sock'
 for path in [serial_path, monitor_path]:
     if path.exists(): path.unlink()
@@ -141,7 +143,8 @@ with (out/'qemu.log').open('w') as qlog:
                     log.extend(chunk)
                 except socket.timeout: pass
             (out/'serial.log').write_bytes(log)
-            assert marker.encode() in log[start:], f'missing {marker}: {log[-2000:]!r}'
+            if marker.encode() not in log[start:]:
+                raise AssertionError(f'missing {marker}: {log[-2000:]!r}')
         def command(text):
             if text.startswith('sendkey '): text += ' 30'
             monitor.sendall((text+'\n').encode()); time.sleep(.15)
@@ -158,15 +161,18 @@ with (out/'qemu.log').open('w') as qlog:
             deadline=time.monotonic()+5
             while (not path.exists() or path.stat().st_size < 1920*1080*3+17) and time.monotonic()<deadline: time.sleep(.05)
             data=path.read_bytes(); header=data.split(b'\n',3)
-            assert header[0]==b'P6' and header[1]==b'1920 1080' and header[2]==b'255', header[:3]
-            assert len(header[3])==1920*1080*3
+            if not (header[0]==b'P6' and header[1]==b'1920 1080' and header[2]==b'255'):
+                raise AssertionError('timed out waiting for launcher frame', header[:3])
+            if len(header[3])!=1920*1080*3:
+                raise AssertionError('wrong RGB byte count for the 1920x1080 screen')
             return header[3]
         def frame_until(name, predicate):
             deadline = time.monotonic()+15
             while True:
                 pixels = capture(name)
                 if predicate(pixels): return pixels
-                assert time.monotonic()<deadline, 'frame condition timed out: '+name
+                if time.monotonic()>=deadline:
+                    raise AssertionError('frame condition timed out: '+name)
                 time.sleep(.1)
         def panel_visible(pixels):
             return sum(pixels[(y*1920+x)*3:(y*1920+x)*3+3] == bytes((20,20,23)) for y in range(44,316) for x in range(600,1320)) > 30000
@@ -190,10 +196,12 @@ with (out/'qemu.log').open('w') as qlog:
             command('sendkey esc')
             frame_until('cleared', lambda pixels: not panel_visible(pixels))
             warm = scene('tab', 'warm', '0 0 6', 0)
-            assert cold == warm, 'unchanged scene did not restore the same pixels'
+            if cold != warm:
+                raise AssertionError('unchanged scene did not restore the same pixels')
             changed = scene('ctrl-n', 'changed', '2 4 4', 1)
             middle = len(cold) // 2
-            assert changed[:middle] != cold[:middle] and changed[middle:] == cold[middle:], 'wrong rows changed'
+            if not (changed[:middle] != cold[:middle] and changed[middle:] == cold[middle:]):
+                raise AssertionError('wrong rows changed')
             command('sendkey esc')
             frame_until('scene-dismissed', lambda pixels: not panel_visible(pixels))
         # Launcher selection wraps over visible matches and query edits reset it.
@@ -215,8 +223,10 @@ with (out/'qemu.log').open('w') as qlog:
         reset_focus = choose(['ctrl-n', 'terminal 1'], 'Terminal 1', 'selection-query-reset', 0)
         def focused_title(pixels):
             return b''.join(pixels[(y*1920+840)*3:(y*1920+1200)*3] for y in range(28))
-        assert focused_title(next_focus) != focused_title(previous_focus), 'selection did not change focused window'
-        assert focused_title(reset_focus) == focused_title(baseline), 'query edit did not reset selection'
+        if focused_title(next_focus) == focused_title(previous_focus):
+            raise AssertionError('selection did not change focused window')
+        if focused_title(reset_focus) != focused_title(baseline):
+            raise AssertionError('query edit did not reset selection')
         start = len(log)
         command('sendkey tab'); wait('space: launcher opened', start)
         key('util'); time.sleep(.5)
@@ -224,47 +234,63 @@ with (out/'qemu.log').open('w') as qlog:
         def region(pixels,x0,y0,x1,y1):
             return Counter(tuple(pixels[(y*1920+x)*3:(y*1920+x)*3+3]) for y in range(y0,y1) for x in range(x0,x1))
         colors=region(opened,600,44,1320,316)
-        assert colors[(20,20,23)]>30000, 'launcher panel absent'
-        assert selected_rows(opened) == [0], 'filtered result must select only the first row'
+        if colors[(20,20,23)]<=30000:
+            raise AssertionError('launcher panel absent')
+        if selected_rows(opened) != [0]:
+            raise AssertionError('filtered result must select only the first row')
         # Count dark antialiased strokes inside the label, excluding panel edges and the detail column.
         title = region(opened,620,116,800,146)
-        assert sum(n for rgb,n in title.items() if max(rgb) < 100) > 40, 'selected title missing or low contrast'
-        assert baseline != opened, 'launcher did not change framebuffer'
+        if sum(n for rgb,n in title.items() if max(rgb) < 100) <= 40:
+            raise AssertionError('selected title missing or low contrast')
+        if baseline == opened:
+            raise AssertionError('launcher did not change framebuffer')
         start = len(log)
         command('sendkey ret'); wait('space: launcher focused Utilities', start)
         time.sleep(.8)
         focused = frame_until('focused-utilities',lambda pixels:not panel_visible(pixels))
-        assert focused != opened, 'launcher did not disappear after focus'
+        if focused == opened:
+            raise AssertionError('launcher did not disappear after focus')
         # A failed search stays open; Backspace edits it without leaking into terminal.
         start=len(log); command('sendkey tab'); wait('space: launcher opened', start)
         key('zzzz'); command('sendkey ctrl-n'); command('sendkey ctrl-p')
         command('sendkey ret'); unmatched=capture('launcher-no-match')
-        assert b'space: launcher focused' not in log[start:], 'no-match keyboard selection focused a window'
-        assert unmatched != opened, 'query/result state did not render'
-        assert panel_visible(unmatched) and not selected_rows(unmatched), 'empty search retained selection'
+        if b'space: launcher focused' in log[start:]:
+            raise AssertionError('no-match keyboard selection focused a window')
+        if unmatched == opened:
+            raise AssertionError('query/result state did not render')
+        if not (panel_visible(unmatched) and not selected_rows(unmatched)):
+            raise AssertionError('empty search retained selection')
         ink = [(x, y) for y in range(104, 272) for x in range(610, 1310)
                if unmatched[(y*1920+x)*3] > 140]
-        assert len(ink) > 60, 'missing empty search message'
+        if len(ink) <= 60:
+            raise AssertionError('missing empty search message')
         xs, ys = zip(*ink)
-        assert abs((min(xs)+max(xs))/2 - 960) <= 3, 'empty message off center horizontally'
-        assert abs((min(ys)+max(ys))/2 - 188) <= 4, 'empty message off center vertically'
+        if abs((min(xs)+max(xs))/2 - 960) > 3:
+            raise AssertionError('empty message off center horizontally')
+        if abs((min(ys)+max(ys))/2 - 188) > 4:
+            raise AssertionError('empty message off center vertically')
         def footer_action(frame):
             colors = region(frame, 1080, 276, 1300, 312)
-            assert sum(n for rgb, n in colors.items() if min(rgb) > 140) > 35, 'missing launcher action'
+            if sum(n for rgb, n in colors.items() if min(rgb) > 140) <= 35:
+                raise AssertionError('missing launcher action')
             return colors
-        assert footer_action(unmatched) != footer_action(opened), 'empty search retained the window action'
+        if footer_action(unmatched) == footer_action(opened):
+            raise AssertionError('empty search retained the window action')
         for _ in range(4): command('sendkey backspace')
         def hint_visible(frame):
             hint = region(frame, 710, 60, 920, 88)
             return sum(n for rgb, n in hint.items() if min(rgb) > 100) > 150
-        assert not hint_visible(unmatched), 'placeholder overlapped the query'
+        if hint_visible(unmatched):
+            raise AssertionError('placeholder overlapped the query')
         cleared = frame_until('launcher-cleared', hint_visible)
-        assert region(cleared, 653, 66, 654, 82)[(244,244,245)] == 16, 'caret did not return to start'
+        if region(cleared, 653, 66, 654, 82)[(244,244,245)] != 16:
+            raise AssertionError('caret did not return to start')
         key('terminal 2'); start = len(log)
         command('sendkey ret'); wait('space: launcher focused Terminal 2', start)
         before_fetch=capture('focused-terminal-2'); key('fetch'); command('sendkey ret'); time.sleep(.8)
         after_fetch=capture('terminal-2-fetch')
-        assert before_fetch != after_fetch, 'focused terminal did not accept input'
+        if before_fetch == after_fetch:
+            raise AssertionError('focused terminal did not accept input')
         # Relative PS/2 pointer starts at screen center; move in bounded packets.
         def move(dx,dy):
             while dx or dy:
@@ -274,8 +300,10 @@ with (out/'qemu.log').open('w') as qlog:
             command('mouse_button 1'); time.sleep(.2); command('mouse_button 0'); time.sleep(.8)
         move(0,525); click()  # First taskbar button: TERMINAL 1.
         pointer_focused=frame_until('pointer-taskbar-terminal-1',lambda pixels:focused_title(pixels)==focused_title(baseline))
-        assert focused_title(pointer_focused) == focused_title(baseline), 'taskbar did not focus TERMINAL 1'
-        assert focused_title(pointer_focused) != focused_title(after_fetch), 'taskbar focus remained TERMINAL 2'
+        if focused_title(pointer_focused) != focused_title(baseline):
+            raise AssertionError('taskbar did not focus TERMINAL 1')
+        if focused_title(pointer_focused) == focused_title(after_fetch):
+            raise AssertionError('taskbar focus remained TERMINAL 2')
         move(-660,-1050); start=len(log); click()
         wait('space: launcher opened',start)
         capture('pointer-opened-launcher')
@@ -283,30 +311,38 @@ with (out/'qemu.log').open('w') as qlog:
         key('util'); move(400,102); start=len(log); click()
         wait('space: launcher focused Utilities',start)
         utility_pointer=frame_until('pointer-filtered-utilities',lambda pixels:focused_title(pixels)==focused_title(focused) and not panel_visible(pixels))
-        assert focused_title(utility_pointer) == focused_title(focused), 'filtered pointer row selected wrong window'
+        if focused_title(utility_pointer) != focused_title(focused):
+            raise AssertionError('filtered pointer row selected wrong window')
         # Reopen at topbar, then outside-click must dismiss without focus.
         move(-400,-102); start=len(log); click(); wait('space: launcher opened',start)
         move(200,350); start=len(log); click(); wait('space: launcher dismissed',start)
-        assert b'space: launcher focused' not in log[start:], 'outside click focused a window'
+        if b'space: launcher focused' in log[start:]:
+            raise AssertionError('outside click focused a window')
         outside=frame_until('pointer-outside-dismissed',lambda pixels:not panel_visible(pixels))
-        assert focused_title(outside) == focused_title(utility_pointer), 'outside click changed focus'
+        if focused_title(outside) != focused_title(utility_pointer):
+            raise AssertionError('outside click changed focus')
         # No-match row cannot accidentally select window zero.
         move(-200,-350); start=len(log); click(); wait('space: launcher opened',start)
         key('zzzz'); move(400,130); start=len(log); click(); wait('space: launcher dismissed',start)
-        assert b'space: launcher focused' not in log[start:], 'no-match click focused a window'
+        if b'space: launcher focused' in log[start:]:
+            raise AssertionError('no-match click focused a window')
         no_match=frame_until('pointer-no-match-dismissed',lambda pixels:not panel_visible(pixels))
-        assert focused_title(no_match) == focused_title(utility_pointer), 'no-match click changed focus'
+        if focused_title(no_match) != focused_title(utility_pointer):
+            raise AssertionError('no-match click changed focus')
         # Close lower-index TERMINAL 1 while UTILITIES remains focused.
         move(242,-78); click()
         after_close=capture('closed-terminal-1-focus-utilities')
         def window_count(pixels):
             return b''.join(pixels[(y*1920+1830)*3:(y*1920+1900)*3] for y in range(28))
-        assert window_count(after_close) != window_count(no_match), 'close click did not remove a window'
-        assert focused_title(after_close) == focused_title(utility_pointer), 'closing earlier window changed focus identity'
+        if window_count(after_close) == window_count(no_match):
+            raise AssertionError('close click did not remove a window')
+        if focused_title(after_close) != focused_title(utility_pointer):
+            raise AssertionError('closing earlier window changed focus identity')
         key('a'); after_key=capture('utilities-key-routing-after-close')
         def terminal_two(pixels):
             return b''.join(pixels[(y*1920+1000)*3:(y*1920+1900)*3] for y in range(600,900))
-        assert terminal_two(after_key) == terminal_two(after_close), 'key leaked to TERMINAL 2 after close'
+        if terminal_two(after_key) != terminal_two(after_close):
+            raise AssertionError('key leaked to TERMINAL 2 after close')
         def query_key(text):
             def query_pixels(pixels):
                 return b''.join(pixels[(y*1920+650)*3:(y*1920+1220)*3] for y in range(60,88))
@@ -321,11 +357,14 @@ with (out/'qemu.log').open('w') as qlog:
                                         lambda pixels: panel_visible(pixels) and selected_rows(pixels) == [0])
             # The same selected row now binds a command instead of a window.
             if query == 'tile':
-                assert footer_action(command_frame) != footer_action(opened), 'command retained the window action'
+                if footer_action(command_frame) == footer_action(opened):
+                    raise AssertionError('command retained the window action')
                 for left, right, binding in [(620, 800, 'title'), (1180, 1295, 'detail')]:
                     strokes = region(command_frame, left, 116, right, 146)
-                    assert strokes != region(opened, left, 116, right, 146), f'stale {binding} after search'
-                    assert sum(n for rgb, n in strokes.items() if max(rgb) < 130) > 30, f'missing command {binding}'
+                    if strokes == region(opened, left, 116, right, 146):
+                        raise AssertionError(f'stale {binding} after search')
+                    if sum(n for rgb, n in strokes.items() if max(rgb) < 130) <= 30:
+                        raise AssertionError(f'missing command {binding}')
             start=len(log)
             if pointer:
                 # Prior pointer is at original TERMINAL 1 close button (942,77).
@@ -363,7 +402,8 @@ with (out/'qemu.log').open('w') as qlog:
         # Terminal 2 identity survives the earlier index-zero close.
         restored=action('focus','Focus Terminal 2')
         minimized=action('minimize','Minimize focused window')
-        assert minimized != restored, 'minimize did not remove focused surface'
+        if minimized == restored:
+            raise AssertionError('minimize did not remove focused surface')
         restored=action('focus','Focus Terminal 2')
         frame_until('restored-terminal-2',lambda pixels: pixels != minimized)
         before=capture('restored-before-input'); key('fetch'); command('sendkey ret')
@@ -374,13 +414,16 @@ with (out/'qemu.log').open('w') as qlog:
         start=len(log); command('sendkey ret')
         # Synchronize input processing with a following dismissal, not a fixed sleep.
         command('sendkey esc'); wait('space: launcher dismissed',start)
-        assert b'space: command Focus Terminal 2' not in log[start:], 'closed terminal action remained available'
-        assert b'space: launcher focused' not in log[start:], 'closed target selected another window'
+        if b'space: command Focus Terminal 2' in log[start:]:
+            raise AssertionError('closed terminal action remained available')
+        if b'space: launcher focused' in log[start:]:
+            raise AssertionError('closed target selected another window')
         # First Escape dismisses only the switcher; a second retains desktop exit.
         start=len(log); command('sendkey tab'); wait('space: launcher opened',start)
         start=len(log)
         command('sendkey esc'); wait('space: launcher dismissed',start)
-        assert b'space: compositor exited' not in log[start:]
+        if b'space: compositor exited' in log[start:]:
+            raise AssertionError('compositor exited unexpectedly')
         capture('dismissed')
         command('sendkey esc'); wait('space: compositor exited')
         serial.sendall(b'halt\n')
