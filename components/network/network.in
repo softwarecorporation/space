@@ -413,7 +413,7 @@ fn build-tcp-frame-impl(rip: Int, rport: Int, seq: Int, ack: Int, flags: Int, pa
   return 14 + iplen
 }
 
-// Return payload len if eth/ip/tcp data matches remote; fill tcp-last-seq/ack and tcp-rx-buf.
+// Return newly buffered payload length for the remote; fill tcp-last-seq/ack and tcp-rx-buf.
 // TCP-REACK requests the current cumulative ACK without delivering any bytes.
 fn tcp-parse-data(pkt: Int, len: Int, expect-rip: Int, expect-rport: Int) -> Int {
   if len < 54 {
@@ -471,17 +471,20 @@ fn tcp-parse-data(pkt: Int, len: Int, expect-rip: Int, expect-rport: Int) -> Int
   tcp-peer-wnd = (load8(tcp + 14) << 8) | load8(tcp + 15)
   // Only acknowledge contiguous bytes retained in the connection's receive frame.
   if plen == 0 { return 0 }
-  if tcp-last-seq != tcp-remote-ack { return TCP-REACK }
-  if plen > 4096 - tcp-rx-len { return 0 }
+  // A gap gives a large modular distance; a complete duplicate has no suffix.
+  let overlap = (tcp-remote-ack - tcp-last-seq) & 0xFFFFFFFF
+  if overlap >= plen { return TCP-REACK }
+  let fresh = plen - overlap
+  if fresh > 4096 - tcp-rx-len { return 0 }
   if tcp-rx-buf == 0 { tcp-rx-buf = frame-alloc() }
   if tcp-rx-start != 0 {
     memmove(tcp-rx-buf, tcp-rx-buf + tcp-rx-start, tcp-rx-len)
     tcp-rx-start = 0
   }
-  memcpy(tcp-rx-buf + tcp-rx-len, tcp + doff, plen)
-  tcp-rx-len += plen
-  tcp-remote-ack = (tcp-remote-ack + plen) & 0xFFFFFFFF
-  return plen
+  memcpy(tcp-rx-buf + tcp-rx-len, tcp + doff + overlap, fresh)
+  tcp-rx-len += fresh
+  tcp-remote-ack = (tcp-remote-ack + fresh) & 0xFFFFFFFF
+  return fresh
 }
 
 // Return 1 if eth/ip/tcp SYN+ACK matches remote; fill tcp-last-seq/ack.
