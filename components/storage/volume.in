@@ -1133,11 +1133,22 @@ fn vol-spaciousfs-pwrite(path: Int, buf: Int, count: Int, offset: Int, remaining
   if remaining < count { remaining = count }
   if remaining > SF-MEM-DISK-SIZE - offset { return -1 }
   let ino = vol-sf-lookup-path(path)
+  let end = offset + count
   let needed = 0
+  let replace-table = 0
   if offset + remaining > SF-INLINE-MAX {
-    needed = vol-sf-file-blocks(offset + remaining)
+    let final-blocks = vol-sf-file-blocks(offset + remaining)
+    let chunk-blocks = vol-sf-file-blocks(end)
+    let current-blocks = 0
     if ino >= 0 && vol-sf-inode-is-inline(ino) == 0 {
-      needed = needed - vol-sf-file-blocks(load64(vol-sf-inode-addr(ino) + SF-IN-SIZE))
+      current-blocks = vol-sf-file-blocks(load64(vol-sf-inode-addr(ino) + SF-IN-SIZE))
+    }
+    needed = final-blocks - current-blocks
+    // A later RPC can grow a table first published by this write. Reserve one
+    // spare across all chunks before overwriting even the first byte.
+    if current-blocks > SF-INODE-DIRECT && chunk-blocks > current-blocks { replace-table = 1 }
+    if replace-table != 0 || (needed > 0 && final-blocks > chunk-blocks && offset + remaining > (SF-INODE-DIRECT + 1) * SF-BLOCK-SIZE) {
+      needed = needed + 1
     }
     if vol-sf-has-space(needed) == 0 { return -1 }
   }
@@ -1155,29 +1166,14 @@ fn vol-spaciousfs-pwrite(path: Int, buf: Int, count: Int, offset: Int, remaining
   if old-size < 0 || (load32(addr + SF-IN-INLINE) != 0 && old-size > SF-INLINE-MAX) {
     return -1
   }
-  let end = offset + count
-  if offset > old-size {
-    let hole-buf = alloc(SF-BLOCK-SIZE)
-    if hole-buf == 0 {
-      return -1
-    }
-    vol-sf-zero-block(hole-buf)
-    let pos = old-size
-    while pos < offset {
-      let chunk = offset - pos
-      if chunk > SF-BLOCK-SIZE {
-        chunk = SF-BLOCK-SIZE
-      }
-      let rc = vol-spaciousfs-pwrite(path, hole-buf, chunk, pos, chunk)
-      if rc < 0 {
-        return -1
-      }
-      pos = pos + chunk
-    }
-    old-size = load64(addr + SF-IN-SIZE)
-  }
+  let pos = offset
+  if pos > old-size { pos = old-size }
   if end <= SF-INLINE-MAX && (old-size == 0 || load32(addr + SF-IN-INLINE) != 0) {
     store32(addr + SF-IN-INLINE, 1)
+    while pos < offset {
+      store8(addr + SF-IN-DIRECT + pos, 0)
+      pos = pos + 1
+    }
     let i = 0
     while i < count {
       store8(addr + SF-IN-DIRECT + offset + i, load8(buf + i))
@@ -1190,9 +1186,20 @@ fn vol-spaciousfs-pwrite(path: Int, buf: Int, count: Int, offset: Int, remaining
     vol-sf-write-inode(ino)
     return count
   }
-  let n = 0
-  while n < count {
-    let pos = offset + n
+  // The old size must always see the old slots. The loader writes the new
+  // table and leaves first, then switches size and table in one inode write.
+  let old-table = 0
+  if replace-table != 0 {
+    let table = vol-sf-alloc-block()
+    if table < 0 { return -1 }
+    old-table = load64(addr + SF-IN-INDIRECT)
+    vol-sf-read-block(old-table, vol-sf-block-buf)
+    vol-sf-write-block(table, vol-sf-block-buf)
+    store64(addr + SF-IN-INDIRECT, table)
+  }
+  // Fill the gap in this same transaction, without recursively replacing
+  // the indirect table or reusing its original block before the flush.
+  while pos < end {
     let fbn = pos / SF-BLOCK-SIZE
     let bno = vol-sf-inode-block(ino, fbn)
     // A zero slot is unallocated. Block zero holds the superblock.
@@ -1220,17 +1227,21 @@ fn vol-spaciousfs-pwrite(path: Int, buf: Int, count: Int, offset: Int, remaining
     vol-sf-read-block(bno, vol-sf-block-buf)
     let off = pos & (SF-BLOCK-SIZE - 1)
     let chunk = SF-BLOCK-SIZE - off
-    let left = count - n
+    let left = end - pos
     if chunk > left {
       chunk = left
     }
     let i = 0
+    while i < chunk && pos + i < offset {
+      store8(vol-sf-block-buf + off + i, 0)
+      i = i + 1
+    }
     while i < chunk {
-      store8(vol-sf-block-buf + off + i, load8(buf + n + i))
+      store8(vol-sf-block-buf + off + i, load8(buf + (pos + i - offset)))
       i = i + 1
     }
     vol-sf-write-block(bno, vol-sf-block-buf)
-    n = n + chunk
+    pos = pos + chunk
   }
   if end > load64(addr + SF-IN-SIZE) {
     store64(addr + SF-IN-SIZE, end)
@@ -1238,6 +1249,7 @@ fn vol-spaciousfs-pwrite(path: Int, buf: Int, count: Int, offset: Int, remaining
   }
   store64(addr + SF-IN-MTIME, ticks)
   vol-sf-write-inode(ino)
+  if old-table != 0 { vol-sf-free-block(old-table) }
   return count
 }
 
