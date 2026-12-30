@@ -16,7 +16,10 @@ import subprocess
 import sys
 
 build = Path(sys.argv[1])
-guests = [('hello', 2, ['hello from user SCI'], 0x4849), ('uecho', 3, ['user echo SCI', '0000000000004543'], 0x4543)]
+guests = [
+    ('hello', 0x70000040, 2, ['hello from user SCI'], 0x4849),
+    ('uecho', 0x71000040, 3, ['user echo SCI', '0000000000004543'], 0x4543),
+]
 for linked, image, log in [(True, 'combined.bin', 'serial.log'), (False, 'no-library.bin', 'no-library.log')]:
     serial = build / log
     with serial.open('wb') as out:
@@ -35,9 +38,9 @@ for linked, image, log in [(True, 'combined.bin', 'serial.log'), (False, 'no-lib
     commands = [part.strip().splitlines() for part in session.split('space> ')[1:] if part.strip()]
     if [lines[0] for lines in commands] != ['hello', 'uecho', 'halt']:
         raise SystemExit(f'FAIL: unexpected command sequence in {serial}\n{session}')
-    for (name, count, output, status), lines in zip(guests, commands):
+    for (name, entry, count, output, status), lines in zip(guests, commands):
         reply = [line.strip() for line in lines[1:] if line.strip()]
-        expected = [r'SCI: manifest ok, caps 0x0000000000000001 entry 0x[0-9a-f]+']
+        expected = [f'SCI: manifest ok, caps 0x0000000000000001 entry 0x{entry:016x}']
         if linked:
             expected += [
                 r'SCI: domain 0x[0-9a-f]+, mapped 0x[0-9a-f]+ pages, cap check passed',
@@ -46,8 +49,8 @@ for linked, image, log in [(True, 'combined.bin', 'serial.log'), (False, 'no-lib
                 f'SCI: component returned status 0x{status:016x}',
             ]
         else:
-            # Refusal after mapping the domain is too late.
-            expected.append(r'SCI: DENIED unresolved import lib-[a-z-]+')
+            # Both guests call lib-write first. Refusal must precede domain mapping.
+            expected.append('SCI: DENIED unresolved import lib-write')
         if not re.fullmatch('\n'.join(expected), '\n'.join(reply)):
             raise SystemExit(f'FAIL: unexpected {name} response in {serial}\n{session}')
 PY
