@@ -1184,32 +1184,43 @@ def check_shells(args, short_tiles, pressure=0):
         shot("terminal-fetch")
         send_and_wait_frame(b"vro draft.txt\r", "modified=0 bytes=0")
         send_and_wait_frame(b"blue red blue", "modified=1 bytes=13")
-        key_frame("ctrl-f", "focus=Text Editor", "find-start")
-        send_and_wait_frame(b"blue", "modified=1 bytes=13")
 
         # Query edits don't change the document byte count. Wait for all four
         # highlighted cells above the glyphs, not an arbitrary frame of typing.
-        def find_hit(frame, start):
-            columns = [i for i in range(13) if frame.getpixel((984 + 10 * i, 135)) == (54, 85, 121)]
-            return columns == list(range(start, start + 4)) and frame.getpixel((979 + 10 * start, 154)) == accent
+        def find_frame(name, start, width, reference=None):
+            previous = None
+            observed = []
 
-        # Scanout copies rows in order. Don't compare a wrapped match against
-        # a partially painted reference, even if its first scanline is ready.
-        previous = None
+            def settled(frame):
+                nonlocal previous
+                columns = [i for i in range(13) if frame.getpixel((984 + 10 * i, 135)) == (54, 85, 121)]
+                carets = [i for i in range(14) if frame.getpixel((979 + 10 * i, 154)) == accent]
+                row = frame.region(978, 132, 200, 26)
+                state = (columns, carets, row == reference if reference is not None else None)
+                if not observed or observed[-1] != state:
+                    observed.append(state)
+                # Scanout copies rows in order. Don't compare a wrapped match against
+                # a partially painted reference, even if its first scanline is ready.
+                stable = row == previous
+                previous = row
+                return (stable and columns == list(range(start, start + width)) and carets == [start]
+                        and (reference is None or row == reference))
 
-        def first_settled(frame):
-            nonlocal previous
-            row = frame.region(978, 132, 200, 26) if find_hit(frame, 0) else None
-            settled = row is not None and row == previous
-            previous = row
-            return settled
+            try:
+                return shot(name, settled).region(978, 132, 200, 26)
+            except AssertionError as error:
+                raise AssertionError(f"{error}; observed (highlights, carets, matches reference): {observed}") from error
 
-        first = shot("find-first", first_settled).region(978, 132, 200, 26)
+        draft = find_frame("find-draft", 13, 0)
+        key_frame("ctrl-f", "modified=1 bytes=13", "find-start")
+        send_and_wait_frame(b"blue", "modified=1 bytes=13")
+        first = find_frame("find-first", 0, 4)
         mon_cmd(mon, "sendkey right")
-        shot("find-next", lambda f: find_hit(f, 9))
+        find_frame("find-next", 9, 4)
         mon_cmd(mon, "sendkey right")
-        shot("find-wrapped", lambda f: find_hit(f, 0) and f.region(978, 132, 200, 26) == first)
-        key_frame("esc", "modified=1 bytes=13", "find-dismissed")
+        find_frame("find-wrapped", 0, 4, first)
+        mon_cmd(mon, "sendkey esc")
+        find_frame("find-dismissed", 13, 0, draft)
         send_and_wait_frame(b"\x13", "modified=0 bytes=13")
         send_and_wait_frame(b"\x11", "desktop-sci: exited")
         expect("space> ", timeout=10)
