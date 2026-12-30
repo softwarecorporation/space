@@ -135,6 +135,10 @@ send_cmd ps "total processes:" || true
 send_cmd mem "heap used:" || true
 send_cmd ticks "timer ticks" || true
 send_cmd uptime " ticks)" || true
+if ! send_cmd det ' MATCH' || ! grep -q '^space: seed 42 run 1 sum 0x\([0-9a-f]\{16\}\) run 2 sum 0x\1 MATCH$' <<<"$reply"; then
+  echo "  FAIL: expected equal xorshift64 sums" >&2
+  fail=1
+fi
 if check_history; then
   echo "  ok: checkpoint versions, rollback count and fresh object ID"
 else
