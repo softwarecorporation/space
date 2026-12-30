@@ -50,12 +50,12 @@ if a.rust_zlib:
     source = 'import '+json.dumps(str(package/'reference.in'))+'\n'+source
     checksum = int.from_bytes(stream[-4:], 'big')
     expected.append('retained-contract: zlib stream ' + ' '.join(map(str, stream)))
-    expected.append(f'retained-contract: zlib header and trailer refusals, adler32 {checksum}')
+    expected.append(f'retained-contract: zlib header, extra bytes and trailer refusals, adler32 {checksum}')
     stores = '\n'.join(f'  store8(zbuf + {i}, {byte})' for i, byte in enumerate(stream))
     check = f'''  let zbuf = alloc({len(stream)})
 {stores}
   let reference = retained-zlib(port, zbuf, {len(stream)})
-  serial-write-cstr(port,"retained-contract: zlib header and trailer refusals, adler32 ")
+  serial-write-cstr(port,"retained-contract: zlib header, extra bytes and trailer refusals, adler32 ")
   serial-write-dec-wide(port,reference)
   serial-nl(port)
 ''' + check
@@ -170,6 +170,7 @@ with serial,guest,(out/'qemu.log').open('w') as qlog:
                 'stream_hex': stream.hex(), 'oracle_adler32': checksum,
                 'guest_adler32': int(transcript[1].split()[-1]),
                 'bad_header_rejected': True, 'bad_trailer_rejected': True,
+                'extra_bytes_rejected': True,
                 'source_sha256': {name: hashlib.sha256((package/name).read_bytes()).hexdigest()
                                   for name in ('reference.in', 'inauguration.package', 'src/lib.rs',
                                                'src/main.rs', 'Cargo.toml', 'Cargo.lock')},

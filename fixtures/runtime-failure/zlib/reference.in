@@ -18,5 +18,20 @@ fn retained-zlib(port: Int, buf: Int, size: Int) -> Int {
   let last = buf + size - 1
   store8(last, load8(last) ^ 1)
   if in_buffer_roundtrip_verify(buf, size, size) != 0 { panic("zlib trailer mismatch not detected") }
+  store8(last, load8(last) ^ 1)
+  // The same stream with one extra zero byte before its trailer.
+  let padded = alloc(size + 1)
+  let body = size - 4
+  let j = 0
+  while j < body {
+    store8(padded + j, load8(buf + j))
+    j = j + 1
+  }
+  store8(padded + body, 0)
+  while j < size {
+    store8(padded + j + 1, load8(buf + j))
+    j = j + 1
+  }
+  if in_buffer_roundtrip_verify(padded, size + 1, size + 1) != 4294967295 { panic("zlib extra bytes before trailer accepted") }
   return checksum
 }

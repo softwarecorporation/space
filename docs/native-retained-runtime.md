@@ -100,10 +100,16 @@ The harness embeds the stream and checks every byte echoed by the
 [guest](../fixtures/runtime-failure/zlib/reference.in) against the oracle.
 The [no_std verifier](../fixtures/runtime-failure/zlib/src/lib.rs) checks the
 zlib method, window size, dictionary flag and header check bits. It inflates
-the raw payload with `miniz_oxide` 0.8.9 into a fixed buffer, compares all 36
+the raw payload with `miniz_oxide` 0.8.9 into a fixed buffer and requires
+three results together: the final block completed, the inflater consumed
+every byte of the payload and it wrote exactly 36 bytes. It compares those
 bytes with the original and checks `adler2` 2.0.1 against the big-endian
 trailer. The guest must reject separate one-bit changes to the header and
-trailer before reporting Adler-32 `3876719695`.
+trailer, and one extra zero byte inserted before the trailer, before
+reporting Adler-32 `3876719695`. Without the consumption requirement the
+inflater stops at the final block and accepts the unread byte. The same
+cases run on the host with
+`cargo test --locked --manifest-path fixtures/runtime-failure/zlib/Cargo.toml`.
 
 The `--rust-checksum` check links `crc32fast` 1.5.0 into the test
 kernel with Cargo's default features disabled. Before the first cycle the
