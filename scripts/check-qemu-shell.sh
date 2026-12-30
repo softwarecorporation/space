@@ -130,6 +130,8 @@ check_history() {
 fail=0
 boot_shell
 send_cmd help "halt up/down=hist" || true
+# The unpacked kernel has no boot record for the standard-only guest.
+send_cmd inflate 'SCI: null load address' || fail=1
 send_cmd divcheck 'divcheck: zero divisor returned 1' || fail=1
 send_cmd ps "total processes:" || true
 send_cmd mem "heap used:" || true

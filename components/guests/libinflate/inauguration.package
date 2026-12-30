@@ -1,0 +1,10 @@
+name: libinflate
+version: 0.1.0
+entry: lib.inx
+dependencies:
+  inflate:
+    kind: rust
+    version: =0.1.0
+    source: path:.
+    build:
+      bytes-u32: word
