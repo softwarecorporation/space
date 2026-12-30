@@ -112,10 +112,9 @@ client_image = module.translate(
     json.loads((out / "client.component-metadata.json").read_text()),
 )
 image = kernel.read_bytes()
-# The standard kernel extends into the first page of the old input slot.
-# The single-service recovery command reads its independent fixture slot.
+# Retained launches copy the image into private frames, so the paired and
+# single-service sessions can start from the same input bytes above the client.
 for physical, limit, blob in [
-    (0x2d1000, 0x2e0000, input_image),
     (0x2e0000, 0x2f0000, client_image),
     (0x2f0000, 0x300000, input_image),
 ]:

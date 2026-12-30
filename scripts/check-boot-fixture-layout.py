@@ -40,16 +40,16 @@ else:raise AssertionError('old overlapping slot accepted')
 packed=stage_fixture(kernel,payload,0x2f0000)
 assert packed[0x1f0000:]==payload
 checks.append({'old_slot':'refused','new_slot':'passed','heap_unchanged':HEAP_BASE==0x300000})
-# The paired input proof must fit the client and an independent recovery image.
-kernel=bytes(0x1d01f8)
+# The standard kernel now overlaps the old duplicate input image. Retained
+# launches use the same source for the paired proof and single-service recovery.
+kernel=bytes(0x1d11f8)
 seat=b's'*0xf000
-try:stage_fixture(kernel,seat,0x2d0000)
+try:stage_fixture(kernel,seat,0x2d1000)
 except ValueError:pass
 else:raise AssertionError('input fixture overlaps the standard kernel')
-packed=stage_fixture(kernel,seat,0x2d1000)
-packed=stage_fixture(packed,b'client',0x2e0000)
+packed=stage_fixture(kernel,b'client',0x2e0000)
 packed=stage_fixture(packed,seat,0x2f0000)
-assert packed[0x1d1000:0x1e0000]==seat and packed[0x1e0000:0x1e0006]==b'client'
+assert packed[:len(kernel)]==kernel and packed[0x1e0000:0x1e0006]==b'client'
 assert packed[0x1f0000:]==seat and IMAGE_BASE+len(packed)<HEAP_BASE
 checks.append({'input_pair':'passed','old_input_slot':'refused'})
 (a.out/'report.json').write_text(json.dumps({'status':'passed','checks':checks},indent=2)+'\n')
