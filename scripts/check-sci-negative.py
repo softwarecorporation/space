@@ -25,6 +25,7 @@ mouse = (root / "components/devices/mouse.in").read_text()
 libc = (root / "components/core/libc.in").read_text()
 objects = (root / "components/core/object.in").read_text()
 instance = (root / "components/runtime-instance.in").read_text()
+image_view = (root / "components/runtime-image-view.in").read_text()
 validation = (root / "components/sci-validate.in").read_text().replace("package space.kernel", "")
 bindings = (root / "components/runtime-link-validation.in").read_text().replace("package space.kernel", "")
 
@@ -38,6 +39,7 @@ names = [
     "dyn-str-eq",
     "runtime-instance-new",
     "runtime-instance-dispose",
+    "runtime-instance-image-check-boot",
     "sci-image-acceptable",
     "dyn-resolve-idx",
     "dyn-ensure-tables",
@@ -57,7 +59,9 @@ names = [
 functions = [validation, bindings, mouse[mouse.index("var ps2-ring:"):mouse.index("fn ps2-capture(")]]
 for name in names:
     module = libc if name == "strcmp" else loader
-    if name.startswith("ps2-") or name == "runtime-instance-close-seat":
+    if name == "runtime-instance-image-check-boot":
+        module = image_view
+    elif name.startswith("ps2-") or name == "runtime-instance-close-seat":
         module = mouse
     elif name.startswith("runtime-instance-"):
         module = instance
@@ -391,6 +395,13 @@ fn main() -> Int {
   reset();
   write-v2(1, ENTRY, SIZE, 0, 320, 1, 320);
   store64(IMG + 320, 336); store64(IMG + 328, 16); // unresolved import
+  // A packed image is refused before any lifecycle allocation.
+  let before = heap;
+  if runtime-instance-image-valid(IMG, SIZE) != 1 { return 48; }
+  if sci-load(1, IMG) != -1 || enter-user-calls != 0 || active-caps() != 0 || active-comps != 0 || domain-creates != 0 { return 49; }
+  if domain-user-owned != 0 || cap-count != 0 || active-frames != 0 || heap != before { return 50; }
+  // The trusted raw-address path still unwinds after a failed bind.
+  boot-size = 0;
   if sci-load(1, IMG) != -1 || enter-user-calls != 0 || active-caps() != 0 || active-comps != 0 || domain-creates != 1 { return 33; }
   if domain-user-owned != 0 || cap-count != 0 || active-frames != 0 { return 41; }
 

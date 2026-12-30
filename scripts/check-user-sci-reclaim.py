@@ -10,7 +10,7 @@ import time
 
 build = Path(sys.argv[1])
 hello = bytearray((build / "user-hello.sci").read_bytes())
-# Keep the manifest valid and force a refusal after the guest tree is mapped.
+# Keep the manifest valid. The packed image is refused before a domain exists.
 count, table = struct.unpack_from("<QQ", hello, 48)
 assert count > 0
 name, = struct.unpack_from("<Q", hello, table + (count - 1) * 16)
@@ -82,11 +82,12 @@ try:
     for i in range(80):
         denied = prompt(b"hello")
         assert b"DENIED unresolved import !" in denied and b"registered component" not in denied, (i, denied)
+        assert b"SCI: domain" not in denied and b"SCI: bound" not in denied, (i, denied)
         restricted = prompt(b"sci")
         assert b"component returned status 0x0000000000000000" in restricted, (i, restricted)
         ran = prompt(b"uecho")
         assert b"user echo SCI" in ran and b"component returned status 0x0000000000004543" in ran, (i, ran)
-        for output in (denied, restricted, ran):
+        for output in (restricted, ran):
             assert b"SCI: domain " + domain + b"," in output, (i, output)
         for output in (restricted, ran):
             identity = int(re.search(rb"registered component object id (0x[0-9a-f]+)", output)[1], 16)
@@ -101,7 +102,7 @@ try:
     assert resources() == full
     assert b"cap OK" in prompt(b"cap")
     assert b"cap_mint failed" in prompt(b"uecho")
-    print("PASS: 80 failed binds, 80 denied CPL3 channel requests and 80 linked returns reused the last domain and grant with fresh IDs, unchanged graph and heap; full tables refused cleanly")
+    print("PASS: 80 refused binds, 80 denied CPL3 channel requests and 80 linked returns left the last domain and grant unchanged with fresh IDs, unchanged graph and heap; full tables refused cleanly")
 finally:
     vm.kill()
     vm.wait()
