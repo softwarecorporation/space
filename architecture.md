@@ -256,7 +256,7 @@ nanokernel:
 - **Memory domains** — SCI guests get exclusive CPL3 user page tables; kernel-linked services still clone the 4 GiB identity map at CPL0 (not a security boundary)
 - **SCI loader** — loads and validates external component images
 - **e1000 NIC driver** — MMIO register access, TX/RX rings, ARP, UDP
-- **Deterministic execution** — xorshift64 PRNG with seeded workloads
+- **Seeded repeatability check** — `det` compares two xorshift64 sums for seed 42. It does not test scheduling or system-wide determinism.
 - **NVMe storage** — PCIe NVMe controller driver with admin/I/O queues
 - **Flat filesystem** — superblock + file table + data area on NVMe disk
 - **Process abstraction** — process table with lifecycle (spawn, exit, wait, kill)

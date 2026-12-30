@@ -81,10 +81,13 @@ for m in "kernel root entered" \
          "uptime:" \
          "SpaceOS" \
          "kernel      Space nanokernel" \
-         "space: determinism test starting" \
-         "space: seed 42 run 1 sum 0x" \
+         "space: xorshift64 repeatability check" \
          "PCI devices on bus 0"; do
   if grep -qF "$m" "$SERIAL" 2>/dev/null; then echo "  ok: $m"
   else echo "  MISSING: $m" >&2; fail=1; fi
 done
+if ! grep -q '^space: seed 42 run 1 sum 0x\([0-9a-f]\{16\}\) run 2 sum 0x\1 MATCH[[:space:]]*$' "$SERIAL"; then
+  echo "  FAIL: expected equal xorshift64 sums" >&2
+  fail=1
+fi
 [ -z "${fail:-}" ] && { echo "PASS"; exit 0; } || { echo "FAIL" >&2; exit 1; }

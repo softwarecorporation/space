@@ -20,7 +20,7 @@ fn det-workload(seed: Int) -> Int {
 }
 
 fn run-determinism(port: Int) -> void {
-  serial-write-cstr(port, "space: determinism test starting")
+  serial-write-cstr(port, "space: xorshift64 repeatability check")
   serial-nl(port)
   let sum1 = det-workload(42)
   let sum2 = det-workload(42)
@@ -28,6 +28,11 @@ fn run-determinism(port: Int) -> void {
   serial-write-hex(port, sum1)
   serial-write-cstr(port, " run 2 sum 0x")
   serial-write-hex(port, sum2)
+  if sum1 == sum2 {
+    serial-write-cstr(port, " MATCH")
+  } else {
+    serial-write-cstr(port, " MISMATCH")
+  }
   serial-nl(port)
   return
 }
