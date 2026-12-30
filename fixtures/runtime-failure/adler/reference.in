@@ -1,0 +1,8 @@
+extern c fn in_buffer_adler2_adler32_slice(address: Int, capacity: Int, count: Int) -> Int;
+
+fn retained-adler32(buf: Int) -> Int {
+  store64(buf, 7);
+  store64(buf + 8, 11);
+  store64(buf + 16, 24);
+  return in_buffer_adler2_adler32_slice(buf, 24, 24);
+}
