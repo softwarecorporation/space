@@ -81,6 +81,7 @@ jobs:
         cmp /tmp/space-native-retained-ci/allocation.sci /tmp/space-native-retained-adler-ci/allocation.sci
         python3 scripts/check-sci-import-bounds.py --in "$IN_BIN"
         python3 scripts/check-sci-negative.py --in "$IN_BIN"
+        python3 scripts/check-sci-admission.py --in "$IN_BIN" --out /tmp/space-sci-admission-ci
         python3 scripts/check-component-graph.py --in "$IN_BIN"
         python3 scripts/check-sci-seat.py --in "$IN_BIN"
         KERNEL_BIN=/tmp/space-boot/kernel.bin python3 scripts/check-spdp-input.py --in "$IN_BIN" --build-dir /tmp/space-spdp-input-ci

@@ -53,10 +53,19 @@ fn checked-deny(port:Int,image:Int,structural:Int)->void {
  if sci-load-runtime-component(port,image,"checked-invalid",1,1,"6*7")!=-1 {panic("checked malformed SCI entered");}
  checked-stable();
 }
+fn checked-library-deny(port:Int,image:Int,copy:Int,bytes:Int)->void {
+ let library=lib-phys;let entry=lib-entry;let size=lib-size;let registered=lib-registered;
+ memcpy(copy,image,bytes);
+ if sci-register-library(port,image)!=-1 {panic("checked invalid provider registered");}
+ if memcmp(copy,image,bytes)!=0 {panic("checked refused provider patched");}
+ if lib-phys!=library || lib-entry!=entry || lib-size!=size || lib-registered!=registered {panic("checked provider readiness changed");}
+ checked-stable();
+}
 fn checked-admission(port:Int)->void {
  let image=boot-image-find(19);let bytes=runtime-instance-image-boot-size(image);
  if image==0 || bytes<=64 || runtime-instance-image-valid(image,bytes)!=1 {panic("checked valid artifact refused");}
  if sci-load-runtime-component(port,image,"checked-valid",1,1,0)!=CHECKED-EXPECTED {panic("checked valid app failed");}
+ let copy=alloc(bytes);
  checked-heap=heap-next;checked-free=free-list;checked-domains=domain-count;
  checked-caps=cap-count;checked-objects=obj-arena-next;checked-exports=dyn-count;
 '''
@@ -70,28 +79,32 @@ fn checked-admission(port:Int)->void {
  if count<2 {panic("checked import fixture requires two calls");}
  let first=load64(table+8);let byte=load8(image+64+first);
  store8(image+64+first,0xE9);checked-deny(port,image,1);store8(image+64+first,byte);
- let second=load64(table+24);store64(table+24,first);checked-deny(port,image,1);store64(table+24,second);
+ let second=load64(table+24);store64(table+24,first);checked-deny(port,image,1);
+ checked-library-deny(port,image,copy,bytes);store64(table+24,second);
  // A final unresolved name must refuse without allocating even a temporary
  // lifecycle, or patching/mapping earlier imports.
  let name=image+load64(table+(count - 1)*16);byte=load8(name);
  store8(name,63);
  if boot-image-find(19)!=image {panic("checked unresolved image lost structural admission");}
- checked-deny(port,image,0);store8(name,byte);
+ checked-deny(port,image,0);checked-library-deny(port,image,copy,bytes);store8(name,byte);
  let index=dyn-resolve-idx(image+load64(table+(count - 1)*16));
  if index<0 {panic("checked real import not restored");}
  let target=load64(dyn-fn-tab+index*8);let site=load64(table+(count - 1)*16+8);
  store64(dyn-fn-tab+index*8,load64(image+16)+site+5+2147483648);
- checked-deny(port,image,0);store64(dyn-fn-tab+index*8,target);
- // A valid importing image is not a self-contained shared provider.
- let library=lib-phys;let entry=lib-entry;let size=lib-size;let registered=lib-registered;
- if sci-register-library(port,image)!=-1 {panic("checked importing provider registered");}
- if lib-phys!=library || lib-entry!=entry || lib-size!=size || lib-registered!=registered {panic("checked provider readiness changed");}
- checked-stable();
+ checked-deny(port,image,0);checked-library-deny(port,image,copy,bytes);store64(dyn-fn-tab+index*8,target);
  if posix-exec-image(port,image,bytes - 1,"/checked")!=LINUX-ENOEXEC {panic("checked file extent ignored");}
  checked-stable();
  if boot-image-find(19)!=image || runtime-instance-image-ready(image,bytes,1)!=1 {panic("checked image not restored");}
  if sci-load-runtime-component(port,image,"checked-recovery",1,1,0)!=CHECKED-EXPECTED {panic("checked recovery failed");}
  checked-stable();
+ if sci-register-library(port,image)!=0 || lib-phys!=image || dyn-count!=checked-exports+load64(image+32) || domain-count!=checked-domains {panic("checked importing library refused");}
+ let i=0;
+ while i<count {
+  let rec=table+i*16;let offset=load64(rec+8);
+  let expected=load64(dyn-fn-tab+dyn-resolve-idx(image+load64(rec))*8) - load64(image+16) - offset - 5;
+  if (load32(image+65+offset)&0xffffffff)!=(expected&0xffffffff) {panic("checked library import not patched");}
+  i=i+1;
+ }
  serial-write-cstr(port,"sci-admission: structural bounds import preflight provider refusal and recovery PASS");serial-nl(port);
  outb(0xf4,0x10);
 }
@@ -121,10 +134,13 @@ fn checked-admission(port:Int)->void {
     text = (out / 'serial.log').read_text()
     assert result.returncode == 33 and 'refusal and recovery PASS' in text, text
     report.update(status='passed', actual_structural_denials=14, actual_import_denials=2,
-                  importing_provider_refused=True, truncated_file_refused=True, valid_app_runs=2,
+                  library_denials=3, importing_provider_bound=True, truncated_file_refused=True, valid_app_runs=2,
                   command=command, kernel_sha256=hashlib.sha256((out / 'kernel.bin').read_bytes()).hexdigest())
-    print('PASS actual SCI bounds/import/provider admission before allocation; real sysinfo recovery')
+    print('PASS SCI admission: 14 structural and 2 binding denials, 3 library denials, library binding and sysinfo recovery')
 except Exception as error:
+    for log in ('build.log', 'compile.log', 'pack.log', 'serial.log'):
+        if (out / log).exists():
+            print((out / log).read_text(errors='replace')[-1500:])
     report.update(status='failed', error=str(error))
     raise
 finally:

@@ -45,6 +45,7 @@ names = [
     "dyn-ensure-tables",
     "dyn-add",
     "dyn-map-provider",
+    "dyn-map-image",
     "sci-v2-table-valid",
     "sci-v2-name-valid",
     "sci-v2-exports-valid",
@@ -111,6 +112,8 @@ var dyn-fn-tab: Int = 0;
 var dyn-prov-phys: Int = 0;
 var dyn-prov-base: Int = 0;
 var dyn-prov-size: Int = 0;
+var dyn-library: Int = 0;
+var dyn-library-scratch: Int = 0;
 var dyn-count: Int = 0;
 var dyn-capacity: Int = 0;
 var lib-phys: Int = 0;

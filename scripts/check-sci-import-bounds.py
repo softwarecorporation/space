@@ -22,7 +22,7 @@ loader = (root / 'components/runtime/sci-loader.in').read_text()
 bindings = (root / 'components/runtime-link-validation.in').read_text().replace('package space.kernel', '')
 libc = (root / 'components/core/libc.in').read_text()
 names = ['strcmp', 'dyn-str-eq', 'dyn-resolve-idx', 'dyn-ensure-tables', 'dyn-add', 'dyn-map-provider',
-         'dyn-register-image-exports', 'sci-bind-imports']
+         'dyn-map-image', 'dyn-register-image-exports', 'sci-bind-imports']
 names += [n for n in ('sci-v2-table-valid', 'sci-v2-name-valid', 'sci-v2-exports-valid')
           if 'fn ' + n + '(' in loader]
 functions = []
@@ -53,6 +53,8 @@ var dyn-fn-tab:Int=0;
 var dyn-prov-phys:Int=0;
 var dyn-prov-base:Int=0;
 var dyn-prov-size:Int=0;
+var dyn-library:Int=0;
+var dyn-library-scratch:Int=0;
 var dyn-count:Int=0;
 var dyn-capacity:Int=0;
 var heap:Int=8192;
