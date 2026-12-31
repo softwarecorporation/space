@@ -56,7 +56,7 @@ for linked, image, log in [(True, 'combined.bin', 'serial.log'), (False, 'no-lib
 PY
 
 # A boot-table guest ends at its first INT80 or SYSCALL, and that result becomes
-# its exit status. One raw guest per syscall it is not granted; three per image.
+# its exit status. One raw guest per refused syscall; three per image.
 python3 - "$BUILD_DIR" "$SCRIPT_DIR/pack-sci-image.py" <<'PY'
 from pathlib import Path
 import re
@@ -74,15 +74,17 @@ def syscall(number, arg1=0, arg2=0, arg3=0, trap=b'\xcd\x80'):
 def guest(caps, code):
     return struct.pack('<4Q', 0x5343490000000001, caps, 0x40000020, 32 + len(code)) + code
 
-# Serial needs capability 1; channels need 8, which no guest can declare. Mint,
-# revoke and unknown numbers are never served, and write refuses any buffer
-# outside the shared page. Each entry is (name, image, kernel lines, status).
+# A guest without serial lacks capability 1. Send, receive and close refuse a
+# channel the guest does not own, whatever its capabilities, and a one-shot
+# guest never owns one. Mint, revoke and unknown numbers are never served, and
+# write refuses any buffer outside the shared page. Each entry is
+# (name, image, kernel lines, status).
 images = [
     [('write without serial', guest(0, syscall(0, 1, 0x70000000, 4)), [], REFUSED),
      ('read without serial', guest(0, syscall(1, 0, 0x70000000, 4)), [], REFUSED),
-     ('send without graph', guest(1, syscall(6, 1, 0, 0, b'\x0f\x05')), [], REFUSED)],
-    [('receive without graph', guest(1, syscall(7, 1)), [], REFUSED),
-     ('close without graph', guest(1, syscall(8, 1)), [], REFUSED),
+     ('send to an unowned channel', guest(1, syscall(6, 1, 0, 0, b'\x0f\x05')), [], REFUSED)],
+    [('receive from an unowned channel', guest(1, syscall(7, 1)), [], REFUSED),
+     ('close an unowned channel', guest(1, syscall(8, 1)), [], REFUSED),
      ('mint', guest(1, syscall(9, 0, 0)), [], REFUSED)],
     [('revoke', guest(1, syscall(10, 0)), [], REFUSED),
      ('unknown number', guest(1, syscall(0x7f)), ['space: unknown syscall 0x000000000000007f'], REFUSED),
@@ -122,5 +124,5 @@ for index, probes in enumerate(images):
 PY
 
 echo "PASS: hello and uecho ran with libspace and refused missing imports before domain mapping"
-echo "PASS: nine syscalls a boot-table guest is not granted each returned their documented refusal"
+echo "PASS: nine syscalls a boot-table guest cannot use each returned their documented refusal"
 python3 "$SCRIPT_DIR/check-user-sci-reclaim.py" "$BUILD_DIR"
