@@ -40,6 +40,8 @@ else
   if [ ! -f "${IN:-}" ] || [ ! -x "${IN:-}" ]; then
     refuse "no usable kernel or compiler: KERNEL_BIN is unset and IN is '${IN:-unset}', which is not an executable regular file"
   fi
+  # Execute the file we checked, even if a namesake is on PATH.
+  if [[ $IN != */* ]]; then IN="./$IN"; fi
 fi
 
 BUILD_DIR="${BUILD_DIR:-/tmp/space-audit-fixes}"

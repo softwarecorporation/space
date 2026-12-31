@@ -208,15 +208,15 @@ def main() -> int:
     # The gate once built a compiler in whatever checkout it was pointed at.
     # A directory passes the executable test, so that case is checked too.
     with tempfile.TemporaryDirectory() as empty:
+        gate = ["bash", str(ROOT / "scripts/check-audit-fixes.sh")]
+        env = {key: value for key, value in os.environ.items() if key not in ("IN", "KERNEL_BIN")}
+        env["INAUGURATION_DIR"] = empty
+        env["BUILD_DIR"] = str(Path(empty) / "build")
         for label, given in (("no kernel or compiler", {}), ("a directory as IN", {"IN": empty}),
                              ("a directory as KERNEL_BIN", {"KERNEL_BIN": empty})):
-            env = {key: value for key, value in os.environ.items() if key not in ("IN", "KERNEL_BIN")}
-            env.update(given)
-            env["INAUGURATION_DIR"] = empty
-            env["BUILD_DIR"] = str(Path(empty) / "build")
             refused = subprocess.run(
-                ["bash", str(ROOT / "scripts/check-audit-fixes.sh")],
-                env=env,
+                gate,
+                env={**env, **given},
                 capture_output=True,
                 text=True,
                 timeout=30,
@@ -229,6 +229,18 @@ def main() -> int:
                 and not (Path(empty) / "build").exists()
                 and not (Path(empty) / "in-cli").exists(),
             )
+
+        compiler = Path(empty) / "compiler"
+        compiler.write_text("#!/bin/sh\nexit 42\n")
+        compiler.chmod(0o700)
+        invoked = subprocess.run(
+            gate,
+            cwd=empty,
+            env={**env, "IN": compiler.name, "NASM": "true", "PATH": os.defpath},
+            capture_output=True,
+            timeout=30,
+        )
+        check("a bare IN runs the validated local compiler without a PATH lookup", invoked.returncode == 42)
 
     print(f"\n=== Results: {passed} passed, {failed} failed ===")
     if failed:
