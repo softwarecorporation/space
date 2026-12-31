@@ -79,6 +79,9 @@ def guest(caps, code):
 # guest never owns one. Mint, revoke and unknown numbers are never served, and
 # write refuses any buffer outside the shared page. A boot-table guest has no
 # shared page mapped, so write and read are refused even with serial declared.
+# The kernel also runs the guest in slot 1 once during boot, so that slot must hold
+# a refusal that returns at once. A caller with a page mapped is checked by
+# scripts/check-user-sci-shared-page.py.
 # Each entry is (name, image, kernel lines, status).
 images = [
     [('write without serial', guest(0, syscall(0, 1, 0x70000000, 4)), [], REFUSED),

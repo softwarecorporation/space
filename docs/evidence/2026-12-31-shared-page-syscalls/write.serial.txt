@@ -1,0 +1,34 @@
+space: kernel root entered (Space 0.1.0)
+space: preemption ended; worker A iters 0x000000000000d69b worker B iters 0x000000000000eedc
+  SCI: manifest ok, caps 0x0000000000000001 entry 0x0000000040000020
+  SCI: domain 0x0000000000000001, mapped 0x0000000000000001 pages, cap check passed
+  SCI: registered component object id 0x0000000000000007
+  SCI: component returned status 0xffffffffffffffff
+  SCI: kernel exports registered: 1292
+  nvme: no NVMe controller found (class 0x010802)
+  storage: component failed to become ready
+usb: no xHCI controller on PCI
+  SCI debug: magic=0x5343490000000001 req=0x0000000000000001 entry=0x0000000040000020 size=0x0000000000000028
+  SCI: loading test.sci, size 0x0000000000000028
+space: sys_exit(code=0x0000000000000042) from thread 0x0000000000000000
+  SCI: guest test.sci returned status 0x0000000000000042
+test_sci_loader: PASS
+
+space interactive shell -- type 'help'
+space> sci
+  SCI: manifest ok, caps 0x0000000000000001 entry 0x0000000040000020
+  SCI: domain 0x0000000000000005, mapped 0x0000000000000001 pages, cap check passed
+  SCI: registered component object id 0x000000000000000d
+  SCI: component returned status 0xffffffffffffffff
+space> hello
+  SCI: manifest ok, caps 0x0000000000000001 entry 0x0000000040000020
+  SCI: domain 0x0000000000000005, mapped 0x0000000000000001 pages, cap check passed
+  SCI: registered component object id 0x000000000000000e
+ABCD  SCI: component returned status 0x0000000000000004
+space> uecho
+  SCI: manifest ok, caps 0x0000000000000001 entry 0x0000000040000020
+  SCI: domain 0x0000000000000005, mapped 0x0000000000000001 pages, cap check passed
+  SCI: registered component object id 0x000000000000000f
+  SCI: component returned status 0xffffffffffffffff
+space> halt
+  halting on request
