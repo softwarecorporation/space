@@ -1,7 +1,7 @@
 #![no_std]
 
 /// Decode Base64 text that encodes one 32-bit integer: four bytes in big-endian
-/// order, written as eight characters and one `=`. The wrapper calls the
+/// order, written as eight characters ending in `==`. The wrapper calls the
 /// decoder crate for each half. `u32::MAX` reports text of any other shape,
 /// so that value cannot be told apart from an error.
 // Keep the wrapper a function of its own, so that the call to the decoder
