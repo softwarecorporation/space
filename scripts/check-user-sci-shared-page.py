@@ -97,9 +97,11 @@ def boot(packed, feed):
                            '-device', 'isa-debug-exit,iobase=0xf4', '-display', 'none', '-serial', 'stdio'],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     received = bytearray()
+    ended = False
     try:
         def read_output(seconds, marker):
             """Read until the marker appears, the emulator ends or the time is up."""
+            nonlocal ended
             deadline = time.monotonic() + seconds
             start = len(received)
             while marker is None or marker not in received[start:]:
@@ -108,6 +110,7 @@ def boot(packed, feed):
                     break
                 block = os.read(vm.stdout.fileno(), 65536)
                 if not block:
+                    ended = True
                     break
                 received.extend(block)
             return marker is not None and marker in received[start:]
@@ -117,8 +120,11 @@ def boot(packed, feed):
         vm.stdin.flush()
         if not read_output(30, b'  halting on request\n'):
             raise SystemExit(f'the shell did not halt\n{ascii(bytes(received[-500:]))}')
-        # Output after the halt line belongs to the transcript, so read to the end.
+        # Output after the halt line belongs to the transcript, so read until the
+        # emulator ends. Reaching the time limit means some of it may be missing.
         read_output(20, None)
+        if not ended:
+            raise SystemExit(f'the emulator did not end within 20 seconds of the halt line\n{ascii(bytes(received[-500:]))}')
         try:
             status = vm.wait(timeout=5)
         except subprocess.TimeoutExpired:
