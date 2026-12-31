@@ -31,6 +31,11 @@ fn sys-write(fd: Int, buf: Int, len: Int) -> Int {
     return -1
   }
   if domain-current != 0 {
+    // The kernel reaches the page through its own mapping. A caller whose
+    // domain has none would read or write a page it does not own.
+    if domain-page-flags(domain-current, COMP-SHARED-VIRT) == 0 {
+      return -1
+    }
     // Offset math cannot wrap: buf >= COMP-SHARED-VIRT and len <= 4096 keep
     // the whole [buf, buf+len) window inside the 4096-byte shared page.
     let off = buf - COMP-SHARED-VIRT
@@ -60,6 +65,11 @@ fn sys-read(fd: Int, buf: Int, len: Int) -> Int {
     return -1
   }
   if domain-current != 0 {
+    // The kernel reaches the page through its own mapping. A caller whose
+    // domain has none would read or write a page it does not own.
+    if domain-page-flags(domain-current, COMP-SHARED-VIRT) == 0 {
+      return -1
+    }
     // Offset math cannot wrap: buf >= COMP-SHARED-VIRT and len <= 4096 keep
     // the whole [buf, buf+len) window inside the 4096-byte shared page.
     let off = buf - COMP-SHARED-VIRT

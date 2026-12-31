@@ -149,7 +149,8 @@ def run_qemu_checks(image: pathlib.Path, out_dir: pathlib.Path, qemu: str):
         readme = b"Space interaction fixture"
         for name, data in ((b"README.md", readme), (b"alpha.txt", b"hello"), (b"zebra.txt", b"world")):
             out = send_wait(b"write " + name + b" " + data + b"\n", "space> ")
-            assert "written" in out, out
+            if "written" not in out:
+                raise AssertionError('write not confirmed', out)
         editor_marker = f"focus=Text Editor ws=0 placement=0 modified=0 bytes={len(readme)} "
 
         # --- 1. ORBIT DESKTOP ---
@@ -187,9 +188,11 @@ def run_qemu_checks(image: pathlib.Path, out_dir: pathlib.Path, qemu: str):
         shot_until(lambda f: f.region(*ro_box) != idle_ro, "orbit-clocks-spc-run")
         key_wait("spc", "focus=Clocks")
         paused_ro = snap().region(*ro_box)
-        assert paused_ro != idle_ro
+        if paused_ro == idle_ro:
+            raise AssertionError('paused and idle frames are identical')
         shells.mon_cmd(mon, "sendkey esc")
-        assert snap().region(*ro_box) == paused_ro, "Escape reset stopwatch"
+        if snap().region(*ro_box) != paused_ro:
+            raise AssertionError("Escape reset stopwatch")
         send_wait(b"r", "focus=Clocks")
         reset = shot_until(lambda f: f.region(*ro_box) == idle_ro, "orbit-clocks-r-reset")
 
@@ -219,7 +222,8 @@ def run_qemu_checks(image: pathlib.Path, out_dir: pathlib.Path, qemu: str):
         move(1494, 650)
         mouse("mouse_button 1", "focus=Calculator")
         mouse("mouse_button 0")
-        assert snap().region(1400, 495, 360, 120) == calc_before, "gap click altered Calculator"
+        if snap().region(1400, 495, 360, 120) != calc_before:
+            raise AssertionError("gap click altered Calculator")
 
         # Overview Escape dismissal.
         send_wait(b"\x0f", "ov=1")
@@ -227,8 +231,10 @@ def run_qemu_checks(image: pathlib.Path, out_dir: pathlib.Path, qemu: str):
         send_wait(b"\x11", "desktop-sci: exited")
         console.expect("space> ", timeout=10.0)
         session = irq_trace.read_bytes()[boot_trace_size:]
-        assert b"pic_interrupt irq 1 intno 33" in session, "no PS/2 keyboard IRQ"
-        assert b"pic_interrupt irq 12 intno 44" in session, "no PS/2 mouse IRQ"
+        if b"pic_interrupt irq 1 intno 33" not in session:
+            raise AssertionError("no PS/2 keyboard IRQ")
+        if b"pic_interrupt irq 12 intno 44" not in session:
+            raise AssertionError("no PS/2 mouse IRQ")
         print("PASS: Orbit QEMU interaction checks (Home/End, double-click, Clocks/Calendar/Radix parity, Calc gap-reject, drag, Escape)")
 
         # --- 2. ALPENGLOWED DESKTOP ---
@@ -273,7 +279,8 @@ def run_qemu_checks(image: pathlib.Path, out_dir: pathlib.Path, qemu: str):
         console.expect("space> ", timeout=10.0)
         out = send_wait(b"cat tasks.txt\n", "space> ")
         clean = out.replace("\r", "")
-        assert "[ ] one\n" in clean and "[ ] two\n" in clean and "[x] three\n" in clean, clean
+        if not ("[ ] one\n" in clean and "[ ] two\n" in clean and "[x] three\n" in clean):
+            raise AssertionError('unexpected task list', clean)
         print("PASS: Alpenglowed QEMU interaction checks (Escape bar, Files Home/End+Enter, Clocks Enter/r parity, Tasks draft+Home/End+toggle)")
 
         serial.close()
@@ -302,10 +309,12 @@ def check_virtio_keyboard(image, out, qemu):
         try:
             deadline = time.monotonic() + 10
             while not path.exists():
-                assert proc.poll() is None and time.monotonic() < deadline
+                if not (proc.poll() is None and time.monotonic() < deadline):
+                    raise AssertionError('QEMU exited or timed out before its greeting')
                 time.sleep(.05)
             serial.connect(str(path))
-            assert 'QMP' in json.loads(proc.stdout.readline())
+            if 'QMP' not in json.loads(proc.stdout.readline()):
+                raise AssertionError('missing QMP greeting')
             console = shells.DesktopConsole(serial)
 
             def command(name, **args):
@@ -314,7 +323,8 @@ def check_virtio_keyboard(image, out, qemu):
                 while True:
                     reply = json.loads(proc.stdout.readline())
                     if 'event' not in reply:
-                        assert 'return' in reply, reply
+                        if 'return' not in reply:
+                            raise AssertionError('QMP command failed', reply)
                         return
 
             def batch(events, marker):
@@ -327,7 +337,8 @@ def check_virtio_keyboard(image, out, qemu):
             for mode in ('gnome-overview', 'alpenglowed'):
                 serial.sendall(f'desktop {mode}\n'.encode())
                 log = console.expect_line('desktop-sci: frame ready')
-                assert 'virtio keyboard ready' in log, log
+                if 'virtio keyboard ready' not in log:
+                    raise AssertionError('virtio keyboard not ready', log)
                 # Release Ctrl at event 17. A stuck Ctrl turns the final q into Quit.
                 packet = [('ctrl', True)] + [(k, d) for k in '1234567' for d in (True, False)]
                 packet += [('8', True), ('ctrl', False), ('8', False), ('q', True), ('q', False)]

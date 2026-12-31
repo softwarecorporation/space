@@ -73,12 +73,22 @@ jobs:
         "$IN_BIN" build --path fixtures/runtime-failure/checksum --out /tmp/space-checksum-ci
         /tmp/space-checksum-ci
         rustup target add x86_64-unknown-none
+        cargo test --locked --manifest-path fixtures/runtime-failure/zlib/Cargo.toml
+        python3 scripts/check-native-retained.py --in "$IN_BIN" --rust-zlib --out /tmp/space-native-retained-zlib-ci
+        cmp /tmp/space-native-retained-ci/counter.sci /tmp/space-native-retained-zlib-ci/counter.sci
+        cmp /tmp/space-native-retained-ci/allocation.sci /tmp/space-native-retained-zlib-ci/allocation.sci
         python3 scripts/check-native-retained.py --in "$IN_BIN" --rust-checksum --out /tmp/space-native-retained-rust-ci
         cmp /tmp/space-native-retained-ci/counter.sci /tmp/space-native-retained-rust-ci/counter.sci
         cmp /tmp/space-native-retained-ci/allocation.sci /tmp/space-native-retained-rust-ci/allocation.sci
+        python3 scripts/check-native-retained.py --in "$IN_BIN" --rust-inflate --out /tmp/space-native-retained-inflate-ci
+        cmp /tmp/space-native-retained-ci/counter.sci /tmp/space-native-retained-inflate-ci/counter.sci
+        cmp /tmp/space-native-retained-ci/allocation.sci /tmp/space-native-retained-inflate-ci/allocation.sci
         python3 scripts/check-native-retained.py --in "$IN_BIN" --rust-adler --out /tmp/space-native-retained-adler-ci
         cmp /tmp/space-native-retained-ci/counter.sci /tmp/space-native-retained-adler-ci/counter.sci
         cmp /tmp/space-native-retained-ci/allocation.sci /tmp/space-native-retained-adler-ci/allocation.sci
+        python3 scripts/check-native-retained.py --in "$IN_BIN" --rust-murmur --out /tmp/space-native-retained-murmur-ci
+        cmp /tmp/space-native-retained-ci/counter.sci /tmp/space-native-retained-murmur-ci/counter.sci
+        cmp /tmp/space-native-retained-ci/allocation.sci /tmp/space-native-retained-murmur-ci/allocation.sci
         python3 scripts/check-sci-import-bounds.py --in "$IN_BIN"
         python3 scripts/check-sci-negative.py --in "$IN_BIN"
         python3 scripts/check-component-graph.py --in "$IN_BIN"

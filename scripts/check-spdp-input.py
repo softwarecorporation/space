@@ -51,7 +51,8 @@ with (out / "kernel.bin.log").open("w") as log:
         ["bash", root / "scripts/select-kernel.sh", out],
         env={**os.environ, "IN": str(compiler)}, stderr=log, text=True, timeout=180,
     ).strip())
-assert kernel.is_file(), (out / "kernel.bin.log").read_text()
+if not kernel.is_file():
+    raise AssertionError('kernel build failed', (out / "kernel.bin.log").read_text())
 for source, entry, extra, output in [
     (
         "components/devices/input.in",
@@ -88,19 +89,23 @@ for source, entry, extra, output in [
             check=True,
             timeout=180,
         )
-    assert (out / output).is_file(), (out / (output + ".log")).read_text()
+    if not (out / output).is_file():
+        raise AssertionError('SCI build failed', (out / (output + ".log")).read_text())
 metadata = json.loads((out / "input.component-metadata.json").read_text())
-assert (
+if not (
     metadata["component"] == "space.input/Input"
     and metadata["entry"] == "input-poll-entry"
     and metadata["target"] == "x86_64-unknown-none"
-)
-assert [
+):
+    raise AssertionError('unexpected input component identity, entry or target')
+if [
     (c["name"], c["capability_type"], c["args"])
     for c in metadata["capabilities_required"]
-] == [("serial", "DebugConsole", ["write"]), ("input", "InputDevice", ["publish"])]
+] != [("serial", "DebugConsole", ["write"]), ("input", "InputDevice", ["publish"])]:
+    raise AssertionError('unexpected input capabilities')
 input_image = (out / "input.sci").read_bytes()
-assert struct.unpack_from("<Q", input_image, 8)[0] == 3
+if struct.unpack_from("<Q", input_image, 8)[0] != 3:
+    raise AssertionError('expected raw input grants mask 3')
 spec = importlib.util.spec_from_file_location(
     "space_spdp_pack", root / "scripts/pack-spdp-sci.py"
 )
@@ -118,9 +123,10 @@ for physical, limit, blob in [
     (0x2e0000, 0x2f0000, client_image),
     (0x2f0000, 0x300000, input_image),
 ]:
-    assert physical + len(blob) <= limit and physical + len(blob) < 0x300000, (
+    if not (physical + len(blob) <= limit and physical + len(blob) < 0x300000):
+        raise AssertionError('fixture exceeds physical range', (
         hex(physical), len(blob), hex(limit)
-    )
+    ))
     image = stage_fixture(image, blob, physical)
 (out / "combined.bin").write_bytes(image)
 serial_path, monitor_path = out / "serial.sock", out / "monitor.sock"
@@ -180,7 +186,8 @@ with (out / "qemu.log").open("w") as log:
                 except socket.timeout:
                     pass
             (out / "serial.log").write_bytes(data)
-            assert marker.encode() in data[start:], data[-3000:]
+            if marker.encode() not in data[start:]:
+                raise AssertionError('missing serial marker', data[-3000:])
 
         def command(text):
             start = len(data)
@@ -192,7 +199,8 @@ with (out / "qemu.log").open("w") as log:
         # Keep only the two slots needed by the suspended input/client pair.
         caps = int(re.search(rb"caps (0x[0-9a-f]+)", command(b"status"))[1], 16)
         for _ in range(62 - caps):
-            assert b"cap OK" in command(b"cap")
+            if b"cap OK" not in command(b"cap"):
+                raise AssertionError('capability check failed')
         for _ in range(62):
             if b"total 0x000000000000003e" in command(b"domain"):
                 break
@@ -201,12 +209,14 @@ with (out / "qemu.log").open("w") as log:
         # Exercise a pre-split root mapping. A shallow clone must not free
         # the root's borrowed PT when its own tables are recycled.
         mapped = command(b"map")
-        assert b"readback 0x00000000cafebabe" in mapped, mapped
+        if b"readback 0x00000000cafebabe" not in mapped:
+            raise AssertionError('incorrect map readback', mapped)
         initial_graph = command(b"snapshot")
         initial_status = command(b"status")
         version = int(re.search(rb"checkpoint version (0x[0-9a-f]+)", initial_graph)[1], 16)
         objects = int(re.search(rb"objects (0x[0-9a-f]+)", initial_status)[1], 16)
-        assert b"caps 0x000000000000003e" in initial_status, initial_status
+        if b"caps 0x000000000000003e" not in initial_status:
+            raise AssertionError('unexpected initial capabilities', initial_status)
 
         def check_resources(attempts):
             # The first pair establishes the private record/grant pools. Every
@@ -217,8 +227,10 @@ with (out / "qemu.log").open("w") as log:
             status = status.replace(b"caps 0x000000000000003e", b"caps 0x0000000000000040")
             graph = re.sub(rb"objects 0x[0-9a-f]+", expected, initial_graph)
             graph = re.sub(rb"checkpoint version 0x[0-9a-f]+", f"checkpoint version 0x{version + 1:016x}".encode(), graph)
-            assert command(b"status") == status, data[-600:]
-            assert command(b"snapshot") == graph, data[-600:]
+            if command(b"status") != status:
+                raise AssertionError('seat changed status', data[-600:])
+            if command(b"snapshot") != graph:
+                raise AssertionError('seat changed graph', data[-600:])
 
         serial.sendall(b"input app\n")
         wait("seat: two SCI endpoints ready")
@@ -233,7 +245,8 @@ with (out / "qemu.log").open("w") as log:
             ) and time.monotonic() < deadline:
                 time.sleep(0.05)
             header = path.read_bytes().split(b"\n", 3)
-            assert header[:3] == [b"P6", b"1920 1080", b"255"]
+            if header[:3] != [b"P6", b"1920 1080", b"255"]:
+                raise AssertionError('unexpected 1920x1080 PPM header')
             data = header[3]
             for y in range(80, 96):
                 for x in range(40, 104):
@@ -244,15 +257,17 @@ with (out / "qemu.log").open("w") as log:
                         color = bytes((255, 0, 0)) if x < 60 else bytes((0, 255, 0))
                     if phase == "b":
                         color = bytes((0, 0, 255)) if x < 60 else bytes((255, 255, 0))
-                    assert data[(y * 1920 + x) * 3 : (y * 1920 + x) * 3 + 3] == color, (
+                    if data[(y * 1920 + x) * 3 : (y * 1920 + x) * 3 + 3] != color:
+                        raise AssertionError('unexpected client pixel', (
                         phase,
                         x,
                         y,
-                    )
+                    ))
             for x, y in [(39, 80), (104, 80), (40, 79), (40, 96)]:
-                assert data[(y * 1920 + x) * 3 : (y * 1920 + x) * 3 + 3] == bytes(
+                if data[(y * 1920 + x) * 3 : (y * 1920 + x) * 3 + 3] != bytes(
                     (0, 0, 128)
-                ), (phase, "bounds", x, y)
+                ):
+                    raise AssertionError('unexpected background pixel', (phase, "bounds", x, y))
 
         pixels("initial")
         for key, code in [("a", 97), ("b", 98)]:
@@ -268,19 +283,25 @@ with (out / "qemu.log").open("w") as log:
         wait("seat: two renders and one close, stable endpoints/counters PASS", start)
         time.sleep(0.3)
         pixels("closed")
-        assert data.count(b"seat: Escape close blue, app retired, no replay PASS") == 1
-        assert data.count(b"seat: client pixels updated for key 97\n") == 1
-        assert data.count(b"seat: client pixels updated for key 98\n") == 1
-        assert (
+        if data.count(b"seat: Escape close blue, app retired, no replay PASS") != 1:
+            raise AssertionError('expected exactly one Escape retirement')
+        if data.count(b"seat: client pixels updated for key 97\n") != 1:
+            raise AssertionError('expected one update for key 97')
+        if data.count(b"seat: client pixels updated for key 98\n") != 1:
+            raise AssertionError('expected one update for key 98')
+        if not (
             data.count(b"SCI: loading seat-input") == 1
             and data.count(b"SCI: loading seat-client") == 1
-        )
-        assert data.count(b"SCI: domain created") == 2
+        ):
+            raise AssertionError('expected one input and one client load')
+        if data.count(b"SCI: domain created") != 2:
+            raise AssertionError('expected two seat domains')
         wait("space> ", start)
         attempts = 2
         check_resources(attempts)
         memory = command(b"mem")
-        assert b"kernel heap unallocated:" in memory
+        if b"kernel heap unallocated:" not in memory:
+            raise AssertionError('missing heap measurement')
         # Exit with queued damage, an unconsumed seat key or no pending frame.
         for cycle, abort in enumerate(("a", "b", "esc", "a")):
             start = len(data)
@@ -294,11 +315,14 @@ with (out / "qemu.log").open("w") as log:
             wait("seat: SCI proof failed", start)
             wait("space> ", start)
             pixels("closed", f"aborted-{cycle}")
-            assert data[start:].count(b"seat: discarding pending client exchange") == int(abort != "esc")
-            assert data[start:].count(b"seat: client pixels updated") == int(abort == "a")
+            if data[start:].count(b"seat: discarding pending client exchange") != int(abort != "esc"):
+                raise AssertionError('unexpected pending exchange discard count')
+            if data[start:].count(b"seat: client pixels updated") != int(abort == "a"):
+                raise AssertionError('unexpected client update count on abort')
             attempts += 2
             check_resources(attempts)
-            assert command(b"mem") == memory
+            if command(b"mem") != memory:
+                raise AssertionError('heap changed after abort')
             start = len(data)
             serial.sendall(b"input app\n")
             wait("seat: two SCI endpoints ready", start)
@@ -310,20 +334,26 @@ with (out / "qemu.log").open("w") as log:
             monitor.sendall(b"sendkey esc 20\n")
             wait("seat: Escape close blue, app retired, no replay PASS", start)
             wait("space> ", start)
-            assert data[start:].count(b"SCI: domain created") == 2
+            if data[start:].count(b"SCI: domain created") != 2:
+                raise AssertionError('expected two domains on retry')
             attempts += 2
             check_resources(attempts)
-            assert command(b"mem") == memory, (cycle, data[-600:])
+            if command(b"mem") != memory:
+                raise AssertionError('heap changed on retry', (cycle, data[-600:]))
         # A refused second endpoint must unwind the already suspended first.
-        assert b"created domain 0x000000000000003e (total 0x0000000000000040)" in command(b"domain")
+        if b"created domain 0x000000000000003e (total 0x0000000000000040)" not in command(b"domain"):
+            raise AssertionError('failed to reach the domain limit')
         memory = command(b"mem")
         for _ in range(2):
             refused = command(b"input app")
-            assert b"domain_create failed" in refused and b"seat: SCI proof failed" in refused, refused
-            assert refused.count(b"SCI: domain created") == 1
+            if not (b"domain_create failed" in refused and b"seat: SCI proof failed" in refused):
+                raise AssertionError('expected domain creation refusal', refused)
+            if refused.count(b"SCI: domain created") != 1:
+                raise AssertionError('expected only one domain on refusal')
             attempts += 2
             check_resources(attempts)
-            assert command(b"mem") == memory
+            if command(b"mem") != memory:
+                raise AssertionError('heap changed after refusal')
         # Reuse that last domain for a real single-service session.
         start = len(data)
         serial.sendall(b"input sci\n")
@@ -332,9 +362,11 @@ with (out / "qemu.log").open("w") as log:
         wait("input: exactly-once, same domain/page, allocation counters unchanged PASS", start)
         wait("space> ", start)
         check_resources(attempts + 1)
-        assert command(b"mem") == memory
+        if command(b"mem") != memory:
+            raise AssertionError('heap changed after teardown')
         saved = command(b"peek 40000000")
-        assert b"[0x0000000040000000] = 0x00000000cafebabe" in saved, saved
+        if b"[0x0000000040000000] = 0x00000000cafebabe" not in saved:
+            raise AssertionError('mapping not preserved', saved)
         print("PASS: five sessions, four aborts, two partial launches and single-service recovery restored pixels, graph, grants and heap")
     finally:
         (out / "serial.log").write_bytes(data)
@@ -348,11 +380,13 @@ with (out / "qemu.log").open("w") as log:
         except subprocess.TimeoutExpired:
             qemu.kill()
             qemu.wait()
-assert snapshot == {
+if snapshot != {
     str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
     for p in sources
-}
-assert compiler_hash == hashlib.sha256(compiler.read_bytes()).hexdigest()
+}:
+    raise AssertionError('seat sources changed during run')
+if compiler_hash != hashlib.sha256(compiler.read_bytes()).hexdigest():
+    raise AssertionError('compiler changed during run')
 (out / "source-hashes.json").write_text(json.dumps(snapshot, indent=2) + "\n")
 print(
     "PASS actual PS/2 a/b -> two distinct SCI-client pixel patterns exactly once, Escape teardown blue/retired/no replay; stable endpoints/counters"

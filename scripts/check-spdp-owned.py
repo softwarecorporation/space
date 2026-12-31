@@ -95,5 +95,6 @@ with tempfile.TemporaryDirectory(prefix='space-spdp-owned-') as directory:
         subprocess.run([args.compiler, 'compile', '--path', str(path), '--target', 'native',
                         '--profile', profile, '--out', str(exe)], check=True, timeout=60)
         result = subprocess.run([str(exe)], timeout=15)
-        assert result.returncode == 42, f'{profile}: native check returned {result.returncode}'
+        if result.returncode != 42:
+            raise AssertionError(f'{profile}: native check returned {result.returncode}')
         print(f'PASS {profile}: granted damage pixels, clipped bounds, wrong/stale owner and revocation')
