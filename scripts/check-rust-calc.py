@@ -24,12 +24,29 @@ EXPECTED = [b'calc: 2+3*4 = 14 (0x000000000000000e)',
             b'calc: (18-6)/4 = 3 (0x0000000000000003)',
             b'calc: divide by zero']
 ORACLE = ROOT / 'components/guests/calc-oracle/Cargo.toml'
+LIBRARY_KIND = 79
 GUEST_KIND = 80
+IMAGE_BASE = 0x100000
+BOOT_MAGIC = 0x5350414345424F4F
+HANDOFF_OFFSET = 0xF00
 TIMEOUT = 20
 
 
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def boot_kinds(image):
+    """The boot record kinds of a packed image, read from its boot table."""
+    data = image.read_bytes()
+    table = int.from_bytes(data[HANDOFF_OFFSET:HANDOFF_OFFSET + 8], 'little') - IMAGE_BASE
+    if table < 0 or table + 16 > len(data) or int.from_bytes(data[table:table + 8], 'little') != BOOT_MAGIC:
+        raise RuntimeError(f'{image.name}: boot table not found')
+    count = int.from_bytes(data[table + 8:table + 16], 'little')
+    if table + 16 + count * 32 > len(data):
+        raise RuntimeError(f'{image.name}: boot table runs past the end of the image')
+    return [int.from_bytes(data[table + 16 + index * 32:table + 24 + index * 32], 'little')
+            for index in range(count)]
 
 
 class Boot:
@@ -236,6 +253,18 @@ def main():
                     f'{GUEST_KIND}:{build / "user-rustcalc.sci"}'],
                    check=True, stdout=subprocess.DEVNULL)
     scenario('refused without the calculator library', refused_without_library)
+
+    def boot_records():
+        standard = boot_kinds(build / 'standard.bin')
+        minimal = boot_kinds(build / 'minimal.bin')
+        report['standard_boot_kinds'] = standard
+        report['minimal_boot_kinds'] = minimal
+        for kind in (LIBRARY_KIND, GUEST_KIND):
+            if kind not in standard:
+                raise RuntimeError(f'the standard image lacks boot record {kind}')
+            if kind in minimal:
+                raise RuntimeError(f'the minimal image lists boot record {kind}')
+    scenario('boot records of the library and guest are in the standard image only', boot_records)
     scenario('absent from the minimal image, which has neither the guest nor its library',
              absent_from_minimal_image)
 
