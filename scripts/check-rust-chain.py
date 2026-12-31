@@ -63,16 +63,46 @@ def sci_table(path):
 
 
 def symbols(archive):
-    """The symbol listing of an archive, from the first tool here that can read it."""
+    """The symbol listing of an archive and the first tool here that can read
+    it, as `tool, listing`. Raise with the answer of each tool when no listing
+    holds a Rust symbol."""
+    tried, readable = [], None
     for tool in ('x86_64-linux-gnu-nm', 'llvm-nm', 'nm'):
         try:
             result = subprocess.run([tool, str(archive)], stdout=subprocess.PIPE,
                                     stderr=subprocess.DEVNULL, timeout=120)
         except OSError:
+            tried.append(f'{tool} is not installed')
             continue
-        if result.returncode == 0 and b'_ZN' in result.stdout:
-            return result.stdout
-    raise RuntimeError('no symbol lister could read the library built for the chain image')
+        tried.append(f'{tool} exited {result.returncode} with {len(result.stdout)} bytes')
+        if result.returncode != 0:
+            continue
+        if b'_ZN' in result.stdout:
+            return tool, result.stdout
+        if readable is None:
+            readable = (tool, result.stdout)
+    shown = ''
+    if readable is not None:
+        names = [line.split()[-1] for line in readable[1].splitlines()
+                 if line.strip() and not line.strip().endswith(b':')]
+        shown = (f'; {readable[0]} printed {len(names)} other symbols, among them '
+                 + ' '.join(name.decode(errors='replace') for name in names[:8]))
+    raise RuntimeError('no symbol tool found a Rust symbol in the library built for the chain image ('
+                       + '; '.join(tried) + ')' + shown)
+
+
+def crate_lines(listing):
+    """The lines of a symbol listing that name either crate, each preceded by
+    the object it is listed under."""
+    found, member = [], None
+    for line in listing.splitlines():
+        line = line.strip()
+        header = re.fullmatch(rb'(?:\S+: )?(\S+):', line)
+        if header:
+            member = header.group(1).decode()
+        if b'chain' in line or b'quantum' in line:
+            found.append(f'{member or "no object"}: {line.decode(errors="replace")}')
+    return found
 
 
 def crate_call(listing):
@@ -146,6 +176,8 @@ def main():
         else:
             entry['status'] = 'passed'
         print(entry['status'].upper() + ': ' + name, flush=True)
+        if entry['status'] == 'failed':
+            print('  reason: ' + entry['error'], flush=True)
         save()
         return entry['status'] == 'passed'
 
@@ -199,8 +231,22 @@ def main():
         wrapper's function to the decoder crate's function, in separate objects."""
         archives = list((build / 'libchain').rglob('libin_package_deps.a'))
         if len(archives) != 1:
-            raise RuntimeError(f'expected one library built for the chain image under libchain, found {len(archives)}')
-        report['chain_call'] = crate_call(symbols(archives[0]))
+            found = ', '.join(str(path.relative_to(build)) for path in archives) or 'none'
+            raise RuntimeError(f'expected one library built for the chain image under libchain, '
+                               f'found {len(archives)}: {found}')
+        tool, listing = symbols(archives[0])
+        (out / 'chain-library.symbols.txt').write_bytes(listing)
+        lines = crate_lines(listing)
+        report['chain_listing'] = {'tool': tool, 'library': str(archives[0].relative_to(build)),
+                                   'lines_naming_a_crate': lines}
+        print(f'  {tool} listed {archives[0].relative_to(build)}; lines naming either crate:', flush=True)
+        for line in lines[:40]:
+            print('    ' + line, flush=True)
+        try:
+            report['chain_call'] = crate_call(listing)
+        except RuntimeError as error:
+            raise RuntimeError(f'{error}; the lines naming either crate are '
+                               + ' | '.join(lines[:24] or ['none'])) from None
 
     def repacked(name, kinds):
         image = out / name
