@@ -280,6 +280,7 @@ def main():
         boot = Boot(image, out, 'no-chain-library')
         try:
             start = boot.command('chain', b'SCI: DENIED unresolved import chain_decode_u32')
+            boot.wait(b'space> ', start)
             if b'SCI: domain ' in boot.log[start:]:
                 raise RuntimeError('mapped the chain domain before refusing it; see no-chain-library.log')
             if boot.lines(start, b'chain: '):
