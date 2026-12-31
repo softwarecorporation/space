@@ -194,17 +194,25 @@ python3 scripts/pack-sci-image.py "$build/kernel-standard.bin" "$probe/image.bin
 python3 scripts/check-desktop-shells.py --image "$probe/image.bin" --out-dir "$probe/screens" --window-probe
 
 # A window client holds memory and display rights only. It gets no native
-# syscall and no I/O privilege: INT80 and a SYSCALL other than the return end
-# its activation, and a port read faults. Replace the first instructions of
-# the Calculator probe in copies of the image and open Calculator once per
-# copy. The control is the same image with nothing replaced.
+# syscall and no I/O privilege. Each copy of the image gives Calculator's entry
+# a trampoline that saves the registers it touches, performs one act with the
+# arguments a permitted caller would use, restores them and then runs the
+# instructions it replaced. An act that was allowed would let Calculator open
+# exactly as it does when the trampoline performs no act, so a refusal can come
+# from the act alone. The control is the same image with nothing replaced.
 python3 - "$probe/image.bin" "$probe/syscall" <<'PY'
 from pathlib import Path
+import socket
 import struct
 import sys
+import time
 
 sys.path.insert(0, str(Path.cwd() / 'scripts'))
 import gui_driver
+
+ABORTED = b'window: CPL3 activation aborted'
+FAILURES = (b'CPL3 activation timed out', b'nanokernel fault', b'CPU EXCEPTION',
+            b'desktop-sci: presentation failed')
 
 image, out = Path(sys.argv[1]), Path(sys.argv[2])
 original = image.read_bytes()
@@ -212,44 +220,105 @@ table_phys, = struct.unpack_from('<Q', original, 0xF00)
 table = table_phys - 0x100000
 magic, count = struct.unpack_from('<QQ', original, table)
 records = [struct.unpack_from('<QQQQ', original, table + 16 + 32 * index) for index in range(count)]
-kind, phys, size, _ = next(record for record in records if record[0] == 54)
-entry = phys - 0x100000 + 64
-# mov eax,0; int 0x80 is write, whose serial right a window client lacks.
-# mov eax,4; syscall is a syscall number other than the return.
-# mov edx,0x3f8; in al,dx is a port read without I/O privilege.
-probes = {
-    'int80-write': 'b8 00000000 cd80',
-    'syscall-getpid': 'b8 04000000 0f05',
-    'port-read': 'ba f8030000 ec',
+index = next(index for index, record in enumerate(records) if record[0] == 54)
+_, phys, size, _ = records[index]
+base = phys - 0x100000                      # Calculator's 64-byte manifest, as an offset in the image file
+entry, = struct.unpack_from('<Q', original, base + 16)   # its first instruction, as the client sees it
+# calculator-entry starts with these two instructions. The trampoline ends by running them.
+FIRST = bytes.fromhex('55 48 8d 2c 24')     # push rbp; lea rbp, [rsp]
+assert original[base + 64:base + 64 + len(FIRST)] == FIRST, original[base + 64:base + 80].hex(' ')
+
+def immediate(opcode, value):
+    return bytes([opcode]) + struct.pack('<I', value)
+
+# The trampoline saves every register the acts change, and the flags, then restores them.
+SAVE = bytes.fromhex('50 51 52 56 57 41 53 9c')       # push rax, rcx, rdx, rsi, rdi, r11; pushfq
+RESTORE = bytes.fromhex('9d 41 5b 5f 5e 5a 59 58')    # popfq; pop r11, rdi, rsi, rdx, rcx, rax
+# sys_write takes the output stream, a buffer in the shared page and a length.
+WRITE = immediate(0xb8, 0) + immediate(0xbf, 1) + immediate(0xbe, 0x70000000) + immediate(0xba, 1)
+acts = {
+    'scaffold': WRITE,                                   # the write arguments, and no act
+    'int80-write': WRITE + bytes.fromhex('cd 80'),       # INT80: write
+    'syscall-getpid': immediate(0xb8, 4) + bytes.fromhex('0f 05'),   # SYSCALL with a number other than the return
+    'port-read': immediate(0xba, 0x3f8) + bytes.fromhex('ec'),      # in al, dx: a read of the serial port
 }
-for name, code in [('control', None), *probes.items()]:
+
+def hooked(act):
+    """Return the image with Calculator's entry made to run act before its own first instructions."""
+    place = (size + 15) & -16                # after Calculator's image, inside the last page the loader maps
+    trampoline = SAVE + act + RESTORE + FIRST
+    grown = place + len(trampoline) + 5
+    assert not any(original[base + size:base + grown]), 'bytes after Calculator are in use'
+    assert grown <= ((size + 4095) & -4096), 'the trampoline does not fit in the last page'
+    target = entry - 64 + place              # Calculator's base address plus its offset in the image
     patched = bytearray(original)
-    if code:
-        patch = bytes.fromhex(code)
-        patched[entry:entry + len(patch)] = patch
+    # The entry jumps to the trampoline, which ends by jumping to the first instruction left in place.
+    patched[base + 64:base + 64 + len(FIRST)] = b'\xe9' + struct.pack('<i', target - entry - 5)
+    patched[base + place:base + grown] = trampoline + b'\xe9' + struct.pack('<i', entry + len(FIRST) - target - len(trampoline) - 5)
+    struct.pack_into('<Q', patched, base + 24, grown)                      # the manifest's size
+    struct.pack_into('<Q', patched, table + 16 + 32 * index + 16, grown)   # the boot table record's size
+    return patched
+
+def settle(driver):
+    """Read the serial line until it has been silent for a moment."""
+    quiet = time.monotonic() + 0.4
+    while time.monotonic() < quiet:
+        try:
+            chunk = driver.serial.recv(65536)
+        except socket.timeout:
+            continue
+        assert chunk, 'QEMU serial closed'
+        driver.data.extend(chunk)
+        quiet = time.monotonic() + 0.4
+
+def draw_frame(driver):
+    """Ask the desktop for one more frame and wait until it has drawn that one."""
+    settle(driver)
+    start = len(driver.data)
+    driver.monitor.sendall(b'mouse_move 10 10\n')
+    driver.wait(b'desktop-sci: frame done', start)
+
+def leave(driver):
+    """Leave the desktop and return the status the shell then reports for it."""
+    start = len(driver.data)
+    driver.serial.sendall(b'\x11')
+    driver.wait(b'desktop-sci: exited', start)
+    driver.wait(b' returned 0x', start)
+    status = driver.data.index(b' returned 0x', start) + len(b' returned 0x')
+    driver.wait(b'\n', status)
+    driver.wait(b'space> ', start)
+    return bytes(driver.data[status:driver.data.index(b'\n', status)])
+
+for name, act in [('control', None), *acts.items()]:
     case = out / name
     case.mkdir(parents=True, exist_ok=True)
-    (case / 'image.bin').write_bytes(patched)
+    (case / 'image.bin').write_bytes(original if act is None else hooked(act))
+    refused = name in acts and name != 'scaffold'
     report = {'inputs': [], 'screenshots': []}
     with gui_driver.window_session(case, case / 'image.bin', report, None) as driver:
         driver.wait(b'space interactive shell')
         driver.serial.sendall(b'desktop orbit\n')
         driver.wait(b'desktop-sci: frame ready')
-        start = len(driver.data)
+        launch = len(driver.data)
         driver.serial.sendall(b'\tcalc\r')
-        if code:
-            driver.wait(b'window: CPL3 activation aborted', start)
-            for other in (b'CPL3 activation timed out', b'nanokernel fault', b'CPU EXCEPTION'):
-                if other in driver.data[start:]:
-                    raise AssertionError(f'{name}: {other!r} instead of the aborted activation')
+        if refused:
+            driver.wait(ABORTED, launch)
         else:
-            driver.wait(b'focus=Calculator', start)
-            if b'window: CPL3 activation' in driver.data[start:]:
-                raise AssertionError('the unmodified Calculator probe was refused')
-        # The desktop must still answer after the launch: leaving it ends the session.
-        driver.wait(b'desktop-sci: frame done', start)
-        driver.serial.sendall(b'\x11')
-        driver.wait(b'desktop-sci: exited', start)
-    print('PASS: ' + (f'{name}: the client was refused, its activation aborted and the desktop kept running'
-                      if code else 'control: the unmodified Calculator opened'))
+            driver.wait(b'focus=Calculator', launch)
+        # A frame drawn after the launch shows that the desktop still runs.
+        draw_frame(driver)
+        status = leave(driver)
+    session = bytes(driver.data)
+    assert status == b'0000000000000000', (name, status)
+    for failure in FAILURES:
+        assert failure not in session, (name, failure)
+    if refused:
+        assert b'focus=Calculator' not in session, name
+        print(f'PASS: {name}: refused with its activation aborted; the desktop then drew a frame and exited with status 0')
+    else:
+        assert ABORTED not in session, name
+        if name == 'control':
+            print('PASS: control: the unmodified Calculator opened and the desktop exited with status 0')
+        else:
+            print('PASS: scaffold: Calculator opened through the trampoline with no act, and the desktop exited with status 0')
 PY
