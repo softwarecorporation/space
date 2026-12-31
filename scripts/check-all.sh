@@ -9,14 +9,11 @@ bash "$SCRIPT_DIR/check-spdp-protocol.sh"
 bash "$SCRIPT_DIR/check-architecture-boundaries.sh"
 bash "$SCRIPT_DIR/check-sci-contract.sh"
 KERNEL_BIN="${KERNEL_BIN:-$BUILD_DIR/kernel.bin}"
-if [ ! -f "$KERNEL_BIN" ]; then
-  KERNEL_BIN=""
-fi
-if [ -n "$KERNEL_BIN" ]; then
+if [ -f "$KERNEL_BIN" ]; then
   KERNEL_BIN="$KERNEL_BIN" bash "$SCRIPT_DIR/check-qemu-boot.sh"
-  KERNEL_BIN="$KERNEL_BIN" bash "$SCRIPT_DIR/check-audit-fixes.sh"
 else
-  bash "$SCRIPT_DIR/check-qemu-boot.sh"
-  bash "$SCRIPT_DIR/check-audit-fixes.sh"
+  KERNEL_BIN="" bash "$SCRIPT_DIR/check-qemu-boot.sh"
+  KERNEL_BIN="$BUILD_DIR/kernel.bin"
 fi
+KERNEL_BIN="$KERNEL_BIN" bash "$SCRIPT_DIR/check-audit-fixes.sh"
 echo "PASS: check-all"

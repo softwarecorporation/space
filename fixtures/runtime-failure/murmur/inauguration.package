@@ -1,0 +1,10 @@
+name: retained-murmur
+version: 0.1.0
+entry: reference.in
+dependencies:
+  murmur:
+    kind: rust
+    version: =0.1.0
+    source: path:.
+    build:
+      bytes-u32: murmur3
