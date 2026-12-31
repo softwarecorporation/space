@@ -1,0 +1,17 @@
+[package]
+name = "roundtrip"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+host = ["miniz_oxide/with-alloc"]
+
+[[bin]]
+name = "oracle"
+path = "src/main.rs"
+required-features = ["host"]
+
+[dependencies]
+adler2 = { version = "=2.0.1", default-features = false }
+miniz_oxide = { version = "=0.8.9", default-features = false }
