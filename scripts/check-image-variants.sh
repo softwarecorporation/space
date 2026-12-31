@@ -89,6 +89,10 @@ if base64_imp or base64_exp != {"base64_decode"} or base64_exp & (std_providers 
 _, guest_imp = inspect_sci(build / "user-base64.sci")
 if guest_imp != {"base64_decode", "lib-write", "lib-write-hex"}:
     raise AssertionError(f"unexpected user-base64.sci imports: {sorted(guest_imp)}")
+_, guest_imp = inspect_sci(build / "user-unpack.sci")
+if guest_imp != {"base64_decode", "inflate_word", "lib-write", "lib-write-dec"}:
+    raise AssertionError(f"unexpected user-unpack.sci imports: {sorted(guest_imp)}")
+(build / "user-unpack-imports").write_text(str(struct.unpack_from("<8Q", (build / "user-unpack.sci").read_bytes(), 0)[6]))
 assert "malloc" in std_providers and "abort" in std_providers, "standard kernel missing malloc/abort"
 assert "malloc" in min_providers and "abort" in min_providers, "minimal kernel missing malloc/abort"
 
@@ -97,7 +101,7 @@ common_apps = [
     "app-files.sci", "app-clock.sci", "app-sum.sci", "app-man.sci", "app-sysinfo.sci",
     "app-grep.sci", "app-wc.sci", "app-tree.sci", "app-diff.sci",
 ]
-std_only = ["user-hello.sci", "user-echo.sci", "user-inflate.sci", "user-base64.sci", "dynmod.sci", "app-desktop.sci"]
+std_only = ["user-hello.sci", "user-echo.sci", "user-inflate.sci", "user-base64.sci", "user-unpack.sci", "dynmod.sci", "app-desktop.sci"]
 
 for name, entry in [("window-calc.sci", 0x6D000040), ("window-radix.sci", 0x6E000040),
                     ("window-clocks.sci", 0x6F000040), ("window-calendar.sci", 0x6C000040),
@@ -125,6 +129,8 @@ for name in std_only:
     providers = std_providers | inflate_exp if name == "user-inflate.sci" else std_providers
     if name == "user-base64.sci":
         providers = std_providers | base64_exp
+    if name == "user-unpack.sci":
+        providers = std_providers | inflate_exp | base64_exp
     missing_std = sorted(imps - providers)
     assert not missing_std, f"{name}: unresolved standard imports: {missing_std}"
 
@@ -132,6 +138,9 @@ print(f"PASS: SCI v2 static manifest & symbol resolution verified across {len(co
 PY
 
 cargo run --quiet --manifest-path "$BUILD_DIR/libbase64/Cargo.toml" >"$BUILD_DIR/base64-host.log"
+# The unpack oracle needs both provider crates from the source tree.
+cargo run --quiet --locked --manifest-path "$SCRIPT_DIR/../components/guests/unpack-oracle/Cargo.toml" \
+  --target-dir "$BUILD_DIR/unpack-oracle" >"$BUILD_DIR/unpack-host.log"
 
 boot_image() (
   local kernel="$1" log="$2" tag="$3"
@@ -181,6 +190,13 @@ exercise_apps() {
     run_cmd "base64" "SCI: component returned status 0x0000000000000000"
     tr -d '\r' <"$log" | grep '^base64: ' >"$BUILD_DIR/base64-guest.log"
     diff -u "$BUILD_DIR/base64-host.log" "$BUILD_DIR/base64-guest.log"
+    run_cmd "unpack" "SCI: component returned status 0x0000000000000000"
+    # The loader binds every import record of the two-provider guest.
+    bound=$(sed -n '/space> unpack/,/component returned status/p' "$log" | tr -d '\r' | sed -n 's/.*SCI: bound \([0-9]*\) imports.*/\1/p' | head -1)
+    [ "$bound" = "$(cat "$BUILD_DIR/user-unpack-imports")" ]
+    tr -d '\r' <"$log" | grep '^unpack: ' >"$BUILD_DIR/unpack-guest.log"
+    diff -u "$BUILD_DIR/unpack-host.log" "$BUILD_DIR/unpack-guest.log"
+    grep -qF 'unpack: eJwLLkhMTlUMxksCAOcSDE8= -> adler32=3876719695 text=Space!Space!Space!Space!Space!Space!' "$log"
   fi
   run_cmd "runapp calc" "calc: integer REPL"
   run_cmd "2+3*4" "calc: 2+3*4 = 14"
@@ -344,16 +360,77 @@ echo 'PASS: repacked minimal kernel lists wc grep, refuses invalid apps before l
 exercise_missing_inflate() {
   run_cmd "inflate" "SCI: DENIED unresolved import inflate_word"
   run_cmd "base64" "SCI: DENIED unresolved import base64_decode"
+  run_cmd "unpack" "SCI: DENIED unresolved import"
   if grep -qF 'SCI: domain ' "$log"; then
     echo 'FAIL: mapped a guest before resolving its Rust import' >&2
     exit 1
   fi
 }
 python3 "$SCRIPT_DIR/pack-sci-image.py" "$BUILD_DIR/kernel-standard.bin" "$BUILD_DIR/no-inflate-lib.bin" \
-  "7:$BUILD_DIR/libspace.sci" "75:$BUILD_DIR/user-inflate.sci" "77:$BUILD_DIR/user-base64.sci" >/dev/null
+  "7:$BUILD_DIR/libspace.sci" "75:$BUILD_DIR/user-inflate.sci" "77:$BUILD_DIR/user-base64.sci" \
+  "78:$BUILD_DIR/user-unpack.sci" >/dev/null
 boot_image "$BUILD_DIR/no-inflate-lib.bin" "$BUILD_DIR/no-inflate-lib.log" missing exercise_missing_inflate
 
+# With libbase64 present and libinflate absent, base64 still runs and unpack
+# is still refused: one guest needs both providers.
+exercise_missing_inflate_only() {
+  run_cmd "base64" "SCI: component returned status 0x0000000000000000"
+  run_cmd "unpack" "SCI: DENIED unresolved import inflate_word"
+  if grep -qF 'unpack: ' "$log"; then
+    echo 'FAIL: unpack produced output without libinflate' >&2
+    exit 1
+  fi
+}
+python3 "$SCRIPT_DIR/pack-sci-image.py" "$BUILD_DIR/kernel-standard.bin" "$BUILD_DIR/no-inflate-only.bin" \
+  "7:$BUILD_DIR/libspace.sci" "76:$BUILD_DIR/libbase64.sci" "77:$BUILD_DIR/user-base64.sci" \
+  "78:$BUILD_DIR/user-unpack.sci" >/dev/null
+boot_image "$BUILD_DIR/no-inflate-only.bin" "$BUILD_DIR/no-inflate-only.log" missing-inflate exercise_missing_inflate_only
+
 boot_image "$BUILD_DIR/standard.bin" "$SERIAL_STD" std exercise_apps
+
+# One changed byte in a copy of the image must change exactly one unpack result.
+python3 - "$BUILD_DIR" <<'PY'
+import sys
+from pathlib import Path
+
+build = Path(sys.argv[1])
+image = (build / "standard.bin").read_bytes()
+# The first input, stored as one NUL-terminated string in user-unpack.sci.
+anchor = b"eJwLLkhMTlUMxksCAOcSDE8=\0"
+if image.count(anchor) != 1:
+    raise SystemExit(f"expected the first unpack input once in standard.bin, found {image.count(anchor)}")
+changed = image.replace(anchor, b"eJwLLkhMTlUMxksCAOcSDF8=\0")
+if sum(before != after for before, after in zip(image, changed)) != 1:
+    raise SystemExit("the unpack control must change exactly one byte")
+(build / "unpack-changed.bin").write_bytes(changed)
+PY
+cargo run --quiet --locked --manifest-path "$SCRIPT_DIR/../components/guests/unpack-oracle/Cargo.toml" \
+  --target-dir "$BUILD_DIR/unpack-oracle" -- eJwLLkhMTlUMxksCAOcSDF8= >"$BUILD_DIR/unpack-changed-host.log"
+exercise_changed_unpack() {
+  run_cmd "unpack" "SCI: component returned status 0x0000000000000000"
+  tr -d '\r' <"$log" | grep '^unpack: ' >"$BUILD_DIR/unpack-changed-guest.log"
+}
+boot_image "$BUILD_DIR/unpack-changed.bin" "$BUILD_DIR/unpack-changed.log" changed exercise_changed_unpack
+python3 - "$BUILD_DIR" <<'PY'
+import sys
+from pathlib import Path
+
+build = Path(sys.argv[1])
+
+
+def lines(name):
+    return (build / name).read_text().splitlines()
+
+
+guest, changed = lines("unpack-guest.log"), lines("unpack-changed-guest.log")
+differences = [(before, after) for before, after in zip(guest, changed) if before != after]
+if len(guest) != len(changed) or len(differences) != 1:
+    raise SystemExit(f"expected one changed unpack line, found {differences}")
+if differences[0][1] != lines("unpack-changed-host.log")[0]:
+    raise SystemExit(f"changed guest line differs from host Rust: {differences[0][1]!r}")
+print(f"PASS: one changed image byte changes one unpack result: {differences[0][1]}")
+PY
+
 boot_image "$BUILD_DIR/minimal.bin" "$SERIAL_MIN" min exercise_apps
 grep -qF 'SCI: library registered at 0x000000003d000040' "$SERIAL_STD"
 grep -qF 'SCI: library registered at 0x000000003c000040' "$SERIAL_STD"

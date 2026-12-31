@@ -1,0 +1,105 @@
+package space.user
+
+component UnpackUser {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+  capability serial: DebugConsole(write)
+  export entry: UnpackEntry
+}
+
+interface UnpackEntry {
+  fn unpack-entry(cap-info: Int) -> Int
+}
+
+interface DebugConsole {
+  fn write(msg: String) -> void
+}
+
+fn lib-write(port: Int, addr: Int) -> void {}
+fn lib-write-dec(port: Int, value: Int) -> void {}
+fn base64_decode(address: Int, count: Int) -> Int {}
+fn inflate_word(request: Int) -> Int {}
+
+// One input: decode `length` Base64 characters with libbase64, then inflate
+// the decoded zlib stream with libinflate. Both providers are read-only.
+fn show-case(cap-info: Int, input: Int, length: Int) -> void {
+  let port = 0x3F8
+  // Private startup page, after the two startup words. The inflate binding
+  // always reads 18 bytes, so the request starts as zeros.
+  let request = cap-info + 16
+  let text = request + 24
+  let i = 0
+  while i < 24 {
+    store8(request + i, 0)
+    i = i + 1
+  }
+  lib-write(port, "unpack: ")
+  lib-write(port, input)
+  lib-write(port, " -> ")
+  let size = 0
+  let rejected = 0
+  let j = 0
+  while j < length {
+    let count = length - j
+    if count > 4 { count = 4 }
+    let word = base64_decode(input + j, count)
+    if word == 4294967295 {
+      rejected = 1
+      j = length
+    } else {
+      // The word holds the length, then up to three zero-padded bytes.
+      let n = (word >> 24) & 255
+      if n > 0 { store8(request + size, (word >> 16) & 255) }
+      if n > 1 { store8(request + size + 1, (word >> 8) & 255) }
+      if n > 2 { store8(request + size + 2, word & 255) }
+      size = size + n
+      j = j + 4
+    }
+  }
+  if rejected != 0 {
+    lib-write(port, "bad base64\n")
+    return
+  }
+  // Selector 0 asks for the Adler-32 of the decoded text.
+  store8(request + size, 0)
+  let checksum = inflate_word(request)
+  if checksum == 4294967295 {
+    lib-write(port, "bad stream\n")
+    return
+  }
+  if checksum == 0 {
+    lib-write(port, "trailer mismatch\n")
+    return
+  }
+  // Selectors 1 through 9 return the decoded text four bytes at a time.
+  let k = 0
+  while k < 9 {
+    store8(request + size, k + 1)
+    store32(text + k * 4, inflate_word(request))
+    k = k + 1
+  }
+  store8(text + 36, 0)
+  lib-write(port, "adler32=")
+  lib-write-dec(port, checksum)
+  lib-write(port, " text=")
+  lib-write(port, text)
+  lib-write(port, "\n")
+}
+
+fn unpack-entry(cap-info: Int) -> Int {
+  // zlib.compress(b"Space!" * 6), then the same text with its first byte changed.
+  show-case(cap-info, "eJwLLkhMTlUMxksCAOcSDE8=", 24)
+  show-case(cap-info, "eJyzL0hMTlUMxksCAORCDDs=", 24)
+  // The Base64 decoder refuses an invalid character, missing padding and nonzero pad bits.
+  show-case(cap-info, "eJwLLkhMTlUMxks!AOcSDE8=", 24)
+  show-case(cap-info, "eJwLLkhMTlUMxksCAOcSDE8", 23)
+  show-case(cap-info, "eJwLLkhMTlUMxksCAOcSDE9=", 24)
+  // Valid Base64 for a damaged header, a damaged trailer, a truncated stream
+  // and a stream that inflates to 35 bytes instead of 36.
+  show-case(cap-info, "eZwLLkhMTlUMxksCAOcSDE8=", 24)
+  show-case(cap-info, "eJwLLkhMTlUMxksCAOcSDF8=", 24)
+  show-case(cap-info, "eJwLLkhMTlUMxksCAOcS", 20)
+  show-case(cap-info, "eJwLLkhMTlUMxkcCANrDDC4=", 24)
+  return 0
+}

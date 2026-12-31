@@ -143,6 +143,7 @@ sci "$SPACE_DIR/components/guests/user-inflate.in" inflate-entry 0x7D000000 "$BU
 cp -R "$SPACE_DIR/components/guests/libbase64" "$BUILD_DIR/"
 sci "$BUILD_DIR/libbase64/lib.inx" base64_decode 0x3C000000 "$BUILD_DIR/libbase64.sci"
 sci "$SPACE_DIR/components/guests/user-base64.in" base64-entry 0x7E000000 "$BUILD_DIR/user-base64.sci"
+sci "$SPACE_DIR/components/guests/user-unpack.in" unpack-entry 0x7F000000 "$BUILD_DIR/user-unpack.sci"
 renderer=()
 if [[ -n ${INUIT_PAYLOAD:-} ]]; then
   python3 -B "$SCRIPT_DIR/inuit_payload.py" "$INUIT_PAYLOAD" "$BUILD_DIR/inuit.bin"
@@ -188,7 +189,7 @@ done
 python3 "$SCRIPT_DIR/pack-sci-image.py" "$BUILD_DIR/kernel-standard.bin" "$BUILD_DIR/standard.bin" \
   "7:$BUILD_DIR/libspace.sci" "14:$BUILD_DIR/appapi.sci" "5:$BUILD_DIR/user-hello.sci" "6:$BUILD_DIR/user-echo.sci" \
   "74:$BUILD_DIR/libinflate.sci" "75:$BUILD_DIR/user-inflate.sci" \
-  "76:$BUILD_DIR/libbase64.sci" "77:$BUILD_DIR/user-base64.sci" \
+  "76:$BUILD_DIR/libbase64.sci" "77:$BUILD_DIR/user-base64.sci" "78:$BUILD_DIR/user-unpack.sci" \
   "8:$BUILD_DIR/dynmod.sci" "9:$BUILD_DIR/app-calc.sci" "10:$BUILD_DIR/app-notes.sci" \
   "11:$BUILD_DIR/app-hd.sci" "12:$BUILD_DIR/app-sysmon.sci" "13:$BUILD_DIR/app-bench.sci" \
   "15:$BUILD_DIR/app-files.sci" "16:$BUILD_DIR/app-clock.sci" "17:$BUILD_DIR/app-sum.sci" \
