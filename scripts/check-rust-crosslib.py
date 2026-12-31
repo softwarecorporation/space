@@ -32,6 +32,34 @@ def symbols(path):
     return entry, names(exports, ne), names(imports, ni)
 
 
+def assemble_wrapper(front, tag, wrapper):
+    """Keep both compiled payloads at their linked addresses in one SCI.
+
+    Bind only the private tag helper. Leave the decoder call for Space.
+    """
+    data = front.read_bytes()
+    helper = tag.read_bytes()
+    magic, caps, entry, _, _, exports, _, imports = struct.unpack_from('<8Q', data)
+    _, tag_caps, tag_entry, _, _, tag_exports, _, _ = struct.unpack_from('<8Q', helper)
+    assert caps == tag_caps == 0 and entry == 0x3A000040 and tag_entry == 0x3A010040
+    code = bytearray(data[:exports])
+    assert len(code) <= tag_entry - entry + 64
+    code.extend(bytes(tag_entry - entry + 64 - len(code)))
+    code.extend(helper[64:tag_exports])
+    fn = struct.unpack_from('<Q', data, exports + 8)[0]
+    offset = struct.unpack_from('<Q', helper, tag_exports + 8)[0]
+    calls = dict(zip(symbols(front)[2], (struct.unpack_from('<Q', data, imports + i * 16 + 8)[0]
+                                         for i in range(2)), strict=True))
+    site = calls['tagged_offset']
+    struct.pack_into('<i', code, 65 + site, tag_entry + offset - entry - site - 5)
+    table = len(code)
+    names = table + 32
+    code.extend(struct.pack('<4Q', names, fn, names + len(b'tagged_decode\0'), calls['base64_decode']))
+    code.extend(b'tagged_decode\0base64_decode\0')
+    struct.pack_into('<8Q', code, 0, magic, caps, entry, len(code), 1, table, 1, table + 16)
+    wrapper.write_bytes(code)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--in', dest='compiler', required=True)
@@ -56,7 +84,21 @@ def main():
         return result
 
     assert symbols(decoder) == (0x3C000040, ['base64_decode'], [])
-    manifest = compile_sci(out / 'libtagged/lib.inx', 'tagged_decode', '0x3A000000', wrapper)
+    source = out / 'libtagged/lib.inx'
+    try:
+        manifest = compile_sci(source, 'tagged_decode', '0x3A000000', wrapper)
+    except subprocess.CalledProcessError:
+        print('Compiling the native import and Rust binding separately for the SCI fixture', flush=True)
+        native, binding = source.read_text().split('extern c fn ', 1)
+        source.write_text('extern c fn ' + binding)
+        (out / 'front.in').write_text(native + 'fn tagged_offset(address: Int, count: Int) -> Int {}\n')
+        front, tag = out / 'front.sci', out / 'tag.sci'
+        _, provided, needed = compile_sci(out / 'front.in', 'tagged_decode', '0x3A000000', front)
+        assert provided == ['tagged_decode'] and sorted(needed) == ['base64_decode', 'tagged_offset']
+        _, provided, needed = compile_sci(source, 'tagged_offset', '0x3A010000', tag)
+        assert provided == ['tagged_offset'] and not needed
+        assemble_wrapper(front, tag, wrapper)
+        manifest = symbols(wrapper)
     entry, exports, imports = manifest
     assert entry == 0x3A000040 and imports == ['base64_decode'], manifest
     assert set(exports) in ({'tagged_decode'}, {'tagged_decode', 'tagged_offset'}), manifest

@@ -1,4 +1,16 @@
-extern c fn in_buffer_tagged_offset(address: Int, capacity: Int, count: Int) -> Int;
+package space.lib
+
+component Tagged {
+    target "x86_64-unknown-none"
+    deterministic true
+    checkpoint none
+    export entry: TaggedEntry
+}
+
+interface TaggedEntry {
+    fn tagged_decode(address: Int, count: Int) -> Int
+}
+
 fn base64_decode(address: Int, count: Int) -> Int {}
 
 fn tagged_decode(address: Int, count: Int) -> Int {
@@ -6,6 +18,8 @@ fn tagged_decode(address: Int, count: Int) -> Int {
     if offset != 4 { return 4294967295 }
     return base64_decode(address + offset, 4)
 }
+
+extern c fn in_buffer_tagged_offset(address: Int, capacity: Int, count: Int) -> Int;
 
 rust {
     fn tagged_offset(address: i64, count: i64) -> i64 {
