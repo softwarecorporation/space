@@ -9,8 +9,8 @@ package space.app
 //              access on the cap-info page, and console helpers apps use
 //              so they never hardcode ABI offsets.
 //
-// Like every shared library, appapi is self-contained (no imports of its
-// own) and stateless (no writable globals): its text maps RX into every
+// The loader can bind earlier libraries, but appapi has no imports of its
+// own and no writable globals. Its text maps RX into every
 // importing component's domain at its linked base (0x3E000000). Kernel
 // services stay per-app imports bound against the app's own capability
 // grants; the library holds no authority and cannot escalate.
