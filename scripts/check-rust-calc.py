@@ -54,6 +54,8 @@ class Boot:
             self.serial.settimeout(.1)
             self.serial.connect(str(serial_path))
             self.wait(b'space interactive shell')
+            # Consume the first prompt, so a later wait cannot mistake it for a command's end.
+            self.wait(b'space> ')
         except BaseException:
             self.close()
             raise
@@ -213,12 +215,15 @@ def main():
             boot.close()
 
     def absent_from_minimal_image():
-        # The minimal shell has no rustcalc command, so nothing may be loaded at all.
+        # The minimal shell has no rustcalc command. It answers that the command is
+        # unavailable and prompts again, and that whole interval must load nothing.
         boot = Boot(build / 'minimal.bin', out, 'minimal')
         try:
             start = boot.send(b'rustcalc\n')
+            boot.wait(b'\n', boot.wait(b'unavailable in minimal image', start))
             boot.wait(b'space> ', start)
-            if b'SCI: ' in boot.log[start:] or b'calc: ' in boot.log[start:]:
+            answer = bytes(boot.log[start:])
+            if b'SCI: ' in answer or b'calc: ' in answer:
                 raise RuntimeError('the minimal image loaded or ran the Rust guest; see minimal.log')
             boot.halt()
         finally:
