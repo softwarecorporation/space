@@ -101,7 +101,8 @@ for name,body in cases.items():
         result=subprocess.run(command,capture_output=True,text=True,timeout=60)
         (a.out/(name+'-'+profile+'.json')).write_text(result.stdout+result.stderr)
         report=json.loads(result.stdout)
-        assert result.returncode==0 and report.get('success') and report.get('eval_result')=={'Int':42}, (name,profile,report)
+        if not (result.returncode==0 and report.get('success') and report.get('eval_result')=={'Int':42}):
+            raise AssertionError('expected successful model result 42', (name,profile,report))
         results.append(dict(name=name,profile=profile,status='passed'))
 (a.out/'report.json').write_text(json.dumps(dict(status='passed',classification='owning functions with modeled providers; no guest credit',
     source_sha256={str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in

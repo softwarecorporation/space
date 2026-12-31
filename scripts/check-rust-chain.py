@@ -5,9 +5,9 @@ The wrapper crate in libchain calls the Base64 decoder crate through its own
 calls, and the Inauguration compiler links both into one shared library. The
 guest asks it for the integer that each Base64 text encodes, passing each text's
 own length, and the guest's lines must equal the lines of a host Cargo build of
-the same wrapper crate. The library the compiler builds for the image must hold
-a call from the wrapper's function to the decoder crate's function, so the
-output cannot come from a copy of the decoder's code inside the wrapper.
+the same wrapper crate. The wrapper rejects the empty and seven-byte inputs
+before decoding. The archive check verifies a reference from the wrapper's
+object to the decoder's symbol in a separate object.
 Without the chain library the guest must be refused before a domain is mapped.
 The chain needs no other shared library, so the guest must also run in an image
 that lacks the Base64 shared library.
@@ -44,12 +44,16 @@ EXPECTED = [b'chain:  -> not a 32-bit word',
 # with `_RNvCs` and a base62 crate hash; rustc 1.98 and 1.101 name by v0.
 LEGACY_END = rb'17h[0-9a-f]{16}E'
 V0_START = rb'_RNvCs[0-9A-Za-z]+_'
-DECODER_SYMBOL = re.compile(
-    rb'(?:_ZN6quantum7decode' + LEGACY_END + rb'|' + V0_START + rb'7quantum6decode)')
-WRAPPER_SYMBOL = re.compile(
-    rb'(?:_ZN5chain9decode_u32' + LEGACY_END + rb'|' + V0_START + rb'5chain10decode_u32)')
 # How a Rust symbol starts in either scheme.
 RUST_SYMBOL_START = (b'_ZN', b'_RN')
+
+
+def rust_symbol(path):
+    return re.compile(rb'_ZN' + path + LEGACY_END + rb'|' + V0_START + path)
+
+
+DECODER_SYMBOL = rust_symbol(b'7quantum6decode')
+WRAPPER_SYMBOL = rust_symbol(b'5chain10decode_u32')
 
 
 def sha(path):

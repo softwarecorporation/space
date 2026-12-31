@@ -28,9 +28,11 @@ def load_ppm(path: Path):
         while idx < len(data) and data[idx] not in b" \t\r\n":
             idx += 1
         tokens.append(data[start:idx])
-    assert tokens[0] == b"P6", f"expected P6 PPM, got {tokens[0]!r}"
+    if tokens[0] != b"P6":
+        raise AssertionError(f"expected P6 PPM, got {tokens[0]!r}")
     w, h, maxv = int(tokens[1]), int(tokens[2]), int(tokens[3])
-    assert maxv == 255
+    if maxv != 255:
+        raise AssertionError('expected an 8-bit PPM channel')
     rgb = data[idx + 1:idx + 1 + w * h * 3]
     return w, h, rgb
 
@@ -75,23 +77,30 @@ class Frame:
 
 def check_terminal_header(frame, x, y, width, height):
     background = frame.getpixel((x + 50, y + height + 3))
-    assert all(frame.getpixel((x + 50, row)) == background for row in range(y + 2, y + height + 1)), "header seam"
+    if not all(frame.getpixel((x + 50, row)) == background for row in range(y + 2, y + height + 1)):
+        raise AssertionError("header seam")
     ink = [col for col in range(x + 100, x + width - 100)
            if any(frame.getpixel((col, row))[0] > 100 for row in range(y + 2, y + height))]
-    assert not ink, "redundant title in the drag region"
+    if ink:
+        raise AssertionError("redundant title in the drag region")
 
 
 def check_top_bar(frame):
-    assert frame.getpixel((500, 1)) == frame.getpixel((500, 10)) == (8, 8, 10), "expected flat dark bar"
-    assert frame.getpixel((1500, 10))[0] > frame.getpixel((500, 10))[0], "opaque top bar"
+    if not frame.getpixel((500, 1)) == frame.getpixel((500, 10)) == (8, 8, 10):
+        raise AssertionError("expected flat dark bar")
+    if frame.getpixel((1500, 10))[0] <= frame.getpixel((500, 10))[0]:
+        raise AssertionError("opaque top bar")
     # Measure the visible clock, independent of date length and side controls.
     center = frame.w // 2
     ink = [(x, y) for x in range(center - 150, center + 150) for y in range(32)
            if frame.getpixel((x, y))[0] > 100]
-    assert ink, "missing clock"
+    if not ink:
+        raise AssertionError("missing clock")
     xs, ys = zip(*ink)
-    assert abs((min(xs) + max(xs) + 1) / 2 - center) <= 2, "clock off center"
-    assert abs((min(ys) + max(ys) + 1) / 2 - 16) <= 2, "clock off baseline"
+    if abs((min(xs) + max(xs) + 1) / 2 - center) > 2:
+        raise AssertionError("clock off center")
+    if abs((min(ys) + max(ys) + 1) / 2 - 16) > 2:
+        raise AssertionError("clock off baseline")
 
 
 def parse_args():
@@ -283,7 +292,8 @@ def check_shells(args, short_tiles, pressure=0):
             # Leave one spare grant to detect a leak on refused Clocks opens.
             caps = int(re.search(r"caps (0x[0-9a-f]+)", command(b"status"))[1], 16)
             for _ in range(57 - caps):
-                assert "cap OK" in command(b"cap")
+                if "cap OK" not in command(b"cap"):
+                    raise AssertionError('capability check failed')
             for _ in range(58):
                 if "total 0x000000000000003a" in command(b"domain"):
                     break
@@ -295,7 +305,8 @@ def check_shells(args, short_tiles, pressure=0):
                 reset = shot(f"reset-{cycle}").region(885, 498, 230, 40)
                 if cycle == 0:
                     initial = reset
-                assert reset == initial
+                if reset != initial:
+                    raise AssertionError('reset did not restore initial pixels')
                 send_and_wait_frame(b"165", "base=10 value=165 ")
                 shot(f"changed-{cycle}", lambda f: f.region(885, 498, 230, 40) != initial)
                 send_and_wait_frame(b"\x0fclocks\r", "focus=Base Converter ws=0 placement=0 base=10 value=165 ")
@@ -314,8 +325,10 @@ def check_shells(args, short_tiles, pressure=0):
                 before = shot(f"before-{failure}")
                 send_and_wait_frame(b"\x0fbase converter\r", "focus=Base Converter ws=0 placement=0 base=10 value=0")
                 opened = shot(f"open-{failure}")
-                assert opened.region(885, 498, 230, 40) == initial
-                assert opened.region(*row) != before.region(*row)
+                if opened.region(885, 498, 230, 40) != initial:
+                    raise AssertionError('opening Base Converter changed its initial display')
+                if opened.region(*row) == before.region(*row):
+                    raise AssertionError('opening Base Converter left the row unchanged')
                 offset = trace.stat().st_size
                 send_and_wait_frame(key, f"window: CPL3 activation {failure}")
                 expect("focus=Base Converter", timeout=10)
@@ -324,32 +337,46 @@ def check_shells(args, short_tiles, pressure=0):
                     log.seek(offset)
                     events = [line for line in log if "cpl=3 IP=001b:000000006e" in line]
                 if failure == "aborted":
-                    assert any("v=0e e=0004" in line and "CR2=000000006d000040" in line for line in events)
+                    if not any("v=0e e=0004" in line and "CR2=000000006d000040" in line for line in events):
+                        raise AssertionError('missing CPL3 page fault at Calculator entry')
                     unavailable = failed.region(*overlap)
                 else:
-                    assert sum("v=20 e=0000 i=0" in line for line in events) >= 50
-                    assert failed.region(*overlap) == unavailable
-                assert failed.region(*frames) != opened.region(*frames), "System Monitor stalled"
-                assert failed.region(*row) == opened.region(*row)
-                assert failed.region(*overlap) != opened.region(*overlap)
-                assert b"\xff\x00\xff" * 8 not in failed.region(*overlap)
-                assert failed.region(*display) == before.region(*display)
+                    if sum("v=20 e=0000 i=0" in line for line in events) < 50:
+                        raise AssertionError('fewer than 50 timer interrupts before timeout')
+                    if failed.region(*overlap) != unavailable:
+                        raise AssertionError('fault and timeout rendered different unavailable states')
+                if failed.region(*frames) == opened.region(*frames):
+                    raise AssertionError("System Monitor stalled")
+                if failed.region(*row) != opened.region(*row):
+                    raise AssertionError('failed window changed its row')
+                if failed.region(*overlap) == opened.region(*overlap):
+                    raise AssertionError('failed window still shows its old contents')
+                if b"\xff\x00\xff" * 8 in failed.region(*overlap):
+                    raise AssertionError('magenta scratch pixels leaked through the overlap')
+                if failed.region(*display) != before.region(*display):
+                    raise AssertionError('failure changed the underlying display')
                 click(1122, 356, f"focus={previous}")
                 restored = shot(f"restored-{failure}")
-                assert restored.region(*overlap) == before.region(*overlap)
-                assert restored.region(*row) == before.region(*row)
+                if restored.region(*overlap) != before.region(*overlap):
+                    raise AssertionError('closing failed window did not restore overlap')
+                if restored.region(*row) != before.region(*row):
+                    raise AssertionError('closing failed window did not restore row')
                 click(1100, 80, "focus=Calculator")
                 focused = shot(f"focused-{failure}")
                 send_and_wait_frame(b"c" + digits + b"\r", "focus=Calculator")
                 result = shot(f"result-{failure}", lambda f: f.region(*display) != focused.region(*display))
-                assert focused.getpixel(stamp)[0] == result.getpixel(stamp)[0] == 0xAC
-                assert result.getpixel(stamp) > focused.getpixel(stamp)
+                if not focused.getpixel(stamp)[0] == result.getpixel(stamp)[0] == 0xAC:
+                    raise AssertionError('Calculator stamp lost its marker')
+                if result.getpixel(stamp) <= focused.getpixel(stamp):
+                    raise AssertionError('Calculator stamp did not advance')
             send_and_wait_frame(b"\x0fbase converter\r", "focus=Base Converter ws=0 placement=0 base=10 value=0")
-            assert shot("after-timeout").region(885, 498, 230, 40) == initial
+            if shot("after-timeout").region(885, 498, 230, 40) != initial:
+                raise AssertionError('Base Converter did not reset after timeout')
             print("PASS: CPL3 DRAW fault and timeout, live Monitor, restored overlap and Calculator input")
             send_and_wait_frame(b"\x11", "space> ")
             status = command(b"status")
-            assert "caps 0x000000000000003f" in status, status
+            if "caps 0x000000000000003f" not in status:
+                raise AssertionError('unexpected capability mask', status)
             return status, command(b"snapshot"), command(b"mem")
         if args.window_probe:
             # The probe Calculator stamps its private DRAW count at (w-8, 8).
@@ -368,14 +395,17 @@ def check_shells(args, short_tiles, pressure=0):
                 click(x + 220, y + 16, "focus=Text Editor")
                 before = shot(f"{shell}-cached")
                 stamp = before.getpixel(calc)
-                assert stamp[0] == 0xAC and stamp[2] > 0, (shell, stamp)
+                if not (stamp[0] == 0xAC and stamp[2] > 0):
+                    raise AssertionError('invalid Calculator draw stamp', (shell, stamp))
                 keys = (cx - 330, cy + 96, 320, 100)
                 text = (x + 54, y + 34, 300, 60)
                 for key in (b"X", b"Y"):
                     send_and_wait_frame(key, "modified=1")
                     after = shot(f"{shell}-typed-{key.decode()}", lambda f: f.region(*text) != before.region(*text))
-                    assert after.getpixel(calc) == stamp, f"{shell}: Editor input redrew Calculator"
-                    assert after.region(*keys) == before.region(*keys) and max(after.region(*keys)) > 150
+                    if after.getpixel(calc) != stamp:
+                        raise AssertionError(f"{shell}: Editor input redrew Calculator")
+                    if not (after.region(*keys) == before.region(*keys) and max(after.region(*keys)) > 150):
+                        raise AssertionError('key panel changed or result did not render')
                     before = after
                 click(cx - 45, cy + 88, "focus=Calculator")
                 focused = shot(f"{shell}-calc-input")
@@ -386,7 +416,8 @@ def check_shells(args, short_tiles, pressure=0):
                 result = shot(f"{shell}-redrawn", lambda f: (
                     f.region(*display) != focused.region(*display) and
                     f.getpixel(calc)[:2] == stamp[:2] and f.getpixel(calc) > focused.getpixel(calc)))
-                assert result.getpixel(calc)[:2] == stamp[:2] and result.getpixel(calc) > focused.getpixel(calc) > stamp
+                if not (result.getpixel(calc)[:2] == stamp[:2] and result.getpixel(calc) > focused.getpixel(calc) > stamp):
+                    raise AssertionError('unexpected Calculator stamp after input')
                 print(f"{shell}: Calculator DRAW {stamp[2]} -> {stamp[2]} after XY -> {result.getpixel(calc)[2]} after input")
                 if shell == "alpenglowed":
                     click(1888, 836, "focus=Text Editor")
@@ -411,7 +442,8 @@ def check_shells(args, short_tiles, pressure=0):
             click(1550, 720, "focus=System Monitor")
             serial.sendall(b"c99\r")
             click(1100, 80, "focus=Calculator")
-            assert shot("refocused").region(1000, 120, 306, 96) == answer.region(1000, 120, 306, 96)
+            if shot("refocused").region(1000, 120, 306, 96) != answer.region(1000, 120, 306, 96):
+                raise AssertionError('refocusing changed the answer')
             send_and_wait_frame(b"!", "window: CPL3 activation aborted")
             # The abort precedes repaint. A half-cleared framebuffer also loses the result.
             expect("focus=Calculator", timeout=10)
@@ -460,7 +492,8 @@ def check_shells(args, short_tiles, pressure=0):
             send_and_wait_frame(b"calendar\r", "month=202312")
             today = shot("alpenglowed-calendar")
             january = key_frame("right", "month=202401", "alpenglowed-calendar-january")
-            assert today.region(980, 766, 100, 48) != january.region(980, 766, 100, 48)
+            if today.region(980, 766, 100, 48) == january.region(980, 766, 100, 48):
+                raise AssertionError('calendar did not update after jumping to today')
             send_and_wait_frame(b"!", "window: CPL3 activation aborted")
             expect("focus=Calendar", timeout=10)
             click(1888, 750, "focus=System Monitor")
@@ -477,7 +510,8 @@ def check_shells(args, short_tiles, pressure=0):
             send_and_wait_frame(b"/README.md\r", "focus=Files")
             send_and_wait_frame(b"\x12", "read=89 scroll=0")
             original = shot("reader-tiled").region(990, 830, 650, 80)
-            assert max(original) > 180
+            if max(original) <= 180:
+                raise AssertionError('empty original preview')
             for key in (b"!", b"@"):
                 send_and_wait_frame(key, "window: CPL3 activation aborted")
                 expect("focus=Reader", timeout=10)
@@ -496,11 +530,13 @@ def check_shells(args, short_tiles, pressure=0):
                 send_and_wait_frame(b"\r", "hex=0 bytes=40")
                 rows = (x + 270, y + 94, 410, 108)
                 binary = shot(f"{shell}-hex-binary").region(*rows)
-                assert max(binary) > 150
+                if max(binary) <= 150:
+                    raise AssertionError('empty binary preview')
                 for key in (b"!", b"@"):
                     click(x + 90, y + 126, "hex=1 bytes=89")
                     text = shot(f"{shell}-hex-text").region(*rows)
-                    assert text != binary and max(text) > 150
+                    if not (text != binary and max(text) > 150):
+                        raise AssertionError('text preview missing or identical to binary')
                     click(x + 90, y + 90, "hex=0 bytes=40")
                     shot(f"{shell}-hex-back", lambda f: f.region(*rows) == binary)
                     send_and_wait_frame(key, "window: CPL3 activation aborted")
@@ -532,7 +568,8 @@ def check_shells(args, short_tiles, pressure=0):
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
             expect("space> ", timeout=10)
             reply = send_and_wait_frame(b"cat tasks.txt\n", "space> ")
-            assert "[x] " + "a" * 48 in reply and "[ ] " not in reply, reply
+            if not ("[x] " + "a" * 48 in reply and "[ ] " not in reply):
+                raise AssertionError('unexpected task after toggle', reply)
             # Seed the target of the forged four-byte filename through the command bar.
             console.launch("alpenglowed")
             command = b"> write term intact"
@@ -540,7 +577,8 @@ def check_shells(args, short_tiles, pressure=0):
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
             expect("space> ", timeout=10)
             reply = send_and_wait_frame(b"cat term\n", "space> ")
-            assert "intact" in reply.splitlines(), reply
+            if "intact" not in reply.splitlines():
+                raise AssertionError('missing intact line', reply)
             console.launch("orbit")
             pointer = (960, 540)
             click(180, 165, "focus=Terminal")
@@ -555,11 +593,14 @@ def check_shells(args, short_tiles, pressure=0):
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
             expect("space> ", timeout=10)
             reply = send_and_wait_frame(b"cat term.txt\n", "space> ")
-            assert "safe" in reply.splitlines() and "safeX" not in reply and "forged" not in reply, reply
+            if not ("safe" in reply.splitlines() and "safeX" not in reply and "forged" not in reply):
+                raise AssertionError('invalid save changed safe text', reply)
             reply = send_and_wait_frame(b"cat term\n", "space> ")
-            assert "intact" in reply.splitlines(), reply
+            if "intact" not in reply.splitlines():
+                raise AssertionError('missing intact line', reply)
             reply = send_and_wait_frame(b"cat tasks.txt\n", "space> ")
-            assert "[ ] " + "a" * 48 in reply, reply
+            if "[ ] " + "a" * 48 not in reply:
+                raise AssertionError('task did not return to unchecked state', reply)
             for mode, shell, search, x, y, close_x, switch_x, target in (
                 (0, "orbit", b"\x0fsettings\r", 396, 228, 1236, 1050, "alpenglowed"),
                 (1, "alpenglowed", b"settings\r", 966, 734, 1888, 1330, "orbit"),
@@ -569,7 +610,8 @@ def check_shells(args, short_tiles, pressure=0):
                 send_and_wait_frame(search, "focus=Settings")
                 title = (x + 222, y + 48, 145, 34)
                 initial = shot(f"{shell}-settings").region(*title)
-                assert max(initial) > 180
+                if max(initial) <= 180:
+                    raise AssertionError('initial content is blank')
                 for key, px, py in ((b"@", x + 204, y + 90), (b"#", switch_x, y + 156)):
                     send_and_wait_frame(key, f"m={mode} ov=0")
                     click(px, py, "desktop-sci: refused Settings request")
@@ -614,7 +656,8 @@ def check_shells(args, short_tiles, pressure=0):
                 send_and_wait_frame(b"\x11", "desktop-sci: exited")
                 expect("space> ", timeout=10)
                 reply = send_and_wait_frame(b"cat notes.txt\n", "space> ")
-                assert "abc" in reply and "aXbc" not in reply, reply
+                if not ("abc" in reply and "aXbc" not in reply):
+                    raise AssertionError('unexpected editor insertion', reply)
             console.launch("orbit")
             pointer = (960, 540)
             send_and_wait_frame(b"\x0ftext editor\rZ", "modified=1 bytes=4")
@@ -626,39 +669,54 @@ def check_shells(args, short_tiles, pressure=0):
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
             expect("space> ", timeout=10)
             reply = send_and_wait_frame(b"cat notes.txt\n", "space> ")
-            assert "xyz" in reply and "Zabc" not in reply, reply
+            if not ("xyz" in reply and "Zabc" not in reply):
+                raise AssertionError('unexpected editor replacement', reply)
             trace = (out_dir / "interrupts.log").read_text()
-            assert sum("v=0e e=0004 i=0 cpl=3 IP=001b:0000000063" in line and "CR2=0000000065000040" in line
-                       for line in trace.splitlines()) == 2, "expected editor denial in both shells"
+            if sum("v=0e e=0004 i=0 cpl=3 IP=001b:0000000063" in line and "CR2=0000000065000040" in line
+                       for line in trace.splitlines()) != 2:
+                raise AssertionError("expected editor denial in both shells")
             for error, address in (("0007", "40009000"), ("0004", "65000040")):
-                assert any(f"v=0e e={error} i=0 cpl=3 IP=001b:0000000064" in line and f"CR2=00000000{address}" in line
-                           for line in trace.splitlines()), f"missing Files denial at {address}"
-            assert any("v=0e e=0004 i=0 cpl=3 IP=001b:0000000065" in line and "CR2=0000000067000040" in line
-                       for line in trace.splitlines()), "Terminal could read Tasks text"
-            assert any("v=0e e=0004 i=0 cpl=3 IP=001b:0000000067" in line and "CR2=0000000068000040" in line
-                       for line in trace.splitlines()), "Tasks could read Monitor text"
-            assert sum("v=0e e=0004 i=0 cpl=3 IP=001b:0000000066" in line and "CR2=0000000068000040" in line
-                       for line in trace.splitlines()) >= 2
-            assert any("v=0e e=0004 i=0 cpl=3 IP=001b:0000000068" in line and "CR2=000000006f000040" in line
-                       for line in trace.splitlines()), "System Monitor could read Clocks text"
+                if not any(f"v=0e e={error} i=0 cpl=3 IP=001b:0000000064" in line and f"CR2=00000000{address}" in line
+                           for line in trace.splitlines()):
+                    raise AssertionError(f"missing Files denial at {address}")
+            if not any("v=0e e=0004 i=0 cpl=3 IP=001b:0000000065" in line and "CR2=0000000067000040" in line
+                       for line in trace.splitlines()):
+                raise AssertionError("Terminal could read Tasks text")
+            if not any("v=0e e=0004 i=0 cpl=3 IP=001b:0000000067" in line and "CR2=0000000068000040" in line
+                       for line in trace.splitlines()):
+                raise AssertionError("Tasks could read Monitor text")
+            if sum("v=0e e=0004 i=0 cpl=3 IP=001b:0000000066" in line and "CR2=0000000068000040" in line
+                       for line in trace.splitlines()) < 2:
+                raise AssertionError('unexpected editor page fault count')
+            if not any("v=0e e=0004 i=0 cpl=3 IP=001b:0000000068" in line and "CR2=000000006f000040" in line
+                       for line in trace.splitlines()):
+                raise AssertionError("System Monitor could read Clocks text")
             for error, address in (("0007", "40009000"), ("0004", "6b000040")):
-                assert sum(f"v=0e e={error} i=0 cpl=3 IP=001b:0000000069" in line and f"CR2=00000000{address}" in line
-                           for line in trace.splitlines()) == 2, f"expected Hex denial at {address} in both shells"
-            assert any("v=0e e=0004 i=0 cpl=3 IP=001b:000000006a" in line and "CR2=000000006c000040" in line
-                       for line in trace.splitlines()), "Component Graph could read Calendar text"
-            assert any("v=0e e=0004 i=0 cpl=3 IP=001b:000000006c" in line and "CR2=000000006f000040" in line
-                       for line in trace.splitlines()), "Calendar could read Clocks text"
+                if sum(f"v=0e e={error} i=0 cpl=3 IP=001b:0000000069" in line and f"CR2=00000000{address}" in line
+                           for line in trace.splitlines()) != 2:
+                    raise AssertionError(f"expected Hex denial at {address} in both shells")
+            if not any("v=0e e=0004 i=0 cpl=3 IP=001b:000000006a" in line and "CR2=000000006c000040" in line
+                       for line in trace.splitlines()):
+                raise AssertionError("Component Graph could read Calendar text")
+            if not any("v=0e e=0004 i=0 cpl=3 IP=001b:000000006c" in line and "CR2=000000006f000040" in line
+                       for line in trace.splitlines()):
+                raise AssertionError("Calendar could read Clocks text")
             for error, address in (("0007", "40009000"), ("0004", "6d000040")):
-                assert any(f"v=0e e={error} i=0 cpl=3 IP=001b:000000006b" in line and f"CR2=00000000{address}" in line
-                           for line in trace.splitlines()), f"missing Reader fault at {address}"
-            assert sum("v=0e e=0004 i=0 cpl=3 IP=001b:000000006f" in line and "CR2=000000006d000040" in line
-                       for line in trace.splitlines()) == 2, "expected Clocks sibling denial in both shells"
-            assert any("v=0e e=0005 i=0 cpl=3 IP=001b:000000006d" in line and "CR2=0000000000100000" in line
-                       for line in trace.splitlines()), "missing user protection fault at supervisor trampoline"
-            assert sum("v=0e e=0004 i=0 cpl=3 IP=001b:000000006d" in line and "CR2=0000000070001000" in line
-                       for line in trace.splitlines()) == 2, "expected stale Calculator pixel denial in both shells"
-            assert any("v=0e e=0004 i=0 cpl=3 IP=001b:000000006e" in line and "CR2=000000006d000040" in line
-                       for line in trace.splitlines()), "Base Converter could read Calculator text"
+                if not any(f"v=0e e={error} i=0 cpl=3 IP=001b:000000006b" in line and f"CR2=00000000{address}" in line
+                           for line in trace.splitlines()):
+                    raise AssertionError(f"missing Reader fault at {address}")
+            if sum("v=0e e=0004 i=0 cpl=3 IP=001b:000000006f" in line and "CR2=000000006d000040" in line
+                       for line in trace.splitlines()) != 2:
+                raise AssertionError("expected Clocks sibling denial in both shells")
+            if not any("v=0e e=0005 i=0 cpl=3 IP=001b:000000006d" in line and "CR2=0000000000100000" in line
+                       for line in trace.splitlines()):
+                raise AssertionError("missing user protection fault at supervisor trampoline")
+            if sum("v=0e e=0004 i=0 cpl=3 IP=001b:000000006d" in line and "CR2=0000000070001000" in line
+                       for line in trace.splitlines()) != 2:
+                raise AssertionError("expected stale Calculator pixel denial in both shells")
+            if not any("v=0e e=0004 i=0 cpl=3 IP=001b:000000006e" in line and "CR2=000000006d000040" in line
+                       for line in trace.splitlines()):
+                raise AssertionError("Base Converter could read Calculator text")
             print("PASS: focus, CPL3 sibling and supervisor denial, recovery, stale pixel denial, oversized damage refusal and timeout containment")
             return
         if short_tiles:
@@ -667,7 +725,8 @@ def check_shells(args, short_tiles, pressure=0):
             console.launch("alpenglowed")
             send_and_wait_frame(b"clocks\r", "bar=0 q=6 focus=Clocks")
             idle = shot("alpenglowed-clocks")
-            assert idle.getpixel((1555, 957)) == accent
+            if idle.getpixel((1555, 957)) != accent:
+                raise AssertionError('idle accent pixel mismatch')
             label = idle.region(1570, 946, 54, 22)
             zero = idle.region(1575, 875, 175, 44)
             click(1555, 957, "focus=Clocks")
@@ -677,7 +736,8 @@ def check_shells(args, short_tiles, pressure=0):
             paused = shot("alpenglowed-paused", lambda f: (
                 f.region(1570, 946, 54, 22) == label and f.region(1575, 875, 175, 44) != zero))
             move(1520, 957)
-            assert shot("alpenglowed-held").region(1575, 875, 175, 44) == paused.region(1575, 875, 175, 44)
+            if shot("alpenglowed-held").region(1575, 875, 175, 44) != paused.region(1575, 875, 175, 44):
+                raise AssertionError('held window changed while paused')
             click(1765, 957, "focus=Clocks")
             shot("alpenglowed-reset", lambda f: f.region(1575, 875, 175, 44) == zero)
             click(1555, 957, "focus=Clocks")
@@ -697,13 +757,17 @@ def check_shells(args, short_tiles, pressure=0):
             # Retiling moves the graph up 172 px. The object and domain stay
             # fixed, but the waiting window no longer shows the exited state.
             # Graph and Clocks stay fixed above Calculator.
-            assert loaded.region(986, 638, 897, 54) == before.region(986, 810, 897, 54)
-            assert loaded.region(986, 702, 819, 22) == before.region(986, 874, 819, 22)
-            assert max(loaded.region(1805, 702, 80, 22)) > 180 > max(before.region(1805, 874, 80, 22))
+            if loaded.region(986, 638, 897, 54) != before.region(986, 810, 897, 54):
+                raise AssertionError('retile changed graph header')
+            if loaded.region(986, 702, 819, 22) != before.region(986, 874, 819, 22):
+                raise AssertionError('retile changed graph identity')
+            if not max(loaded.region(1805, 702, 80, 22)) > 180 > max(before.region(1805, 874, 80, 22)):
+                raise AssertionError('waiting graph row did not update its state')
             pointer = (960, 540)
             click(1888, 835, "focus=Component Graph")
             closed = shot("alpenglowed-graph-closed")
-            assert closed.region(986, 808, 897, 160) == before.region(986, 808, 897, 160)
+            if closed.region(986, 808, 897, 160) != before.region(986, 808, 897, 160):
+                raise AssertionError('closing Calculator did not restore graph')
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
             expect("space> ", timeout=10)
             for app in ("clock", "sysinfo", "clock"):
@@ -720,23 +784,35 @@ def check_shells(args, short_tiles, pressure=0):
 
             # Ephemeral runs leave no rows. The six retained window domains
             # survive; the desktop reuses its domain with a new object ID.
-            assert max(name(before, 0)) > 180 and name(before, 0) != name(before, 6)
-            assert before.region(986, 810, 570, 22) == graph.region(986, 810, 570, 22)
-            assert state(before, 0) == state(graph, 0) != state(graph, 6)
-            assert before.region(986, 842, 897, 150) == graph.region(986, 842, 897, 150)
-            assert before.region(986, 1002, 220, 22) == graph.region(986, 1002, 220, 22)
-            assert before.region(1210, 1002, 70, 22) != graph.region(1210, 1002, 70, 22)
-            assert name(before, 6) == name(graph, 6) and state(before, 6) == state(graph, 6)
-            assert max(before.region(1560, 810, 100, 22)) > 100 > max(graph.region(1560, 810, 100, 22))
-            assert max(graph.region(1560, 1002, 100, 22)) > 100 > max(before.region(1560, 1002, 100, 22))
+            if not (max(name(before, 0)) > 180 and name(before, 0) != name(before, 6)):
+                raise AssertionError('graph names are missing or identical')
+            if before.region(986, 810, 570, 22) != graph.region(986, 810, 570, 22):
+                raise AssertionError('retained graph identity changed')
+            if not state(before, 0) == state(graph, 0) != state(graph, 6):
+                raise AssertionError('unexpected retained or desktop state')
+            if before.region(986, 842, 897, 150) != graph.region(986, 842, 897, 150):
+                raise AssertionError('retained graph rows changed')
+            if before.region(986, 1002, 220, 22) != graph.region(986, 1002, 220, 22):
+                raise AssertionError('desktop domain changed')
+            if before.region(1210, 1002, 70, 22) == graph.region(1210, 1002, 70, 22):
+                raise AssertionError('desktop object ID was reused')
+            if not (name(before, 6) == name(graph, 6) and state(before, 6) == state(graph, 6)):
+                raise AssertionError('desktop name or state changed')
+            if not max(before.region(1560, 810, 100, 22)) > 100 > max(graph.region(1560, 810, 100, 22)):
+                raise AssertionError('old graph selection remained visible')
+            if not max(graph.region(1560, 1002, 100, 22)) > 100 > max(before.region(1560, 1002, 100, 22)):
+                raise AssertionError('new graph selection is missing')
             down = key_frame("down", "focus=Component Graph", "graph-down")
-            assert name(down, 0) == name(graph, 1)
+            if name(down, 0) != name(graph, 1):
+                raise AssertionError('graph did not scroll down one row')
             up = key_frame("up", "focus=Component Graph", "graph-up")
-            assert name(up, 0) == name(graph, 0)
+            if name(up, 0) != name(graph, 0):
+                raise AssertionError('graph did not scroll back to the first row')
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
             expect("space> ", timeout=10)
             reply = send_and_wait_frame(b"cat tasks.txt\n", "space> ")
-            assert "keep-my-text" in reply, reply
+            if "keep-my-text" not in reply:
+                raise AssertionError('editor text lost', reply)
 
             # The same 4096-byte prefix must render identically. Only the
             # longer saved file should add the partial label to the footer.
@@ -751,18 +827,22 @@ def check_shells(args, short_tiles, pressure=0):
                 frame = shot(f"reader-{size}")
                 if size == 4096:
                     body = frame.region(575, 340, 175, 370)
-                    assert max(body) > 180 and max(frame.region(658, 741, 40, 16)) < 80
+                    if not (max(body) > 180 and max(frame.region(658, 741, 40, 16)) < 80):
+                        raise AssertionError('unexpected initial body or indicator pixels')
                     key_frame("down", "read=4096 scroll=1", "reader-down")
                     click(1295, 266, "focus=Files")
                 else:
-                    assert frame.region(575, 340, 175, 370) == body
-                    assert max(frame.region(658, 741, 40, 16)) > 100
+                    if frame.region(575, 340, 175, 370) != body:
+                        raise AssertionError('body changed unexpectedly')
+                    if max(frame.region(658, 741, 40, 16)) <= 100:
+                        raise AssertionError('indicator missing after input')
             # Both clients map the same virtual address. Replacing and then
             # revoking Hex's shorter snapshot must leave Reader's copy intact.
             send_and_wait_frame(b"\x0fhex inspector\r", "hex=0 bytes=40")
             click(220, 288, "hex=3 bytes=512")
             large = shot("hex-limit")
-            assert max(large.region(415, 320, 260, 100)) > 150
+            if max(large.region(415, 320, 260, 100)) <= 150:
+                raise AssertionError('large view is blank')
             click(1000, 108, "read=4096 scroll=0")
             shot("reader-after-hex", lambda f: f.region(575, 340, 175, 370) == body)
             send_and_wait_frame(b"\x11", "desktop-sci: exited")
@@ -785,7 +865,8 @@ def check_shells(args, short_tiles, pressure=0):
         console.launch("orbit", timeout=25)
         time.sleep(0.15)
         img_gnome = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-desktop.png")
-        assert img_gnome.size == (1920, 1080), f"unexpected size {img_gnome.size}"
+        if img_gnome.size != (1920, 1080):
+            raise AssertionError(f"unexpected size {img_gnome.size}")
         check_top_bar(img_gnome)
         check_terminal_header(img_gnome, 90, 96, 760, 32)
         print("[2/7] Captured Orbit desktop (1920x1080)")
@@ -794,12 +875,14 @@ def check_shells(args, short_tiles, pressure=0):
         send_and_wait_frame(b"\x0f", "m=0 ov=1 qs=0 cal=0")
         expect("desktop-sci: motion anim=0 appdraw=0", timeout=10)
         img_ov = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-overview.png")
-        assert img_ov.getpixel((200, 100))[0] < 20 and img_ov.getpixel((200, 100)) != img_gnome.getpixel((200, 100)), "Overview backdrop mismatch"
+        if not (img_ov.getpixel((200, 100))[0] < 20 and img_ov.getpixel((200, 100)) != img_gnome.getpixel((200, 100))):
+            raise AssertionError("Overview backdrop mismatch")
         print("[3/7] Captured Orbit Activities Overview + Dash")
 
         # Orbit Show Apps (Ctrl+A)
         send_and_wait_frame(b"\x01", "m=0 ov=1 qs=0 cal=0")
-        assert shot("gnome-appgrid").region(400, 220, 1120, 600) != img_ov.region(400, 220, 1120, 600)
+        if shot("gnome-appgrid").region(400, 220, 1120, 600) == img_ov.region(400, 220, 1120, 600):
+            raise AssertionError('opening the app grid did not change the overview')
         send_and_wait_frame(b"\x01", "m=0 ov=1 qs=0 cal=0")
 
         # Live inline math search inside Orbit Overview
@@ -820,7 +903,8 @@ def check_shells(args, short_tiles, pressure=0):
         send_and_wait_frame(b"\r", "ov=0 qs=0 cal=0 bar=1 q=0 focus=Text Editor")
         move(860, 400)
         new = shot("editor-new")
-        assert new.getpixel((1400, 145)) == (41, 41, 46), "first line should follow the tab strip"
+        if new.getpixel((1400, 145)) != (41, 41, 46):
+            raise AssertionError("first line should follow the tab strip")
         send_and_wait_frame(b"Field notes\r\rMorning light on the ridge\rCloud cover low over the valley\r\rtwo wrds", "modified=1 bytes=81")
         click(1029, 256, "focus=Text Editor")  # after the w on line six
         move(860, 400)
@@ -828,26 +912,32 @@ def check_shells(args, short_tiles, pressure=0):
         key_frame("left", "focus=Text Editor", "editor-left")
         modified = key_frame("delete", "modified=1 bytes=82", "editor-modified")
         above = key_frame("up", "focus=Text Editor", "editor-up")
-        assert above.getpixel((1400, 256)) != modified.getpixel((1400, 256))
+        if above.getpixel((1400, 256)) == modified.getpixel((1400, 256)):
+            raise AssertionError('modified view did not update the expected pixel')
         key_frame("down", "focus=Text Editor", "editor-down")
         key_frame("end", "focus=Text Editor", "editor-end")
         send_and_wait_frame(b"\x0fREADME.md\r", "focus=Files ws=0 placement=0 selected=1")
         preview = shot("files-edit")
         # README has three lines. The last two wrap, leaving Settings on row five.
-        assert any(preview.getpixel((x, y))[0] > 150 for x in range(798, 880) for y in range(681, 701)), "clipped preview"
+        if not any(preview.getpixel((x, y))[0] > 150 for x in range(798, 880) for y in range(681, 701)):
+            raise AssertionError("clipped preview")
         idle, lit = (65, 65, 71), (228, 228, 231)
         ctrl, letter, enter = (815, 495), (850, 495), (934, 495)
-        assert all(preview.getpixel(pt) == idle for pt in (ctrl, letter, enter))
+        if not all(preview.getpixel(pt) == idle for pt in (ctrl, letter, enter)):
+            raise AssertionError('preview shows active keys')
         mon_cmd(mon, "sendkey ctrl 2000")
         held = shot("files-ctrl", lambda f: f.getpixel(ctrl) == lit)
-        assert held.getpixel(letter) == idle
+        if held.getpixel(letter) != idle:
+            raise AssertionError('released letter key stayed active')
         shot("files-release", lambda f: f.getpixel(ctrl) == idle)
         move(890, 502)
         edit = shot("files-edit-hover", lambda f: f.getpixel(enter) == lit)
-        assert edit.getpixel(ctrl) == idle
+        if edit.getpixel(ctrl) != idle:
+            raise AssertionError('control key stayed active while editing')
         move(780, 502)
         read = shot("files-read-hover", lambda f: f.getpixel(letter) == lit)
-        assert read.getpixel(ctrl) == lit and read.getpixel(enter) == idle
+        if not (read.getpixel(ctrl) == lit and read.getpixel(enter) == idle):
+            raise AssertionError('incorrect control or enter state while reading')
         click(926, 502, "modified=0 bytes=89")
         click(965, 111, "modified=1 bytes=82")
         send_and_wait_frame(b"\x0fREADME.md\r", "focus=Files ws=0 placement=0 selected=1")
@@ -862,14 +952,17 @@ def check_shells(args, short_tiles, pressure=0):
         send_and_wait_frame(b"\x0e", "modified=0 bytes=89")
         send_and_wait_frame(b"\x10", "modified=1 bytes=82")
         move(860, 400)
-        assert shot("editor-tabs").getpixel((1614, 546)) == idle
+        if shot("editor-tabs").getpixel((1614, 546)) != idle:
+            raise AssertionError('editor tab key did not return to idle')
         move(1650, 552)
         shot("editor-save-hover", lambda f: f.getpixel((1614, 546)) == lit)
         move(860, 400)
         send_and_wait_frame(b"\x13", "modified=0 bytes=82")
         saved = capture(mon, out_dir / "frame.ppm", out_dir / "editor-saved.png")
-        assert saved.getpixel((1614, 546)) not in (idle, lit)
-        assert saved.region(930, 100, 130, 26) != modified.region(930, 100, 130, 26), "unchanged file tab"
+        if saved.getpixel((1614, 546)) in (idle, lit):
+            raise AssertionError('saved state looks idle or pressed')
+        if saved.region(930, 100, 130, 26) == modified.region(930, 100, 130, 26):
+            raise AssertionError("unchanged file tab")
         send_and_wait_frame(b"\x0fnotes.txt", "ov=1 qs=0 cal=0 bar=1 q=9")
         capture(mon, out_dir / "frame.ppm", out_dir / "gnome-file.png")
         click(960, 160, "ov=0 qs=0 cal=0 bar=1 q=0 focus=Files")
@@ -883,14 +976,18 @@ def check_shells(args, short_tiles, pressure=0):
         for key, mode, left, right in [("left", 2, True, False), ("right", 3, False, True),
                                        ("up", 1, True, True), ("down", 0, False, False)]:
             frame = key_frame(f"meta_l-{key}", f"focus=Terminal ws=0 placement={mode}", f"gnome-{key}")
-            assert (frame.getpixel((175, 44)) != original.getpixel((175, 44))) == left
-            assert (frame.getpixel((1575, 44)) != original.getpixel((1575, 44))) == right
-        assert frame.getpixel((175, 108)) == header, "floating header not restored"
+            if (frame.getpixel((175, 44)) != original.getpixel((175, 44))) != left:
+                raise AssertionError('left tab indicator mismatch')
+            if (frame.getpixel((1575, 44)) != original.getpixel((1575, 44))) != right:
+                raise AssertionError('right tab indicator mismatch')
+        if frame.getpixel((175, 108)) != header:
+            raise AssertionError("floating header not restored")
 
         key_frame("meta_l", "ov=1", "gnome-super")
         click(943, 888, "ws=1")
         empty = shot("gnome-workspace", lambda f: f.getpixel((938, 888)) == img_ov.getpixel((908, 888)))
-        assert empty.getpixel((908, 888)) != img_ov.getpixel((908, 888))
+        if empty.getpixel((908, 888)) == img_ov.getpixel((908, 888)):
+            raise AssertionError('empty view did not replace overview pixels')
         key_frame("left", "focus=Terminal ws=0", "gnome-workspace-return")
         send_and_wait_frame(b"\x1b", "ov=0 qs=0 cal=0")
 
@@ -908,7 +1005,8 @@ def check_shells(args, short_tiles, pressure=0):
             f.region(945, 585, 60, 28) == clock.region(945, 585, 60, 28) and
             f.region(950, 514, 175, 40) != clock.region(950, 514, 175, 40)))
         move(900, 597)
-        assert shot("gnome-clocks-held").region(950, 514, 175, 40) == paused.region(950, 514, 175, 40)
+        if shot("gnome-clocks-held").region(950, 514, 175, 40) != paused.region(950, 514, 175, 40):
+            raise AssertionError('held clock changed while paused')
         click(1150, 597, "focus=Clocks")
         reset = shot("gnome-clocks-reset", lambda f: f.region(940, 510, 200, 110) == clock.region(940, 510, 200, 110))
         buttons = reset.region(880, 580, 220, 40)
@@ -947,7 +1045,8 @@ def check_shells(args, short_tiles, pressure=0):
         send_and_wait_frame(b"\x0b", "m=0 ov=0 qs=1 cal=0")
         expect("desktop-sci: motion anim=0 appdraw=0", timeout=10)
         img_qs = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-quick-settings.png")
-        assert img_qs.getpixel((1560, 56)) != img_gnome.getpixel((1560, 56)) and 36 <= img_qs.getpixel((1560, 56))[0] <= 51, "Quick Settings card mismatch"
+        if not (img_qs.getpixel((1560, 56)) != img_gnome.getpixel((1560, 56)) and 36 <= img_qs.getpixel((1560, 56))[0] <= 51):
+            raise AssertionError("Quick Settings card mismatch")
         print("[4/7] Captured Orbit Quick Settings popover")
 
         # Orbit calendar and session counts (Ctrl+L)
@@ -967,8 +1066,10 @@ def check_shells(args, short_tiles, pressure=0):
             click(800, y, "focus=Settings")
             preset = shot("appearance-" + name, lambda f: f.getpixel((900, y)) == selected
                           and f.getpixel((110, 390)) == terminal)
-            assert preset.getpixel((900, 349)) != selected
-            assert preset.region(1700, 150, 210, 230) != graphite.region(1700, 150, 210, 230)
+            if preset.getpixel((900, 349)) == selected:
+                raise AssertionError('preset remained selected')
+            if preset.region(1700, 150, 210, 230) == graphite.region(1700, 150, 210, 230):
+                raise AssertionError('preset preview did not change')
             send_and_wait_frame(b"\x0f", "ov=1")
             click(943, 888, "ws=1")
             key_frame("esc", "ov=0 qs=0 cal=0 bar=1 q=0 ws=1", "wallpaper-" + name)
@@ -982,10 +1083,12 @@ def check_shells(args, short_tiles, pressure=0):
              f.region(1700, 150, 210, 230) == graphite.region(1700, 150, 210, 230))
         click(460, 345, "focus=Settings")
         switched = click(1050, 400, "desktop-sci: switched mode=alpenglowed")
-        assert "desktop-sci: frame done m=1 ov=0 qs=0 cal=0 bar=1" in switched, switched
+        if "desktop-sci: frame done m=1 ov=0 qs=0 cal=0 bar=1" not in switched:
+            raise AssertionError('unexpected desktop frame state', switched)
         # A second repaint can still be drawing the tiles. Wait for the search caret.
         img_alp = shot("alpenglowed-bar", lambda f: f.getpixel((605, 305))[0] > 180)
-        assert img_alp.getpixel((960, 500)) != img_gnome.getpixel((960, 500)), "Alpenglowed did not repaint"
+        if img_alp.getpixel((960, 500)) == img_gnome.getpixel((960, 500)):
+            raise AssertionError("Alpenglowed did not repaint")
         check_top_bar(img_alp)
         print("[6/7] Switched live to Alpenglowed & captured Command Bar")
 
@@ -1021,20 +1124,25 @@ def check_shells(args, short_tiles, pressure=0):
         click(1220, 232, "focus=Files ws=0 placement=0 selected=3")
         first_page = key_frame("up", "selected=2", "files-first-page")
         last_page = key_frame("down", "selected=3", "files-last-page")
-        assert first_page.region(1794, 96, 84, 24) != last_page.region(1794, 96, 84, 24), "missing visible file range"
+        if first_page.region(1794, 96, 84, 24) == last_page.region(1794, 96, 84, 24):
+            raise AssertionError("missing visible file range")
         click(1736, 108, "modified=0 bytes=82")
         shot("alpenglowed-edit")
         wide = key_frame("meta_l-right", "split=60", "alpenglowed-wide")
-        assert wide.getpixel((1050, 250)) == tiled.getpixel((750, 250)) != tiled.getpixel((1050, 250))
+        if not wide.getpixel((1050, 250)) == tiled.getpixel((750, 250)) != tiled.getpixel((1050, 250)):
+            raise AssertionError('wide layout does not match the tiled reference')
         key_frame("meta_l-left", "split=50", "alpenglowed-balanced")
         narrow = key_frame("meta_l-left", "split=40", "alpenglowed-narrow")
-        assert narrow.getpixel((850, 250)) != tiled.getpixel((850, 250))
+        if narrow.getpixel((850, 250)) == tiled.getpixel((850, 250)):
+            raise AssertionError('narrow layout did not change')
 
         click(56, 16, "ws=1")
         second = shot("alpenglowed-workspace")
         # Sample left of the pointer, which overlaps the underline.
-        assert second.getpixel((48, 30)) == tiled.getpixel((16, 30)) == accent
-        assert second.getpixel((24, 30)) != tiled.getpixel((24, 30))
+        if not second.getpixel((48, 30)) == tiled.getpixel((16, 30)) == accent:
+            raise AssertionError('unexpected second window accent')
+        if second.getpixel((24, 30)) == tiled.getpixel((24, 30)):
+            raise AssertionError('second window did not change the title pixel')
         click(24, 16, "ws=0")
         click(1868, 16, "bar=1")
         click(1868, 16, "bar=0")
@@ -1063,14 +1171,16 @@ def check_shells(args, short_tiles, pressure=0):
         calc = shot("gnome-apps-calc", lambda f: f.region(1190, 120, 116, 20) != apps.region(1190, 120, 116, 20)
                     and f.getpixel((980, 120)) == apps.getpixel((980, 120)))
         result = calc.region(1190, 180, 116, 36)
-        assert result != apps.region(1190, 180, 116, 36), "keypad did not change result"
+        if result == apps.region(1190, 180, 116, 36):
+            raise AssertionError("keypad did not change result")
         send_and_wait_frame(b"c42\r", "focus=Calculator")
         shot("gnome-apps-42", lambda f: f.region(1190, 145, 116, 30) != calc.region(1190, 145, 116, 30)
              and f.region(1190, 180, 116, 36) == result)
         click(1550, 720, "focus=System Monitor")
         click(150, 680, "focus=Settings ws=0 placement=0 split=50")
         settings = shot("settings-50")
-        assert settings.region(300, 580, 600, 340) != apps.region(300, 580, 600, 340)
+        if settings.region(300, 580, 600, 340) == apps.region(300, 580, 600, 340):
+            raise AssertionError('settings did not replace apps')
         click(350, 656, "split=40")
         shot("settings-40")
         # Files opens a saved text snapshot without changing the editor buffer.
@@ -1082,11 +1192,13 @@ def check_shells(args, short_tiles, pressure=0):
         send_and_wait_frame(b"\x06", "read=82 scroll=0")
         down = key_frame("down", "read=82 scroll=1", "reader-scrolled")
         top = key_frame("up", "read=82 scroll=0", "reader-top")
-        assert max(top.region(798, 906, 120, 20)) > 180 > max(down.region(798, 906, 120, 20))
+        if not max(top.region(798, 906, 120, 20)) > 180 > max(down.region(798, 906, 120, 20)):
+            raise AssertionError('scroll indicator did not move')
         send_and_wait_frame(b"\x06\x0fREADME.md\r", "focus=Files ws=0 placement=0 selected=1")
         text_file = shot("files-text")
         binary = key_frame("up", "selected=0", "files-binary")
-        assert binary.region(445, 96, 92, 24) != text_file.region(445, 96, 92, 24), "Read still visible on binary"
+        if binary.region(445, 96, 92, 24) == text_file.region(445, 96, 92, 24):
+            raise AssertionError("Read still visible on binary")
         click(490, 108, "focus=Files ws=0 placement=0 selected=0")
         send_and_wait_frame(b"\r", "focus=Hex Inspector ws=0 placement=0 hex=0 bytes=40 ")
         shot("files-hex")
@@ -1113,11 +1225,14 @@ def check_shells(args, short_tiles, pressure=0):
         click(1200, 300, "month=202401")
         leap = key_frame("right", "month=202402", "calendar-leap")
         # Feb 29, 2024 is Thursday in week five. Friday must be blank.
-        assert any(leap.getpixel((x, y))[0] > 100 for x in range(1018, 1050) for y in range(590, 615))
-        assert all(leap.getpixel((x, y))[0] < 100 for x in range(1093, 1125) for y in range(590, 615))
+        if not any(leap.getpixel((x, y))[0] > 100 for x in range(1018, 1050) for y in range(590, 615)):
+            raise AssertionError('leap day missing')
+        if not all(leap.getpixel((x, y))[0] < 100 for x in range(1093, 1125) for y in range(590, 615)):
+            raise AssertionError('extra day after leap day')
         key_frame("left", "month=202401", "calendar-january")
         click(1140, 304, "month=202312")
-        assert shot("calendar-reset").region(700, 327, 520, 350) == december.region(700, 327, 520, 350)
+        if shot("calendar-reset").region(700, 327, 520, 350) != december.region(700, 327, 520, 350):
+            raise AssertionError('calendar did not reset to December')
         serial.sendall(b"\x11")
         expect("desktop-sci: exited", timeout=10.0)
         expect("space> ", timeout=10.0)
@@ -1127,19 +1242,22 @@ def check_shells(args, short_tiles, pressure=0):
         pointer = (960, 540)
         extra = shot("gnome-extra")
         click(140, 192, "focus=Hex Inspector")
-        assert shot("gnome-extra-hex").region(240, 150, 640, 300) != extra.region(240, 150, 640, 300)
+        if shot("gnome-extra-hex").region(240, 150, 640, 300) == extra.region(240, 150, 640, 300):
+            raise AssertionError('hex view did not update')
         click(1050, 187, "focus=Tasks")
         send_and_wait_frame(b"one\rtwo\rthree\rfour\rfive\r", "focus=Tasks")
         populated = shot("tasks-populated")
         click(1050, 187, "focus=Tasks")
         toggled = shot("gnome-extra-tasks-toggle")
-        assert toggled.region(960, 175, 24, 24) != populated.region(960, 175, 24, 24)
+        if toggled.region(960, 175, 24, 24) == populated.region(960, 175, 24, 24):
+            raise AssertionError('toggle did not change the populated row')
         send_and_wait_frame(b"ship-qa\r", "focus=Tasks")
         shot("gnome-extra-tasks-added", lambda f: f.region(990, 380, 180, 30) != toggled.region(990, 380, 180, 30))
         send_and_wait_frame(b"seven\reight\rnine\rten\r", "focus=Tasks")
         full = shot("tasks-full")
         previous = key_frame("up", "focus=Tasks", "tasks-previous")
-        assert previous.region(951, 373, 100, 2) != full.region(951, 373, 100, 2)
+        if previous.region(951, 373, 100, 2) == full.region(951, 373, 100, 2):
+            raise AssertionError('previous page indicator did not change')
         send_and_wait_frame(b"\r", "focus=Tasks")
         click(1050, 201, "focus=Tasks")  # gap after the first visible row
         click(1050, 223, "focus=Tasks")  # seven rows fit; the fifth task is second
@@ -1147,15 +1265,19 @@ def check_shells(args, short_tiles, pressure=0):
         key_frame("up", "focus=Tasks", "tasks-scroll-up")
         click(900, 780, "focus=Component Graph")
         graph = shot("gnome-extra-graph")
-        assert len({graph.getpixel((x, y)) for x in range(200, 1700, 8) for y in range(600, 1000, 8)}) >= 8
+        if len({graph.getpixel((x, y)) for x in range(200, 1700, 8) for y in range(600, 1000, 8)}) < 8:
+            raise AssertionError('graph lacks color variation')
         serial.sendall(b"\x11")
         expect("desktop-sci: exited", timeout=10.0)
         expect("space> ", timeout=10)
         serial.sendall(b"cat tasks.txt\n")
         reply = expect("space> ", timeout=10)
-        assert "[x] one\n" in reply.replace("\r", "") and "[ ] ship-qa" in reply, reply
-        assert "[ ] four" in reply, reply
-        assert "[x] nine" in reply and "[ ] ten" in reply and "[x] five" in reply, reply
+        if not ("[x] one\n" in reply.replace("\r", "") and "[ ] ship-qa" in reply):
+            raise AssertionError('unexpected task completion states', reply)
+        if "[ ] four" not in reply:
+            raise AssertionError('fourth task missing', reply)
+        if not ("[x] nine" in reply and "[ ] ten" in reply and "[x] five" in reply):
+            raise AssertionError('unexpected task states after scrolling', reply)
         print("[7/7] Exercised all 13 apps and verified saved tasks through SpaciousFS")
 
         # Open Settings from a filtered bar. Reselecting the active desktop must
@@ -1179,7 +1301,8 @@ def check_shells(args, short_tiles, pressure=0):
             click(x, y, expected)
             switched = shot(f"switch-{name}")
             if name == "gnome":
-                assert switched.getpixel((500, 10)) == img_gnome.getpixel((500, 10))
+                if switched.getpixel((500, 10)) != img_gnome.getpixel((500, 10)):
+                    raise AssertionError('shell switch did not preserve top bar pixels')
         send_and_wait_frame(b"\x11", "desktop-sci: exited")
         expect("space> ", timeout=10)
         console.launch("orbit")
@@ -1231,7 +1354,8 @@ def check_shells(args, short_tiles, pressure=0):
         send_and_wait_frame(b"\x11", "desktop-sci: exited")
         expect("space> ", timeout=10)
         reply = send_and_wait_frame(b"cat draft.txt\n", "space> ")
-        assert "blue red blue" in reply.splitlines(), reply
+        if "blue red blue" not in reply.splitlines():
+            raise AssertionError('unexpected edited text', reply)
 
         serial.close()
         mon.close()
@@ -1254,6 +1378,7 @@ if __name__ == "__main__":
     else:
         warm = check_shells(args, short_tiles=False, pressure=1)
         repeated = check_shells(args, short_tiles=False, pressure=5)
-        assert repeated == warm, (warm, repeated)
+        if repeated != warm:
+            raise AssertionError('resources changed after warmup', (warm, repeated))
         print('PASS five clean leases with full domains, refused sibling and stable resources')
     check_shells(args, short_tiles=False)

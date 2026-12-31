@@ -471,7 +471,12 @@ grant. This check governs the query, not arbitrary CPL0 code.
 Capability slots are 16 bytes: `[target_object_ptr][rights]`. The
 kernel mints capabilities into a root table. Each domain records a cap
 index; `sys-write` / `sys-read` require `cap-serial`, channel syscalls
-require `cap-graph`. `sys-cap-mint` / `sys-cap-revoke` always return `-1`.
+require `cap-graph`. A caller in a user domain may use these two only through
+the shared page mapped in that domain: the buffer must lie inside it, and a
+caller whose domain has no shared page is refused as well. Either refusal
+returns `-1` and reads or writes nothing, because the kernel reaches the page
+through its own mapping and must never touch one the caller does not have.
+`sys-cap-mint` / `sys-cap-revoke` always return `-1`.
 `sys-cap-check` may only query the caller's current cap and compares both the
 requested target and rights. The trusted foreign-file path checks the storage
 realm as its target. Component-level `cap-require` is still an ambient mask
