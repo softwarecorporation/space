@@ -1,0 +1,7 @@
+extern c fn in_buffer_inflate_word(address: Int, capacity: Int, count: Int) -> Int;
+
+rust {
+    fn inflate_word(request: i64) -> i64 {
+        in_buffer_inflate_word(request, 18, 18)
+    }
+}

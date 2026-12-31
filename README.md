@@ -217,7 +217,7 @@ shell render Geist Regular, Geist Bold, and fixed-cell Geist Mono from a
 [bundled TrueType subset](docs/plans/2026-10-19-display-text-architecture.md#desktop-truetype-profile)
 (`assets/fonts/SpaceGeist.ttf`, 634 glyphs); unmapped characters get a fallback box.
 Maintained checks cover shell + full runtime display/input (preempt-stop), SCI v2 desktop
-shells (`scripts/check-desktop-shells.py`), SCI loader (`hello`/`uecho`), execve SCI from FS,
+shells (`scripts/check-desktop-shells.py`), SCI loader (`hello`/`uecho`/`inflate`), execve SCI from FS,
 Linux demo / ELF personality, VFS, SpaciousFS operations (`scripts/check-spaciousfs-ops.sh`), NVMe
 volume multi-file + deep soak, UDP/TCP data path, DHCP lease, DNS A for dotted names, and
 personalities (Linux/Windows/Darwin). Components are dynamically linked: SCI v2 images carry
@@ -239,6 +239,11 @@ Those `runapp` domains still run at CPL0 on the kernel identity map, so apps are
 hardware-isolated; their declared grants are checked at load and by `int 0x80`
 syscalls, not by the kernel exports apps call directly. Timer
 preemption runs only during boot; `kernel-entry` stops it before the shell.
+
+At the standard prompt, `inflate` loads a serial-only user SCI (kind 75).
+Its shared library `libinflate` (kind 74) runs `miniz_oxide` and `adler2` in
+the caller's domain. The guest prints the decoded text and Adler-32 checksum,
+then flips a trailer bit and verifies that the library rejects the stream.
 
 Both boot prompts accept up to 254 printable ASCII bytes per command. On
 overflow they discard the whole line through Enter without executing it or
@@ -290,6 +295,10 @@ submodule. On a fresh orb, `.agents/setup` fetches the kernel CI revision from
 [softwarecorporation/inauguration](https://github.com/softwarecorporation/inauguration)
 into `../inauguration`. Existing compiler checkouts are left in place. The
 first kernel build compiles `in` from that source if needed.
+
+For `standard.bin`, use the compiler revision pinned in `.github/workflows/ci.yml`
+with Rust SCI linking, GNU x86-64 binutils and `rustup target add x86_64-unknown-none`.
+`bash scripts/build-images.sh --variant minimal` skips the Rust provider.
 
 ```sh
 cargo install inauguration --locked

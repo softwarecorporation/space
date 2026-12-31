@@ -24,7 +24,7 @@ fn runtime-hub-early-init(port: Int) -> void {
   }
 
   // Register the nanokernel's own services as dynamic-link providers, then
-  // the shared libraries (libspace, appapi), before any importing component
+  // the shared libraries (libspace, appapi, libinflate), before any importing component
   // loads.
   dyn-register-kernel-exports(port)
   let lib-load = boot-image-find(BOOT-IMAGE-LIB)
@@ -34,6 +34,10 @@ fn runtime-hub-early-init(port: Int) -> void {
   let api-load = boot-image-find(BOOT-IMAGE-APP-API)
   if api-load != 0 {
     sci-register-library(port, api-load)
+  }
+  let inflate-load = boot-image-find(BOOT-IMAGE-LIB-INFLATE)
+  if inflate-load != 0 {
+    sci-register-library(port, inflate-load)
   }
 
   proc-init(16)

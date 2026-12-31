@@ -4,7 +4,7 @@ trap '' PIPE
 
 # check-image-variants.sh — Prove the Space 0.1.0 image variants:
 #   1. standard.bin boots the full stack and registers kernel exports plus
-#      both shared libraries (libspace kind 7, appapi kind 14).
+#      libspace (7), appapi (14) and the inflate guest's Rust provider (74).
 #   2. minimal.bin boots the core-only nanokernel (smaller, no display /
 #      network runtime components) with the same dynamic linker and shell.
 #   3. The full preinstalled app set runs on demand from the shell in BOTH
@@ -75,6 +75,14 @@ assert not api_imp, f"appapi.sci has unexpected imports: {sorted(api_imp)}"
 
 std_providers = kernel_exports(build / "kernel-standard.bin") | lib_exp | api_exp
 min_providers = kernel_exports(build / "kernel-minimal.bin") | lib_exp | api_exp
+inflate_exp, inflate_imp = inspect_sci(build / "libinflate.sci")
+if inflate_imp:
+    raise AssertionError(f"libinflate.sci has unexpected imports: {sorted(inflate_imp)}")
+if "inflate_word" not in inflate_exp or "inflate_word" in std_providers:
+    raise AssertionError("only libinflate.sci should provide inflate_word")
+_, guest_imp = inspect_sci(build / "user-inflate.sci")
+if guest_imp != {"inflate_word", "lib-write", "lib-write-dec"}:
+    raise AssertionError(f"unexpected user-inflate.sci imports: {sorted(guest_imp)}")
 assert "malloc" in std_providers and "abort" in std_providers, "standard kernel missing malloc/abort"
 assert "malloc" in min_providers and "abort" in min_providers, "minimal kernel missing malloc/abort"
 
@@ -83,7 +91,7 @@ common_apps = [
     "app-files.sci", "app-clock.sci", "app-sum.sci", "app-man.sci", "app-sysinfo.sci",
     "app-grep.sci", "app-wc.sci", "app-tree.sci", "app-diff.sci",
 ]
-std_only = ["user-hello.sci", "user-echo.sci", "dynmod.sci", "app-desktop.sci"]
+std_only = ["user-hello.sci", "user-echo.sci", "user-inflate.sci", "dynmod.sci", "app-desktop.sci"]
 
 for name, entry in [("window-calc.sci", 0x6D000040), ("window-radix.sci", 0x6E000040),
                     ("window-clocks.sci", 0x6F000040), ("window-calendar.sci", 0x6C000040),
@@ -108,10 +116,11 @@ for name in common_apps:
 
 for name in std_only:
     _exp, imps = inspect_sci(build / name)
-    missing_std = sorted(imps - std_providers)
+    providers = std_providers | inflate_exp if name == "user-inflate.sci" else std_providers
+    missing_std = sorted(imps - providers)
     assert not missing_std, f"{name}: unresolved standard imports: {missing_std}"
 
-print(f"PASS: SCI v2 static manifest & symbol resolution verified across {len(common_apps) + len(std_only) + 2} modules")
+print(f"PASS: SCI v2 static manifest & symbol resolution verified across {len(common_apps) + len(std_only) + 3} modules")
 PY
 
 boot_image() (
@@ -155,6 +164,11 @@ boot_image() (
 )
 
 exercise_apps() {
+  if [ "$tag" = std ]; then
+    run_cmd "inflate" "SCI: component returned status 0x0000000000000000"
+    grep -qF 'inflate: Space!Space!Space!Space!Space!Space! Adler-32=3876719695' "$log"
+    grep -qF 'inflate: corrupt trailer rejected' "$log"
+  fi
   run_cmd "runapp calc" "calc: integer REPL"
   run_cmd "2+3*4" "calc: 2+3*4 = 14"
   run_cmd "(18-6)/4" "calc: (18-6)/4 = 3"
@@ -314,8 +328,24 @@ grep -qF 'wc: sample lines=0 words=2 bytes=7 longest-line-bytes=7' "$repacked"
 grep -qF 'grep: 1 match(es) in sample' "$repacked"
 echo 'PASS: repacked minimal kernel lists wc grep, refuses invalid apps before load and launches both'
 
+exercise_missing_inflate() {
+  run_cmd "inflate" "SCI: DENIED unresolved import inflate_word"
+  if grep -qF 'SCI: domain ' "$log"; then
+    echo 'FAIL: mapped a guest before resolving inflate_word' >&2
+    exit 1
+  fi
+}
+python3 "$SCRIPT_DIR/pack-sci-image.py" "$BUILD_DIR/kernel-standard.bin" "$BUILD_DIR/no-inflate-lib.bin" \
+  "7:$BUILD_DIR/libspace.sci" "75:$BUILD_DIR/user-inflate.sci" >/dev/null
+boot_image "$BUILD_DIR/no-inflate-lib.bin" "$BUILD_DIR/no-inflate-lib.log" missing exercise_missing_inflate
+
 boot_image "$BUILD_DIR/standard.bin" "$SERIAL_STD" std exercise_apps
 boot_image "$BUILD_DIR/minimal.bin" "$SERIAL_MIN" min exercise_apps
+grep -qF 'SCI: library registered at 0x000000003d000040' "$SERIAL_STD"
+if grep -qF 'SCI: library registered at 0x000000003d000040' "$SERIAL_MIN"; then
+  echo 'FAIL: minimal image registered libinflate' >&2
+  exit 1
+fi
 common=' calc notes hd sysmon bench files clock sum man sysinfo grep wc tree diff'
 expect_apps "$SERIAL_STD" "$common desktop"
 expect_apps "$SERIAL_MIN" "$common"

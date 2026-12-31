@@ -4,7 +4,7 @@ set -euo pipefail
 # build-images.sh — Build the two distributable boot images (Space 0.1.0):
 #
 #   standard.bin — full nanokernel (network, NVMe/USB, personalities,
-#                  display/input) + libspace + user demos + dynmod + apps.
+#                  display/input) + libspace + libinflate + user demos + dynmod + apps.
 #   minimal.bin  — core-only nanokernel (serial, VM, domains, dynamic
 #                  linking, filesystem shell) + libspace + apps.
 #
@@ -136,6 +136,10 @@ python3 "$SCRIPT_DIR/pack-spdp-sci.py" --profile editor "$BUILD_DIR/window-edito
 
 echo "[3/3] Compiling kernels and assembling images..."
 if [ "$VARIANT" != minimal ]; then
+# The compiler writes its Rust link workspace next to the package manifest.
+cp -R "$SPACE_DIR/components/guests/libinflate" "$BUILD_DIR/"
+sci "$BUILD_DIR/libinflate/lib.inx" inflate_word 0x3D000000 "$BUILD_DIR/libinflate.sci"
+sci "$SPACE_DIR/components/guests/user-inflate.in" inflate-entry 0x7D000000 "$BUILD_DIR/user-inflate.sci"
 renderer=()
 if [[ -n ${INUIT_PAYLOAD:-} ]]; then
   python3 -B "$SCRIPT_DIR/inuit_payload.py" "$INUIT_PAYLOAD" "$BUILD_DIR/inuit.bin"
@@ -180,6 +184,7 @@ done
 
 python3 "$SCRIPT_DIR/pack-sci-image.py" "$BUILD_DIR/kernel-standard.bin" "$BUILD_DIR/standard.bin" \
   "7:$BUILD_DIR/libspace.sci" "14:$BUILD_DIR/appapi.sci" "5:$BUILD_DIR/user-hello.sci" "6:$BUILD_DIR/user-echo.sci" \
+  "74:$BUILD_DIR/libinflate.sci" "75:$BUILD_DIR/user-inflate.sci" \
   "8:$BUILD_DIR/dynmod.sci" "9:$BUILD_DIR/app-calc.sci" "10:$BUILD_DIR/app-notes.sci" \
   "11:$BUILD_DIR/app-hd.sci" "12:$BUILD_DIR/app-sysmon.sci" "13:$BUILD_DIR/app-bench.sci" \
   "15:$BUILD_DIR/app-files.sci" "16:$BUILD_DIR/app-clock.sci" "17:$BUILD_DIR/app-sum.sci" \

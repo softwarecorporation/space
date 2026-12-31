@@ -1,0 +1,56 @@
+package space.user
+
+component InflateUser {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+  capability serial: DebugConsole(write)
+  export entry: InflateEntry
+}
+
+interface InflateEntry {
+  fn inflate-entry(cap-info: Int) -> Int
+}
+
+interface DebugConsole {
+  fn write(msg: String) -> void
+}
+
+fn lib-write(port: Int, addr: Int) -> void {
+}
+
+fn lib-write-dec(port: Int, value: Int) -> void {
+}
+
+fn inflate_word(request: Int) -> Int {
+}
+
+fn inflate-entry(cap-info: Int) -> Int {
+  let port = 0x3F8
+  // Private startup page, after the two startup words. The provider is RX.
+  let request = cap-info + 16
+  let text = request + 24
+  // zlib.compress(b"Space!" * 6), followed by a one-byte result selector.
+  store64(request, 0x554E4C482E0B9C78)
+  store64(request + 8, 0x0C12E700024BC60C)
+  store8(request + 16, 0x4F)
+  store8(request + 17, 0)
+  let checksum = inflate_word(request)
+  if checksum != 3876719695 { return 1 }
+  // The read-only bytes-u32 binding returns one verified word at a time.
+  for i in 0..9 {
+    store8(request + 17, i + 1)
+    store32(text + i * 4, inflate_word(request))
+  }
+  store8(text + 36, 0)
+  lib-write(port, "inflate: ")
+  lib-write(port, text)
+  lib-write(port, " Adler-32=")
+  lib-write-dec(port, checksum)
+  lib-write(port, "\n")
+  store8(request + 17, 0)
+  store8(request + 16, load8(request + 16) ^ 1)
+  if inflate_word(request) != 0 { return 2 }
+  lib-write(port, "inflate: corrupt trailer rejected\n")
+  return 0
+}
