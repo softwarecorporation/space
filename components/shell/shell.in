@@ -29,7 +29,7 @@ fn shell(port: Int) -> void {
     if shell-try-pipe(port) != 0 {
     } else if shell-try-redir(port) != 0 {
     } else if line-eq("help") != 0 {
-      serial-line(port, "help verbose quiet selftest status mem ticks ps kill test det domain chan cap pci net netstat nvme udpsend tcp dhcp dns snapshot spawn restore map sci hello uecho inflate base64 unpack apps runapp exec load_sci run fault divcheck divzero echo echo>file echo|cat peek poke proc format ls cd pwd mkdir rmdir rm cat write read mv stat edit libc vfs usb linux linuxelf linuxsyscall linuxfileio darwin darwinmacho darwinmach darwinsyscall darwinfileio windows windowspe windowsfileio fetch syscall uptime time fb fb test font desktop gui apps bench display dsp test comp halt up/down=hist")
+      serial-line(port, "help verbose quiet selftest status mem ticks ps kill test det domain chan cap pci net netstat nvme udpsend tcp dhcp dns snapshot spawn restore map sci hello uecho inflate base64 unpack rustcalc apps runapp exec load_sci run fault divcheck divzero echo echo>file echo|cat peek poke proc format ls cd pwd mkdir rmdir rm cat write read mv stat edit libc vfs usb linux linuxelf linuxsyscall linuxfileio darwin darwinmacho darwinmach darwinsyscall darwinfileio windows windowspe windowsfileio fetch syscall uptime time fb fb test font desktop gui apps bench display dsp test comp halt up/down=hist")
     } else if line-eq("verbose") != 0 {
       boot-quiet = 0
       serial-line(port, "  verbose mode enabled")
@@ -189,6 +189,8 @@ fn shell(port: Int) -> void {
       sci-load(port, boot-image-find(BOOT-IMAGE-USER-BASE64))
     } else if line-eq("unpack") != 0 {
       sci-load(port, boot-image-find(BOOT-IMAGE-USER-UNPACK))
+    } else if line-eq("rustcalc") != 0 {
+      sci-load(port, boot-image-find(BOOT-IMAGE-USER-RUSTCALC))
     } else if line-eq("apps") != 0 {
       shell-list-apps(port)
     } else if line-prefix("runapp ") >= 0 {

@@ -1,0 +1,55 @@
+package space.user
+
+component RustCalcUser {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+  capability serial: DebugConsole(write)
+  export entry: RustCalcEntry
+}
+
+interface RustCalcEntry {
+  fn rustcalc-entry(cap-info: Int) -> Int
+}
+
+interface DebugConsole {
+  fn write(msg: String) -> void
+}
+
+fn lib-write(port: Int, addr: Int) -> void {}
+fn lib-write-dec(port: Int, value: Int) -> void {}
+fn lib-write-hex(port: Int, value: Int) -> void {}
+fn calc_evaluate(address: Int, count: Int) -> Int {}
+
+// Print what the native calculator prints for one expression.
+fn show-expr(input: Int, count: Int) -> void {
+  let port = 0x3F8
+  let result = calc_evaluate(input, count)
+  if result == 4294967295 {
+    lib-write(port, "calc: syntax error\n")
+    return
+  }
+  if result == 4294967294 {
+    lib-write(port, "calc: divide by zero\n")
+    return
+  }
+  if result == 4294967293 {
+    lib-write(port, "calc: out of range\n")
+    return
+  }
+  lib-write(port, "calc: ")
+  lib-write(port, input)
+  lib-write(port, " = ")
+  lib-write-dec(port, result)
+  lib-write(port, " (0x")
+  lib-write-hex(port, result)
+  lib-write(port, ")\n")
+}
+
+fn rustcalc-entry(cap-info: Int) -> Int {
+  // The three inputs of the lab's calculator scenario.
+  show-expr("2+3*4", 5)
+  show-expr("(18-6)/4", 8)
+  show-expr("7/0", 3)
+  return 0
+}
