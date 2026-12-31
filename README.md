@@ -273,6 +273,16 @@ checks that the guest is refused without its library. On the minimal image,
 which has neither the guest nor the library, nothing may be loaded.
 The application lab runs it as its `native-rust` gate.
 
+`chain` (kind 82) is a guest for a crate chain. The wrapper crate in
+`libchain` (kind 81) calls the Base64 decoder crate that `libbase64` links,
+and the Inauguration compiler links both into that one library. The guest
+asks it for the integer that each Base64 text encodes and prints one line
+per text. `scripts/check-rust-chain.py` requires the guest's lines to equal
+those of a host Cargo build of the same wrapper crate, requires the guest
+to be refused without `libchain`, and checks that the guest also runs in an
+image without the Base64 shared library, because the chain is linked into
+one library. The application lab runs it as its `native-rust-chain` gate.
+
 Both boot prompts accept up to 254 printable ASCII bytes per command. On
 overflow they discard the whole line through Enter without executing it or
 adding it to history. Pipes and redirection share one 16 KiB capture buffer

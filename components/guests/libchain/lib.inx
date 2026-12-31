@@ -1,0 +1,7 @@
+extern c fn in_buffer_chain_decode_u32(address: Int, capacity: Int, count: Int) -> Int;
+
+rust {
+    fn chain_decode_u32(address: i64, count: i64) -> i64 {
+        in_buffer_chain_decode_u32(address, count, count)
+    }
+}

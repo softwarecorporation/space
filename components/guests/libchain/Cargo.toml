@@ -1,0 +1,9 @@
+[package]
+name = "chain"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# The decoder crate the wrapper calls. It is the crate that libbase64 links.
+[dependencies]
+quantum = { path = "../libbase64" }

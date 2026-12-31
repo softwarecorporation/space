@@ -1,0 +1,50 @@
+package space.user
+
+component ChainUser {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+  capability serial: DebugConsole(write)
+  export entry: ChainEntry
+}
+
+interface ChainEntry {
+  fn chain-entry(cap-info: Int) -> Int
+}
+
+interface DebugConsole {
+  fn write(msg: String) -> void
+}
+
+fn lib-write(port: Int, addr: Int) -> void {}
+fn lib-write-dec(port: Int, value: Int) -> void {}
+fn chain_decode_u32(address: Int, count: Int) -> Int {}
+
+// Print the integer that one Base64 text encodes.
+fn show-word(input: Int) -> void {
+  let port = 0x3F8
+  let value = chain_decode_u32(input, 8)
+  lib-write(port, "chain: ")
+  lib-write(port, input)
+  if value == 4294967295 {
+    lib-write(port, " -> not a 32-bit word\n")
+    return
+  }
+  lib-write(port, " -> ")
+  lib-write-dec(port, value)
+  lib-write(port, "\n")
+}
+
+fn chain-entry(cap-info: Int) -> Int {
+  // Five integers in big-endian order, then four texts that are not one.
+  show-word("AAAAKg==")
+  show-word("AAAQLw==")
+  show-word("/8AAAA==")
+  show-word("AP//AA==")
+  show-word("U3BhAA==")
+  show-word("AAAAKg=")
+  show-word("U!BhAA==")
+  show-word("AAAAKh==")
+  show-word("AAAAAAAA")
+  return 0
+}
