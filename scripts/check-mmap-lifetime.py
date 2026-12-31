@@ -71,7 +71,8 @@ for name, body in cases.items():
         (root / (name + '-' + profile + '.json')).write_text(result.stdout)
         (root / (name + '-' + profile + '.stderr')).write_text(result.stderr)
         report = json.loads(result.stdout)
-        assert result.returncode == 0 and report['success'] and not report.get('degradations') and report['eval_result'] == {'Int': 42}, (name, profile, report)
+        if not (result.returncode == 0 and report['success'] and not report.get('degradations') and report['eval_result'] == {'Int': 42}):
+            raise AssertionError('expected successful model result 42', (name, profile, report))
         rows.append({'case': name, 'profile': profile, 'source_sha256': hashlib.sha256(path.read_bytes()).hexdigest(), 'result': report['eval_result']})
 (root / 'summary.json').write_text(json.dumps(rows, indent=2))
 print(f'{len(rows)} mapping lifetime checks passed; evidence {root}')

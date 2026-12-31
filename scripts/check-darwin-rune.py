@@ -17,7 +17,8 @@ p.add_argument('--out',type=Path,required=True)
 p.add_argument('--root',choices=['standard','minimal'],default='standard')
 p.add_argument('--model-only',action='store_true')
 a=p.parse_args();out=a.out.resolve();compiler=a.compiler.resolve()
-assert not out.exists() or not any(out.iterdir()),'preserve earlier evidence'
+if out.exists() and any(out.iterdir()):
+    raise AssertionError('preserve earlier evidence')
 out.mkdir(parents=True,exist_ok=True)
 sha=lambda path:hashlib.sha256(path.read_bytes()).hexdigest()
 paths=[path for group in ('components','kernel','protocol','services') for path in (ROOT/group).rglob('*.in')]
@@ -31,7 +32,8 @@ report=dict(status='running',goal_status='OPEN',scope='C-locale data ABI fixture
 def run(command,name,timeout=180):
     with (out/name).open('w') as log:
         result=subprocess.run(list(map(str,command)),stdout=log,stderr=subprocess.STDOUT,timeout=timeout)
-    assert result.returncode==0,(name,(out/name).read_text()[-4000:])
+    if result.returncode!=0:
+        raise AssertionError('rune tool failed', (name,(out/name).read_text()[-4000:]))
 try:
     # Compile the actual unchanged upstream cache initializer. Adapt only host
     # headers/Mach-O section spelling; cache values are evaluated by C itself.
@@ -63,7 +65,9 @@ int main(void){unsigned char page[4096]={0};uint64_t current=0x130002000ULL;
 ''')
     run(['cc','-std=c11','-O2',oracle,'-o',out/'oracle'],'oracle-build.log')
     with (out/'oracle.bin').open('wb') as output:subprocess.run([str(out/'oracle')],stdout=output,check=True)
-    expected=(out/'oracle.bin').read_bytes();assert len(expected)==4096
+    expected=(out/'oracle.bin').read_bytes()
+    if len(expected)!=4096:
+        raise AssertionError('expected a 4096-byte rune oracle')
     native='\n'.join(line for line in (snapshot/'components/darwin-rune.in').read_text().splitlines() if not line.startswith('package '))
     model='''var memory:[Int]=[ZEROS];var escaped=0;var writes=0;
 fn store8(p:Int,v:Int)->void{if p<16 || p>=4112{escaped=1;return;}memory[p]=v&255;writes+=1;}
@@ -77,17 +81,21 @@ fn store64(p:Int,v:Int)->void{let i=0;while i<8{store8(p+i,(v>>(i*8))&255);i+=1;
     for profile in ('default','lean','harden'):
         result=subprocess.run([str(compiler),'compile','--path',str(out/'model.in'),'--target','jit','--profile',profile,'--out',str(out/profile),'--json'],capture_output=True,text=True,timeout=120)
         (out/(profile+'.json')).write_text(result.stdout);(out/(profile+'.stderr')).write_text(result.stderr)
-        actual=json.loads(result.stdout);assert result.returncode==0 and actual.get('eval_result')=={'Int':42},actual
+        actual=json.loads(result.stdout)
+        if not (result.returncode==0 and actual.get('eval_result')=={'Int':42}):
+            raise AssertionError('expected rune model result 42', actual)
     report.update(native_model_profiles=3,oracle_bytes=4096,oracle_sha256=sha(out/'oracle.bin'))
     if not a.model_only:
         provider=snapshot/'components/darwin-mapped-process.in';instrumented=provider.read_text()
         before='    status = darwin-rune-populate(bounce,4096,DARWIN-MAPPED-RUNE)'
         after='    if status == 0 { status = user-space-populate(load64(state + 56),load64(state + 72),DARWIN-MAPPED-RUNE,bounce,4096) }'
-        assert instrumented.count(before)==1 and instrumented.count(after)==1
+        if not (instrumented.count(before)==1 and instrumented.count(after)==1):
+            raise AssertionError('missing or ambiguous instrumentation boundaries')
         instrumented=instrumented.replace(before,'    if rune-test-stage==1{return -12;}\n'+before)
         instrumented=instrumented.replace(after,after+'\n    if rune-test-stage==2{return -12;}')
         attach='let binding = user-space-attach(vm,memory,state + 4096)'
-        assert instrumented.count(attach)==1
+        if instrumented.count(attach)!=1:
+            raise AssertionError('expected one attach site')
         instrumented=instrumented.replace(attach,'let binding = rune-test-attach(vm,memory,state + 4096)')
         provider.write_text(instrumented)
         report.update(derived_mapper_sha256=sha(provider),source_test_variance='snapshot-only failures before/after actual rune population and before context attachment; production unchanged')
@@ -183,7 +191,9 @@ code_end:
         kernel=(snapshot/'kernel'/('kernel-root.in' if a.root=='standard' else 'kernel-root-minimal.in')).read_text()
         kernel=re.sub(r'import "\.\./([^"]+)"',lambda m:'import '+json.dumps(str(snapshot/m[1])),kernel)
         kernel='import '+json.dumps(str(snapshot/'components/darwin-mapped-process.in'))+'\n'+kernel
-        assert kernel.count('  shell(port)')==1;kernel=kernel.replace('  shell(port)','  rune-check(port)')
+        if kernel.count('  shell(port)')!=1:
+            raise AssertionError('expected one shell entry point')
+        kernel=kernel.replace('  shell(port)','  rune-check(port)')
         kernel+='''
 var rune-test-stage:Int=0
 fn rune-test-attach(vm:Int,authority:Int,context:Int)->Int{if rune-test-stage==3{return -3;}return user-space-attach(vm,authority,context);}
@@ -231,9 +241,12 @@ fn rune-check(port:Int)->void{
         run([compiler,'compile','--path',out/'kernel.in','--entry','kernel-entry','--emit','boot','--trampoline',out/'trampoline.bin','--target','native','--target-triple','x86_64-unknown-none','--linkage','static-lib','--out',out/'kernel.bin'],'kernel-build.log')
         command=['qemu-system-x86_64','-cpu','max','-kernel',str(out/'kernel.bin'),'-m','512M','-display','none','-no-reboot','-serial','file:'+str(out/'serial.log'),'-device','isa-debug-exit,iobase=0xf4,iosize=0x04','-device',f'loader,file={out}/rune.macho,addr=0x11000000,force-raw=on']
         with (out/'qemu.log').open('w') as log:result=subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,timeout=180)
-        serial=(out/'serial.log').read_text();assert result.returncode==33 and '184 actual CPL3' in serial,serial[-4000:]
+        serial=(out/'serial.log').read_text()
+        if not (result.returncode==33 and '184 actual CPL3' in serial):
+            raise AssertionError('missing CPL3 rune success or wrong QEMU exit', serial[-4000:])
         report.update(own_cpl3_entries=184,setup_refusals=69,original_application_entries=0,kernel_sha256=sha(out/'kernel.bin'),fixture_sha256=sha(out/'rune.macho'))
-    assert all((ROOT/name).read_bytes()==data for name,data in frozen.items()),'source changed during test'
+    if not all((ROOT/name).read_bytes()==data for name,data in frozen.items()):
+        raise AssertionError('source changed during test')
     report['status']='passed';print('PASS Darwin rune data model'+(' and184 actual protected fixtures' if not a.model_only else ''),flush=True)
 except Exception as error:
     report.update(status='failed',error=str(error));raise
