@@ -109,22 +109,26 @@ for index, probes in enumerate(images):
             'qemu-system-x86_64', '-kernel', packed, '-m', '256M', '-no-reboot',
             '-device', 'isa-debug-exit,iobase=0xf4', '-display', 'none', '-serial', 'stdio',
         ], input=b'\rsci\rhello\ruecho\rhalt\r', stdout=out, timeout=60)
-    text = serial.read_bytes().decode(errors='replace')
-    boot, shell, session = text.partition('space interactive shell')
-    if result.returncode != 1 or not shell or not session.rstrip().endswith('halting on request'):
-        raise SystemExit(f'FAIL: syscall image {index} did not boot and halt cleanly (QEMU {result.returncode})\n{text[-1600:]}')
-    commands = [part.strip().splitlines() for part in session.split('space> ')[1:] if part.strip()]
-    if [lines[0] for lines in commands] != ['sci', 'hello', 'uecho', 'halt']:
-        raise SystemExit(f'FAIL: unexpected command sequence in {serial}\n{session}')
-    for (name, image, kernel_lines, status), lines in zip(probes, commands):
+    # Loader lines end with one line feed. Compare the raw reply, so a space, a
+    # blank line or any other byte counts as output the guest was not allowed to.
+    boot, shell, session = serial.read_bytes().partition(b'space interactive shell')
+    if result.returncode != 1 or not shell or not session.endswith(b'  halting on request\n'):
+        raise SystemExit(f'FAIL: syscall image {index} did not boot and halt cleanly (QEMU {result.returncode})\n{ascii(session[-600:])}')
+    commands = [part for part in session.split(b'space> ')[1:] if part]
+    if ([part.partition(b'\n')[0] for part in commands] != [b'sci', b'hello', b'uecho', b'halt']
+            or commands[-1] != b'halt\n  halting on request\n'):
+        raise SystemExit(f'FAIL: unexpected command sequence in {serial}\n{ascii(session)}')
+    for (name, image, kernel_lines, status), reply in zip(probes, commands):
         caps, = struct.unpack_from('<Q', image, 8)
-        expected = [f'SCI: manifest ok, caps 0x{caps:016x} entry 0x0000000040000020',
-                    r'SCI: domain 0x[0-9a-f]+, mapped 0x0000000000000001 pages, cap check passed',
-                    r'SCI: registered component object id 0x[0-9a-f]+', *kernel_lines,
-                    f'SCI: component returned status 0x{status:016x}']
-        reply = [line.strip() for line in lines[1:] if line.strip()]
-        if not re.fullmatch('\n'.join(expected), '\n'.join(reply)):
-            raise SystemExit(f'FAIL: unexpected {name} response in {serial}\n{session}')
+        # The domain and object numbers vary between boots.
+        pattern = (reply.partition(b'\n')[0]
+                   + rb'\n  SCI: manifest ok, caps 0x%016x entry 0x0000000040000020\n'
+                   rb'  SCI: domain 0x[0-9a-f]+, mapped 0x0000000000000001 pages, cap check passed\n'
+                   rb'  SCI: registered component object id 0x[0-9a-f]+\n'
+                   + b''.join(re.escape(line.encode()) + b'\n' for line in kernel_lines)
+                   + rb'  SCI: component returned status 0x%016x\n') % (caps, status)
+        if not re.fullmatch(pattern, reply):
+            raise SystemExit(f'FAIL: unexpected {name} response in {serial}\n{ascii(reply)}')
 PY
 
 echo "PASS: hello and uecho ran with libspace and refused missing imports before domain mapping"
