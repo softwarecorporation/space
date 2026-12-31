@@ -56,11 +56,11 @@ def main():
         return result
 
     assert symbols(decoder) == (0x3C000040, ['base64_decode'], [])
-    assert compile_sci(out / 'libtagged/lib.inx', 'tagged_decode', '0x3A000000', wrapper) == (
-        0x3A000040, ['tagged_decode'], ['base64_decode'])
+    manifest = compile_sci(out / 'libtagged/lib.inx', 'tagged_decode', '0x3A000000', wrapper)
+    assert manifest == (0x3A000040, ['tagged_decode'], ['base64_decode']), manifest
     # Reuse the chain command and its formatting, with only the wrapper in scope.
     source = (GUESTS / 'user-chain.in').read_text().replace('chain_decode_u32', 'tagged_decode')
-    source = source[:source.index('  // An empty text')]
+    source = source[:source.index('\n', source.index('fn chain-entry(cap-info: Int) -> Int {')) + 1]
     source += ''.join(f'  show-word("{text}", {len(text)})\n' for text in INPUTS)
     (out / 'guest.in').write_text(source + '  return 0\n}\n')
     _, _, imports = compile_sci(out / 'guest.in', 'chain-entry', '0x5E000000', guest)
@@ -89,7 +89,8 @@ quantum = {{ path = "{GUESTS / 'libbase64'}" }}
 }
 ''')
     expected = subprocess.check_output(['cargo', 'run', '--quiet', '--offline', '--', *INPUTS], cwd=out).splitlines()
-    assert len(expected) == len(INPUTS) and expected[2].endswith(b' -> 55734369'), expected
+    spa = int.from_bytes(b'\x03Spa', 'big')
+    assert len(expected) == len(INPUTS) and expected[2] == f'chain: b64:U3Bh -> {spa}'.encode(), expected
 
     for present in (True, False):
         name = 'linked' if present else 'missing'
