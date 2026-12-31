@@ -1,0 +1,10 @@
+extern c fn in_bytes16_inflate_decode(first: Int, second: Int, count: Int) -> Int;
+
+fn retained-inflate() -> Int {
+  // Raw DEFLATE, little endian. Set BTYPE to the reserved value 3 for the second call.
+  let first = (0xc60c554e << 32) | 0x4c482e0b
+  let size = in_bytes16_inflate_decode(first, 0x024b, 11)
+  if size != 36 { panic("inflate output mismatch") }
+  if in_bytes16_inflate_decode(first | 4, 0x024b, 11) != 0 { panic("inflate corrupt block accepted") }
+  return size
+}

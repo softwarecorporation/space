@@ -59,27 +59,35 @@ for profile in ('default', 'lean', 'harden'):
         capture_output=True, text=True, check=True, timeout=30)
     (out/f'mouse-budget-{profile}.json').write_text(checked.stdout)
     report = json.loads(checked.stdout)
-    assert report.get('success') and report.get('eval_result') == {'Int': 42}, report
+    if not (report.get('success') and report.get('eval_result') == {'Int': 42}):
+        raise AssertionError('expected input model result 42', report)
 with (out/'kernel.bin.log').open('w') as log:
     kernel = Path(subprocess.check_output(['bash', root/'scripts/select-kernel.sh', out],
         env={**os.environ, 'IN': str(compiler)}, stderr=log, text=True, timeout=180).strip())
-assert kernel.is_file(), (out/'kernel.bin.log').read_text()
+if not kernel.is_file():
+    raise AssertionError('kernel build failed', (out/'kernel.bin.log').read_text())
 with (out/'input.sci.log').open('w') as log:
     subprocess.run([str(compiler), 'compile', '--path', str(root/'components/devices/input.in'), '--entry', 'input-poll-entry',
         '--target', 'native', '--target-triple', 'x86_64-unknown-none', '--emit', 'sci', '--base', '0x50000000',
         '--out', str(out/'input.sci')], stdout=log, stderr=subprocess.STDOUT, check=True, timeout=180)
-assert (out/'input.sci').is_file(), (out/'input.sci.log').read_text()
+if not (out/'input.sci').is_file():
+    raise AssertionError('input SCI build failed', (out/'input.sci.log').read_text())
 # This existing Input manifest's ordinal serial/input bits match Space's fixed bits.
 metadata = json.loads((out/'input.component-metadata.json').read_text())
-assert metadata['component'] == 'space.input/Input' and metadata['target'] == 'x86_64-unknown-none'
-assert [(c['name'], c['capability_type'], c['args']) for c in metadata['capabilities_required']] == [
-    ('serial', 'DebugConsole', ['write']), ('input', 'InputDevice', ['publish'])]
+if not (metadata['component'] == 'space.input/Input' and metadata['target'] == 'x86_64-unknown-none'):
+    raise AssertionError('unexpected input component identity, entry or target')
+if [(c['name'], c['capability_type'], c['args']) for c in metadata['capabilities_required']] != [
+    ('serial', 'DebugConsole', ['write']), ('input', 'InputDevice', ['publish'])]:
+    raise AssertionError('unexpected input capabilities')
 client = (out/'input.sci').read_bytes()
-assert struct.unpack_from('<Q', client, 8)[0] == 3
+if struct.unpack_from('<Q', client, 8)[0] != 3:
+    raise AssertionError('expected raw input grants mask 3')
 image = bytearray(kernel.read_bytes())
 offset = 0x2f0000-0x100000
-assert len(image) <= offset and len(client) <= 0x10000
-assert 0x2f0000+len(client) < 0x300000
+if not (len(image) <= offset and len(client) <= 0x10000):
+    raise AssertionError('input fixture overlaps kernel or exceeds 64 KiB')
+if 0x2f0000+len(client) >= 0x300000:
+    raise AssertionError('input fixture reaches the heap')
 image = bytearray(stage_fixture(image,client,0x2f0000))
 (out/'combined.bin').write_bytes(image)
 serial_path, monitor_path = out/'serial.sock', out/'monitor.sock'
@@ -117,7 +125,8 @@ with (out/'qemu.log').open('w') as log:
                 except socket.timeout:
                     pass
             (out/'serial.log').write_bytes(data)
-            assert marker.encode() in data[start:], data[-3000:]
+            if marker.encode() not in data[start:]:
+                raise AssertionError('missing serial marker', data[-3000:])
         wait('space interactive shell')
         serial.sendall(b'input sci\n')
         wait('input: retained SCI ready')
@@ -135,12 +144,17 @@ with (out/'qemu.log').open('w') as log:
         while time.monotonic() < deadline:
             try: data.extend(serial.recv(65536))
             except socket.timeout: pass
-        assert data.count(b'input: mouse move 405,303\n') == 1, data[-2000:]
-        assert data.count(b'input: mouse move ') == 1, data[-2000:]
+        if data.count(b'input: mouse move 405,303\n') != 1:
+            raise AssertionError('expected one mouse move to 405,303', data[-2000:])
+        if data.count(b'input: mouse move ') != 1:
+            raise AssertionError('unexpected mouse move count', data[-2000:])
         for code in (97, 14, 110, 98, 27):
-            assert data.count(f'input: key {code}\n'.encode()) == 1, (code, data[-2000:])
-        assert data.count(b'SCI: loading input-poll-proof') == 1
-        assert data.count(b'SCI: domain created') == 1
+            if data.count(f'input: key {code}\n'.encode()) != 1:
+                raise AssertionError('expected one event per key', (code, data[-2000:]))
+        if data.count(b'SCI: loading input-poll-proof') != 1:
+            raise AssertionError('expected one input proof load')
+        if data.count(b'SCI: domain created') != 1:
+            raise AssertionError('expected one SCI domain')
     finally:
         (out/'serial.log').write_bytes(data)
         if serial: serial.close()
@@ -150,7 +164,9 @@ with (out/'qemu.log').open('w') as log:
         except subprocess.TimeoutExpired:
             qemu.kill()
             qemu.wait()
-assert snapshot == {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sources}
-assert hashlib.sha256(compiler.read_bytes()).hexdigest() == compiler_hash
+if snapshot != {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sources}:
+    raise AssertionError('input sources changed during run')
+if hashlib.sha256(compiler.read_bytes()).hexdigest() != compiler_hash:
+    raise AssertionError('compiler changed during run')
 (out/'source-hashes.json').write_text(json.dumps(snapshot, indent=2)+'\n')
 print('PASS retained input SCI: one mouse move to405,303 and five PS/2 keys exactly once, modifier release, stable domain/page/allocation counters')

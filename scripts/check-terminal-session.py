@@ -16,7 +16,8 @@ p.add_argument('--in', dest='compiler', type=Path, required=True)
 p.add_argument('--out', type=Path, required=True)
 p.add_argument('--retained', action='store_true', help='Also execute the own protected ELF through retained terminal waits')
 a = p.parse_args(); out = a.out.resolve(); compiler = a.compiler.resolve()
-assert not out.exists() or not any(out.iterdir()), 'preserve prior evidence'
+if out.exists() and any(out.iterdir()):
+    raise AssertionError('preserve prior evidence')
 out.mkdir(parents=True, exist_ok=True)
 paths = [x for d in ['components', 'kernel', 'protocol', 'services', 'fixtures/terminal-session']
          for x in (ROOT / d).rglob('*.in')]
@@ -52,10 +53,15 @@ def wait(marker):
                     received.extend(block)
                 except socket.timeout: pass
             raise AssertionError(received[-4000:])
-        assert process.poll() is None, 'QEMU exited'
-        assert time.monotonic() < deadline, (marker, received[-3000:])
+        if process.poll() is not None:
+            raise AssertionError('QEMU exited')
+        if time.monotonic() >= deadline:
+            raise AssertionError('timed out waiting for terminal marker', (marker, received[-3000:]))
         try:
-            block = serial.recv(65536); assert block; received.extend(block)
+            block = serial.recv(65536)
+            if not block:
+                raise AssertionError('serial connection closed')
+            received.extend(block)
         except socket.timeout: pass
 try:
     elf = out / 'echo.elf'
@@ -77,7 +83,8 @@ try:
             subprocess.run([str(compiler),'compile','--path',str(source),'--entry','private-entry',
                 '--emit','sci','--base','0x7a000000','--target','native','--target-triple','x86_64-unknown-none',
                 '--out',str(binary)],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=180)
-        assert 0 < binary.stat().st_size <= 0x2000
+        if not 0 < binary.stat().st_size <= 0x2000:
+            raise AssertionError('terminal binary must occupy 1 to 8192 bytes')
         private.append({'kind': 250 + index, 'name': name, 'path': str(binary), 'size': binary.stat().st_size, 'sha256': sha(binary)})
     checks = ''
     for item in private:
@@ -99,7 +106,8 @@ if load64(0x13000000)!=0 || heap-next!=heap || free-list!=free || cap-count!=cap
     source = 'import ' + json.dumps(str(snapshot / 'fixtures/terminal-session' / fixture)) + '\n' + source
     if a.retained:
         source = 'const TERMINAL-FIXTURE-ELF-SIZE = ' + str(elf.stat().st_size) + '\n' + source
-    assert source.count('  shell(port)') == 1
+    if source.count('  shell(port)') != 1:
+        raise AssertionError('expected one shell entry point')
     entry = 'terminal-retained-fixture' if a.retained else 'terminal-fixture-check'
     source = source.replace('  shell(port)', checks + '\n  ' + entry + '(port)\n  shell(port)')
     kernel_source = out / 'kernel.in'; kernel_source.write_text(source)
@@ -128,20 +136,28 @@ if load64(0x13000000)!=0 || heap-next!=heap || free-list!=free || cap-count!=cap
                  if a.retained else b'terminal: revoked owners retired with stable resources PASS\n')
         wait(final)
         wait(b'space> ')
-    assert b'terminal: five SCI imports refused before entry PASS\n' in received
+    if b'terminal: five SCI imports refused before entry PASS\n' not in received:
+        raise AssertionError('missing pre-entry refusal for five imports')
     for item in private:
-        assert ('SCI: DENIED unresolved import '+item['name']).encode() in received
+        if ('SCI: DENIED unresolved import '+item['name']).encode() not in received:
+            raise AssertionError('missing unresolved import denial')
     if a.retained:
-        assert b'terminal: 22 actual CPL3 echo waits, 440 idle probes and restored TLS PASS\n' in received
-        assert b'terminal: actual termios roundtrip/drain/flush geometry nonblock and timed poll PASS\n' in received
+        if b'terminal: 22 actual CPL3 echo waits, 440 idle probes and restored TLS PASS\n' not in received:
+            raise AssertionError('missing CPL3 echo and TLS proof')
+        if b'terminal: actual termios roundtrip/drain/flush geometry nonblock and timed poll PASS\n' not in received:
+            raise AssertionError('missing termios and poll proof')
         report.update(own_cpl3_activations=27,retained_echo_cycles=22,idle_wait_probes=440,
                       writer_output_bytes_checked=1024,echo_output_bytes_checked=264,
                       retained_activation_profile=True)
     else:
-        assert b'terminal: 22 exact queue/focus/lifetime cycles PASS\n' in received
-        assert b'terminal: actual PS2 focus isolation PASS\n' in received
-    assert all((ROOT / name).read_bytes() == data for name, data in contents.items()), 'source changed during run'
-    assert sha(compiler) == report['compiler_sha256']
+        if b'terminal: 22 exact queue/focus/lifetime cycles PASS\n' not in received:
+            raise AssertionError('missing queue, focus and lifetime proof')
+        if b'terminal: actual PS2 focus isolation PASS\n' not in received:
+            raise AssertionError('missing PS2 focus isolation proof')
+    if not all((ROOT / name).read_bytes() == data for name, data in contents.items()):
+        raise AssertionError('source changed during run')
+    if sha(compiler) != report['compiler_sha256']:
+        raise AssertionError('compiler changed during run')
     report.update(status='passed',actual_keyboard_events=2,private_sci_preentry_refusals=len(private),
         lifetime_cycles=22,foreign_application_entries=0)
     if a.retained:
