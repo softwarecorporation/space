@@ -77,8 +77,9 @@ def guest(caps, code):
 # A guest without serial lacks capability 1. Send, receive and close refuse a
 # channel the guest does not own, whatever its capabilities, and a one-shot
 # guest never owns one. Mint, revoke and unknown numbers are never served, and
-# write refuses any buffer outside the shared page. Each entry is
-# (name, image, kernel lines, status).
+# write refuses any buffer outside the shared page. A boot-table guest has no
+# shared page mapped, so write and read are refused even with serial declared.
+# Each entry is (name, image, kernel lines, status).
 images = [
     [('write without serial', guest(0, syscall(0, 1, 0x70000000, 4)), [], REFUSED),
      ('read without serial', guest(0, syscall(1, 0, 0x70000000, 4)), [], REFUSED),
@@ -89,6 +90,9 @@ images = [
     [('revoke', guest(1, syscall(10, 0)), [], REFUSED),
      ('unknown number', guest(1, syscall(0x7f)), ['space: unknown syscall 0x000000000000007f'], REFUSED),
      ('write outside the shared page', guest(1, syscall(0, 1, 0x40000000, 4)), [], REFUSED)],
+    [('write without a shared page', guest(1, syscall(0, 1, 0x70000000, 4)), [], REFUSED),
+     ('read without a shared page', guest(1, syscall(1, 0, 0x70000000, 4)), [], REFUSED),
+     ('create a channel without graph', guest(1, syscall(5, 1)), [], 0)],
 ]
 for index, probes in enumerate(images):
     records = []
@@ -124,5 +128,5 @@ for index, probes in enumerate(images):
 PY
 
 echo "PASS: hello and uecho ran with libspace and refused missing imports before domain mapping"
-echo "PASS: nine syscalls a boot-table guest cannot use each returned their documented refusal"
+echo "PASS: twelve syscalls a boot-table guest cannot use each returned their documented refusal"
 python3 "$SCRIPT_DIR/check-user-sci-reclaim.py" "$BUILD_DIR"
