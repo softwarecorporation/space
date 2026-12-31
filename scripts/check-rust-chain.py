@@ -39,10 +39,17 @@ EXPECTED = [b'chain:  -> not a 32-bit word',
             b'chain: U!BhAA== -> not a 32-bit word',
             b'chain: AAAAKh== -> not a 32-bit word',
             b'chain: AAAAAAAA -> not a 32-bit word']
-# Rust symbol names of the two crates' functions: name parts, the `17h` marker
-# and a 16-digit disambiguator.
-DECODER_SYMBOL = re.compile(rb'_ZN6quantum7decode17h[0-9a-f]{16}E')
-WRAPPER_SYMBOL = re.compile(rb'_ZN5chain9decode_u3217h[0-9a-f]{16}E')
+# Rust names each of the two crates' functions by its path. The legacy scheme
+# ends the path with `17h` and a 16-digit disambiguator. The v0 scheme starts it
+# with `_RNvCs` and a base62 crate hash; rustc 1.98 and 1.101 name by v0.
+LEGACY_END = rb'17h[0-9a-f]{16}E'
+V0_START = rb'_RNvCs[0-9A-Za-z]+_'
+DECODER_SYMBOL = re.compile(
+    rb'(?:_ZN6quantum7decode' + LEGACY_END + rb'|' + V0_START + rb'7quantum6decode)')
+WRAPPER_SYMBOL = re.compile(
+    rb'(?:_ZN5chain9decode_u32' + LEGACY_END + rb'|' + V0_START + rb'5chain10decode_u32)')
+# How a Rust symbol starts in either scheme.
+RUST_SYMBOL_START = (b'_ZN', b'_RN')
 
 
 def sha(path):
@@ -77,7 +84,7 @@ def symbols(archive):
         tried.append(f'{tool} exited {result.returncode} with {len(result.stdout)} bytes')
         if result.returncode != 0:
             continue
-        if b'_ZN' in result.stdout:
+        if any(start in result.stdout for start in RUST_SYMBOL_START):
             return tool, result.stdout
         if readable is None:
             readable = (tool, result.stdout)
@@ -117,7 +124,7 @@ def crate_call(listing):
             member = header.group(1).decode()
             continue
         fields = line.split()
-        if len(fields) < 2 or len(fields[-2]) != 1 or not fields[-1].startswith(b'_ZN'):
+        if len(fields) < 2 or len(fields[-2]) != 1 or not fields[-1].startswith(RUST_SYMBOL_START):
             continue
         kind, symbol = fields[-2].decode(), fields[-1]
         if kind in ('U', 'u'):
@@ -239,14 +246,14 @@ def main():
         lines = crate_lines(listing)
         report['chain_listing'] = {'tool': tool, 'library': str(archives[0].relative_to(build)),
                                    'lines_naming_a_crate': lines}
-        print(f'  {tool} listed {archives[0].relative_to(build)}; lines naming either crate:', flush=True)
-        for line in lines[:40]:
-            print('    ' + line, flush=True)
         try:
             report['chain_call'] = crate_call(listing)
         except RuntimeError as error:
             raise RuntimeError(f'{error}; the lines naming either crate are '
                                + ' | '.join(lines[:24] or ['none'])) from None
+        call = report['chain_call']
+        print(f'  {tool}: {call["wrapper"]} in {call["wrapper_object"]} refers to '
+              f'{call["decoder"]} in {call["decoder_object"]}', flush=True)
 
     def repacked(name, kinds):
         image = out / name
