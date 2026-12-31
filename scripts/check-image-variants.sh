@@ -196,6 +196,7 @@ exercise_apps() {
     [ "$bound" = "$(cat "$BUILD_DIR/user-unpack-imports")" ]
     tr -d '\r' <"$log" | grep '^unpack: ' >"$BUILD_DIR/unpack-guest.log"
     diff -u "$BUILD_DIR/unpack-host.log" "$BUILD_DIR/unpack-guest.log"
+    cat "$BUILD_DIR/unpack-guest.log"
     grep -qF 'unpack: eJwLLkhMTlUMxksCAOcSDE8= -> adler32=3876719695 text=Space!Space!Space!Space!Space!Space!' "$log"
   fi
   run_cmd "runapp calc" "calc: integer REPL"
