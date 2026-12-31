@@ -36,7 +36,10 @@ else
   elif [ -d "$SPACE_DIR/../inauguration/in-cli" ] && [ -z "${IN:-}" ]; then
     IN="$(cd "$SPACE_DIR/.." && pwd)/inauguration/in-cli/target/release/in"
   fi
-  [ -x "${IN:-}" ] || refuse "no usable kernel or compiler: KERNEL_BIN is unset and IN is '${IN:-unset}'"
+  # A directory passes the executable test, so require a regular file as well.
+  if [ ! -f "${IN:-}" ] || [ ! -x "${IN:-}" ]; then
+    refuse "no usable kernel or compiler: KERNEL_BIN is unset and IN is '${IN:-unset}', which is not an executable regular file"
+  fi
 fi
 
 BUILD_DIR="${BUILD_DIR:-/tmp/space-audit-fixes}"

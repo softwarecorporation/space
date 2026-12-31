@@ -206,25 +206,29 @@ def main() -> int:
 
     print("[6/6] Audit gate inputs...")
     # The gate once built a compiler in whatever checkout it was pointed at.
+    # A directory passes the executable test, so that case is checked too.
     with tempfile.TemporaryDirectory() as empty:
-        env = {key: value for key, value in os.environ.items() if key not in ("IN", "KERNEL_BIN")}
-        env["INAUGURATION_DIR"] = empty
-        env["BUILD_DIR"] = str(Path(empty) / "build")
-        refused = subprocess.run(
-            ["bash", str(ROOT / "scripts/check-audit-fixes.sh")],
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        check(
-            "audit gate without a kernel or compiler stops with status 2 and creates nothing",
-            refused.returncode == 2
-            and "check-audit-fixes:" in refused.stderr
-            and "does not build a compiler" in refused.stderr
-            and not (Path(empty) / "build").exists()
-            and not (Path(empty) / "in-cli").exists(),
-        )
+        for label, given in (("no kernel or compiler", {}), ("a directory as IN", {"IN": empty}),
+                             ("a directory as KERNEL_BIN", {"KERNEL_BIN": empty})):
+            env = {key: value for key, value in os.environ.items() if key not in ("IN", "KERNEL_BIN")}
+            env.update(given)
+            env["INAUGURATION_DIR"] = empty
+            env["BUILD_DIR"] = str(Path(empty) / "build")
+            refused = subprocess.run(
+                ["bash", str(ROOT / "scripts/check-audit-fixes.sh")],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            check(
+                f"audit gate with {label} stops with status 2 and creates nothing",
+                refused.returncode == 2
+                and "check-audit-fixes:" in refused.stderr
+                and "does not build a compiler" in refused.stderr
+                and not (Path(empty) / "build").exists()
+                and not (Path(empty) / "in-cli").exists(),
+            )
 
     print(f"\n=== Results: {passed} passed, {failed} failed ===")
     if failed:
