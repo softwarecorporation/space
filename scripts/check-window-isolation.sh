@@ -202,6 +202,7 @@ python3 scripts/check-desktop-shells.py --image "$probe/image.bin" --out-dir "$p
 # from the act alone. The control is the same image with nothing replaced.
 python3 - "$probe/image.bin" "$probe/syscall" <<'PY'
 from pathlib import Path
+import re
 import socket
 import struct
 import sys
@@ -211,6 +212,8 @@ sys.path.insert(0, str(Path.cwd() / 'scripts'))
 import gui_driver
 
 ABORTED = b'window: CPL3 activation aborted'
+FOCUSED = b' focus=Calculator '                # the focus field of a frame record
+RETURN = re.compile(rb'  runapp: app-desktop returned 0x([0-9a-f]{16})\r?\n')   # the shell's whole return record
 FAILURES = (b'CPL3 activation timed out', b'nanokernel fault', b'CPU EXCEPTION',
             b'desktop-sci: presentation failed')
 
@@ -279,15 +282,18 @@ def draw_frame(driver):
     driver.wait(b'desktop-sci: frame done', start)
 
 def leave(driver):
-    """Leave the desktop and return the status the shell then reports for it."""
+    """Leave the desktop and return the status in the shell's return record for the desktop."""
     start = len(driver.data)
     driver.serial.sendall(b'\x11')
     driver.wait(b'desktop-sci: exited', start)
-    driver.wait(b' returned 0x', start)
-    status = driver.data.index(b' returned 0x', start) + len(b' returned 0x')
-    driver.wait(b'\n', status)
+    exited = driver.data.index(b'desktop-sci: exited', start)
+    driver.wait(b'\n  runapp: ', exited)
+    record = driver.data.index(b'\n  runapp: ', exited) + 1
+    driver.wait(b'\n', record)
+    match = RETURN.match(driver.data, record)
+    assert match, bytes(driver.data[record:driver.data.index(b'\n', record) + 1])
     driver.wait(b'space> ', start)
-    return bytes(driver.data[status:driver.data.index(b'\n', status)])
+    return match.group(1)
 
 def finish(driver):
     """End the emulator while its serial line is still read, so nothing it printed is lost."""
@@ -320,7 +326,7 @@ for name, act in [('control', None), *acts.items()]:
         if refused:
             driver.wait(ABORTED, launch)
         else:
-            driver.wait(b'focus=Calculator', launch)
+            driver.wait(FOCUSED, launch)
         # A frame drawn after the launch shows that the desktop still runs.
         draw_frame(driver)
         status = leave(driver)
@@ -331,7 +337,7 @@ for name, act in [('control', None), *acts.items()]:
     for failure in FAILURES:
         assert failure not in session, (name, failure)
     if refused:
-        assert b'focus=Calculator' not in session, name
+        assert FOCUSED not in session, name
         print(f'PASS: {name}: refused with its activation aborted; the desktop then drew a frame and exited with status 0')
     else:
         assert ABORTED not in session, name
