@@ -56,20 +56,19 @@ class Boot:
         self.log = bytearray()
         self.name = name
         self.serial = None
-        serial_path = out / (name + '.sock')
+        self.guest = None
+        self.process = None
+        # A socket pair handed to QEMU needs no filesystem socket, whose path length is limited.
+        self.serial, self.guest = socket.socketpair()
         command = ['qemu-system-x86_64', '-kernel', str(image), '-m', '512M', '-display', 'none',
-                   '-no-reboot', '-serial', f'unix:{serial_path},server=on,wait=on']
+                   '-no-reboot', '-chardev', f'socket,id=guest,fd={self.guest.fileno()}',
+                   '-serial', 'chardev:guest']
         self.qlog = (out / (name + '.qemu.log')).open('w')
-        self.process = subprocess.Popen(command, stdout=self.qlog, stderr=subprocess.STDOUT)
         try:
-            deadline = time.monotonic() + 10
-            while not serial_path.exists():
-                if self.process.poll() is not None or time.monotonic() > deadline:
-                    raise RuntimeError(f'QEMU serial socket unavailable for {name}')
-                time.sleep(.02)
-            self.serial = socket.socket(socket.AF_UNIX)
+            self.process = subprocess.Popen(command, stdout=self.qlog, stderr=subprocess.STDOUT,
+                                            pass_fds=(self.guest.fileno(),))
+            self.guest.close()
             self.serial.settimeout(.1)
-            self.serial.connect(str(serial_path))
             self.wait(b'space interactive shell')
             # Consume the first prompt, so a later wait cannot mistake it for a command's end.
             self.wait(b'space> ')
@@ -114,9 +113,10 @@ class Boot:
         self.command('halt', b'halting on request')
 
     def close(self):
-        if self.serial is not None:
-            self.serial.close()
-        if self.process.poll() is None:
+        for handle in (self.serial, self.guest):
+            if handle is not None:
+                handle.close()
+        if self.process is not None and self.process.poll() is None:
             self.process.terminate()
             try:
                 self.process.wait(timeout=3)
