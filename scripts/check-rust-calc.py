@@ -131,6 +131,7 @@ def main():
         boot = Boot(no_library, out, 'no-calculator')
         try:
             start = boot.command('rustcalc', b'SCI: DENIED unresolved import calc_evaluate')
+            boot.wait(b'space> ', start)
             nothing_loaded(boot, start, 'no-calculator')
             boot.halt()
         finally:
