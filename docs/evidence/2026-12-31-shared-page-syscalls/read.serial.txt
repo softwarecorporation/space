@@ -1,8 +1,9 @@
 space: kernel root entered (Space 0.1.0)
-space: preemption ended; worker A iters 0x000000000001e136 worker B iters 0x000000000001c6cf
+space: preemption ended; worker A iters 0x000000000001f881 worker B iters 0x000000000001b69f
   SCI: manifest ok, caps 0x0000000000000001 entry 0x0000000040000020
   SCI: domain 0x0000000000000001, mapped 0x0000000000000001 pages, cap check passed
   SCI: registered component object id 0x0000000000000007
+  page edges: 5a5a5a5a5a5a5a5a 5a5a5a5a5a5a5a5a
   SCI: component returned status 0xffffffffffffffff
   SCI: kernel exports registered: 1292
   nvme: no NVMe controller found (class 0x010802)
@@ -19,16 +20,19 @@ space> sci
   SCI: manifest ok, caps 0x0000000000000001 entry 0x0000000040000020
   SCI: domain 0x0000000000000005, mapped 0x0000000000000001 pages, cap check passed
   SCI: registered component object id 0x000000000000000d
+  page edges: 5a5a5a5a5a5a5a5a 5a5a5a5a5a5a5a5a
   SCI: component returned status 0xffffffffffffffff
 space> hello
   SCI: manifest ok, caps 0x0000000000000001 entry 0x0000000040000020
   SCI: domain 0x0000000000000005, mapped 0x0000000000000001 pages, cap check passed
   SCI: registered component object id 0x000000000000000e
+  page edges: 5a5a5a5a0a62615a 5a5a5a5a5a5a5a5a
   SCI: component returned status 0x0000000000000003
 space> uecho
   SCI: manifest ok, caps 0x0000000000000001 entry 0x0000000040000020
   SCI: domain 0x0000000000000005, mapped 0x0000000000000001 pages, cap check passed
   SCI: registered component object id 0x000000000000000f
+  page edges: 5a5a5a5a5a5a5a5a 5a5a5a5a5a5a5a5a
   SCI: component returned status 0xffffffffffffffff
 space> halt
   halting on request

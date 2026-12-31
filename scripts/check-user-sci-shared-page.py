@@ -3,8 +3,8 @@
 
 The stock loader gives a boot-table guest no shared page, so
 scripts/check-user-sci.sh can only show that such a guest is refused. This
-check copies the sources and adds one line to the copy of the loader, so an
-entering guest gets a shared page as runtime components do. A caller with a
+check copies the sources and instruments the copy of the loader to give an
+entering guest a shared page and report its first and last words. A caller with a
 page mapped is served inside the window and refused outside it, both before
 the window and across its end. A refusal writes nothing and consumes no input.
 The kernel runs the guest in the first boot-table slot once more during boot,
@@ -57,21 +57,22 @@ put = b'\xc7\x04\x25' + struct.pack('<I', PAGE) + b'ABCD'
 # guest in slot 1 once during boot, so that slot holds a refusal, which returns
 # at once; a served read there would wait for input before the shell exists.
 # Each entry is (label, expected status, bytes the guest writes before its
-# status line). The read inside the window stops at the newline in the input,
-# so the command after it still runs.
+# status line, expected first word). The read starts one byte in so there are
+# sentinels on both sides. The fourth requested byte must survive the newline.
+untouched = b'ZZZZZZZZ'
 images = {
     'write': (b'sci\rhello\ruecho\rhalt\r', [
-        ('before the window', REFUSED, b''),
-        ('inside the window', 4, b'ABCD'),
-        ('across the window end', REFUSED, b'')]),
+        ('before the window', REFUSED, b'', untouched),
+        ('inside the window', 4, b'ABCD', b'ABCDZZZZ'),
+        ('across the window end', REFUSED, b'', untouched)]),
     'read': (b'sci\rhello\rab\nuecho\rhalt\r', [
-        ('before the window', REFUSED, b''),
-        ('inside the window', 3, b''),
-        ('across the window end', REFUSED, b'')]),
+        ('before the window', REFUSED, b'', untouched),
+        ('inside the window', 3, b'', b'Zab\nZZZZ'),
+        ('across the window end', REFUSED, b'', untouched)]),
 }
 probes = {
     'write': [syscall(0, 1, ENTRY, 4), put + syscall(0, 1, PAGE, 4), syscall(0, 1, PAGE + 4094, 4)],
-    'read': [syscall(1, 0, ENTRY, 4), syscall(1, 0, PAGE, 4), syscall(1, 0, PAGE + 4094, 4)],
+    'read': [syscall(1, 0, ENTRY, 4), syscall(1, 0, PAGE + 1, 4), syscall(1, 0, PAGE + 4094, 4)],
 }
 
 tree = out / 'tree'
@@ -82,7 +83,18 @@ text = loader.read_text()
 anchor = '  let status = domain-enter-user(entry, cap-info, domain)\n'
 if text.count(anchor) != 1:
     raise SystemExit('the loader entry point changed; update this check')
-loader.write_text(text.replace(anchor, '  domain-create-shared-page(0, domain, COMP-SHARED-VIRT, COMP-SHARED-VIRT)\n' + anchor))
+# The before-window destination is the guest's entry, not the shared page.
+loader.write_text(text.replace(anchor, '''  let shared = domain-create-shared-page(0, domain, COMP-SHARED-VIRT, COMP-SHARED-VIRT)
+  if shared == 0 { return -1 }
+  mem-fill64(shared, 0x5a5a5a5a5a5a5a5a, 512)
+  let original = load64(load-addr + header)
+''' + anchor + '''  if load64(load-addr + header) != original { serial-line(port, "entry changed") }
+  serial-write-cstr(port, "  page edges: ")
+  serial-write-hex(port, load64(shared))
+  serial-write-cstr(port, " ")
+  serial-write-hex(port, load64(shared + 4088))
+  serial-nl(port)
+'''))
 subprocess.run(['nasm', '-f', 'bin', str(tree / 'boot/multiboot.asm'), '-o', str(out / 'trampoline.bin')], check=True)
 subprocess.run([args.compiler, 'compile', '--path', str(tree / 'kernel/kernel-root.in'), '--entry', 'kernel-entry',
                 '--emit', 'boot', '--trampoline', str(out / 'trampoline.bin'), '--target', 'native',
@@ -157,12 +169,13 @@ for name, (feed, expected) in images.items():
             or [reply.partition(b'\n')[0] for reply in replies] != sent):
         raise SystemExit(f'FAIL: the {name} image did not answer exactly the commands sent and halt cleanly '
                          f'(QEMU {qemu_exit})\n{ascii(session[-600:])}')
-    for (label, status, written), command, reply in zip(expected, sent, replies):
+    for (label, status, written, first), command, reply in zip(expected, sent, replies):
         # Loader lines end with one line feed. The domain and object numbers vary.
+        edges = b'  page edges: %016x %016x\n' % (int.from_bytes(first, 'little'), int.from_bytes(untouched, 'little'))
         pattern = (command + rb'\n  SCI: manifest ok, caps 0x0000000000000001 entry 0x0000000040000020\n'
                    rb'  SCI: domain 0x[0-9a-f]+, mapped 0x0000000000000001 pages, cap check passed\n'
                    rb'  SCI: registered component object id 0x[0-9a-f]+\n'
-                   + re.escape(written) + rb'  SCI: component returned status 0x%016x\n') % status
+                   + re.escape(written + edges) + rb'  SCI: component returned status 0x%016x\n') % status
         if not re.fullmatch(pattern, reply):
             raise SystemExit(f'FAIL: unexpected reply for {name} {label}\n{ascii(reply)}')
         print(f'ok: {name} {label}: ' + ('served' if status != REFUSED else 'refused'))
