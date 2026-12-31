@@ -50,6 +50,10 @@ fn show-case(cap-info: Int, input: Int, length: Int) -> void {
     } else {
       // The word holds the length, then up to three zero-padded bytes.
       let n = (word >> 24) & 255
+      if size + n > 17 {
+        lib-write(port, "bad stream\n")
+        return
+      }
       if n > 0 { store8(request + size, (word >> 16) & 255) }
       if n > 1 { store8(request + size + 1, (word >> 8) & 255) }
       if n > 2 { store8(request + size + 2, word & 255) }
@@ -62,7 +66,7 @@ fn show-case(cap-info: Int, input: Int, length: Int) -> void {
     return
   }
   // Selector 0 asks for the Adler-32 of the decoded text.
-  store8(request + size, 0)
+  store8(request + 17, 0)
   let checksum = inflate_word(request)
   if checksum == 4294967295 {
     lib-write(port, "bad stream\n")
@@ -75,7 +79,7 @@ fn show-case(cap-info: Int, input: Int, length: Int) -> void {
   // Selectors 1 through 9 return the decoded text four bytes at a time.
   let k = 0
   while k < 9 {
-    store8(request + size, k + 1)
+    store8(request + 17, k + 1)
     store32(text + k * 4, inflate_word(request))
     k = k + 1
   }
@@ -101,5 +105,8 @@ fn unpack-entry(cap-info: Int) -> Int {
   show-case(cap-info, "eJwLLkhMTlUMxksCAOcSDF8=", 24)
   show-case(cap-info, "eJwLLkhMTlUMxksCAOcS", 20)
   show-case(cap-info, "eJwLLkhMTlUMxkcCANrDDC4=", 24)
+  // An 11-byte stream that inflates to 36 A's, then an oversized 18-byte payload.
+  show-case(cap-info, "eJxzdCQMAKk+CSU=", 16)
+  show-case(cap-info, "MDEyMzQ1Njc4OWlqa2xtbm9w", 24)
   return 0
 }
