@@ -58,11 +58,14 @@ PY
 # A boot-table guest ends at its first INT80 or SYSCALL, and that result becomes
 # its exit status. One raw guest per refused syscall; three per image.
 python3 - "$BUILD_DIR" "$SCRIPT_DIR/pack-sci-image.py" <<'PY'
+import os
 from pathlib import Path
 import re
+import select
 import struct
 import subprocess
 import sys
+import time
 
 build, pack = Path(sys.argv[1]), sys.argv[2]
 REFUSED = 0xffffffffffffffff
@@ -73,6 +76,37 @@ def syscall(number, arg1=0, arg2=0, arg3=0, trap=b'\xcd\x80'):
 
 def guest(caps, code):
     return struct.pack('<4Q', 0x5343490000000001, caps, 0x40000020, 32 + len(code)) + code
+
+def run(image, commands):
+    """Boot an image, send the commands once the shell has greeted, and return the
+    serial output. Bytes sent during boot can be consumed before the shell reads."""
+    vm = subprocess.Popen([
+        'qemu-system-x86_64', '-kernel', image, '-m', '256M', '-no-reboot',
+        '-device', 'isa-debug-exit,iobase=0xf4', '-display', 'none', '-serial', 'stdio',
+    ], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    output = bytearray()
+    try:
+        def read_until(marker):
+            deadline = time.monotonic() + 90
+            start = len(output)
+            while marker not in output[start:]:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or not select.select([vm.stdout], [], [], remaining)[0]:
+                    break
+                block = os.read(vm.stdout.fileno(), 65536)
+                if not block:
+                    break
+                output.extend(block)
+            if marker not in output[start:]:
+                raise SystemExit(f'FAIL: QEMU did not print {marker!r}\n{ascii(bytes(output[-600:]))}')
+        read_until(b'space interactive shell')
+        vm.stdin.write(commands)
+        vm.stdin.flush()
+        read_until(b'  halting on request\n')
+    finally:
+        vm.kill()
+        vm.wait()
+    return bytes(output)
 
 # A guest without serial lacks capability 1. Send, receive and close refuse a
 # channel the guest does not own, whatever its capabilities, and a one-shot
@@ -105,23 +139,19 @@ for index, probes in enumerate(images):
         records.append(f'{kind}:{path}')
     packed = build / f'syscall-{index}.bin'
     subprocess.run([sys.executable, pack, build / 'kernel.bin', packed, *records], check=True, stdout=subprocess.DEVNULL)
-    serial = build / f'syscall-{index}.log'
-    with serial.open('wb') as out:
-        # The boot UART can consume the first character. A zero guest exit encodes as 1.
-        result = subprocess.run([
-            'qemu-system-x86_64', '-kernel', packed, '-m', '256M', '-no-reboot',
-            '-device', 'isa-debug-exit,iobase=0xf4', '-display', 'none', '-serial', 'stdio',
-        ], input=b'\rsci\rhello\ruecho\rhalt\r', stdout=out, timeout=60)
-    # Loader lines end with one line feed. Compare the raw reply, so a space, a
-    # blank line or any other byte counts as output the guest was not allowed to.
-    boot, shell, session = serial.read_bytes().partition(b'space interactive shell')
-    if result.returncode != 1 or not shell or not session.endswith(b'  halting on request\n'):
-        raise SystemExit(f'FAIL: syscall image {index} did not boot and halt cleanly (QEMU {result.returncode})\n{ascii(session[-600:])}')
-    commands = [part for part in session.split(b'space> ')[1:] if part]
-    if ([part.partition(b'\n')[0] for part in commands] != [b'sci', b'hello', b'uecho', b'halt']
-            or commands[-1] != b'halt\n  halting on request\n'):
-        raise SystemExit(f'FAIL: unexpected command sequence in {serial}\n{ascii(session)}')
-    for (name, image, kernel_lines, status), reply in zip(probes, commands):
+    transcript = build / f'syscall-{index}.log'
+    output = run(packed, b'sci\rhello\ruecho\rhalt\r')
+    transcript.write_bytes(output)
+    # Loader lines end with one line feed. Every reply is compared as raw bytes,
+    # so a space, a blank line, a repeated prompt or any other byte fails the check.
+    boot, shell, session = output.partition(b'space interactive shell')
+    replies = session.split(b'space> ')[1:]
+    if not shell or len(replies) != 4:
+        raise SystemExit(f'FAIL: syscall image {index} did not boot and answer four commands\n{ascii(output[-600:])}')
+    if ([reply.partition(b'\n')[0] for reply in replies] != [b'sci', b'hello', b'uecho', b'halt']
+            or replies[-1] != b'halt\n  halting on request\n'):
+        raise SystemExit(f'FAIL: unexpected command sequence in {transcript}\n{ascii(session)}')
+    for (name, image, kernel_lines, status), reply in zip(probes, replies):
         caps, = struct.unpack_from('<Q', image, 8)
         # The domain and object numbers vary between boots.
         pattern = (reply.partition(b'\n')[0]

@@ -135,11 +135,13 @@ for name, (feed, expected) in images.items():
     transcript = out / f'{name}.serial.txt'
     transcript.write_bytes(boot(packed, feed))
     boot_bytes, shell, session = transcript.read_bytes().partition(b'space interactive shell')
-    if not shell or not session.endswith(b'  halting on request\n'):
-        raise SystemExit(f'FAIL: the {name} image did not boot and halt cleanly\n{ascii(session[-600:])}')
-    commands = [part for part in session.split(b'space> ')[1:] if part]
-    replies = zip(expected, (b'sci', b'hello', b'uecho'), commands)
-    for (label, status, written), command, reply in replies:
+    # Keep every piece between two prompts: a repeated prompt is output too.
+    replies = session.split(b'space> ')[1:]
+    sent = [b'sci', b'hello', b'uecho', b'halt']
+    if (not shell or len(replies) != len(sent)
+            or [reply.partition(b'\n')[0] for reply in replies] != sent):
+        raise SystemExit(f'FAIL: the {name} image did not answer exactly the commands sent\n{ascii(session[-600:])}')
+    for (label, status, written), command, reply in zip(expected, sent, replies):
         # Loader lines end with one line feed. The domain and object numbers vary.
         pattern = (command + rb'\n  SCI: manifest ok, caps 0x0000000000000001 entry 0x0000000040000020\n'
                    rb'  SCI: domain 0x[0-9a-f]+, mapped 0x0000000000000001 pages, cap check passed\n'
@@ -148,6 +150,6 @@ for name, (feed, expected) in images.items():
         if not re.fullmatch(pattern, reply):
             raise SystemExit(f'FAIL: unexpected reply for {name} {label}\n{ascii(reply)}')
         print(f'ok: {name} {label}: ' + ('served' if status != REFUSED else 'refused'))
-    if commands[-1] != b'halt\n  halting on request\n':
-        raise SystemExit(f'FAIL: unexpected end of the {name} session\n{ascii(commands[-1])}')
+    if replies[-1] != b'halt\n  halting on request\n':
+        raise SystemExit(f'FAIL: unexpected end of the {name} session\n{ascii(replies[-1])}')
     print(f'PASS: {name} by a caller with a shared page is served inside the window and refused outside it')
