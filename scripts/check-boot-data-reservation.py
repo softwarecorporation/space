@@ -119,7 +119,8 @@ original = packed.read_bytes()
 table = struct.unpack_from('<Q', original, 0xf00)[0] - 0x100000
 record = table + 48
 phys = struct.unpack_from('<Q', original, record + 8)[0]
-assert 0x100000 + len(original) == struct.unpack_from('<I', original, 20)[0] > 0x300000
+if not 0x100000 + len(original) == struct.unpack_from('<I', original, 20)[0] > 0x300000:
+    raise AssertionError('boot image extent must match the file and extend beyond 3 MiB')
 for name, offset, fmt, value in [
     ('large', None, '', 0), ('no-bound', 20, 'I', 0),
     ('no-data-boundary', 0x1040, '16s', bytes(16)),

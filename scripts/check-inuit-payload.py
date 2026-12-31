@@ -32,12 +32,14 @@ def check_boot(manifest, tmp, image, table, entry):
     for offset, addend in struct.iter_unpack('<Qq', table):
         struct.pack_into('<Q', code, offset, 0x74000000 + addend)
     font = (scripts.parent / 'assets/fonts/SpaceGeist.ttf').read_bytes()
-    assert len(font) == 55040
+    if len(font) != 55040:
+        raise AssertionError('expected a 55040-byte SpaceGeist font')
     font_offset = (4096 + len(code) + 4095) & -4096
     header = struct.pack('<8Q', 0x494e554954303031, 1, 4096, len(code), entry,
                          font_offset, len(font), 0x74000000)
     expected = (header.ljust(4096, b'\0') + code).ljust(font_offset, b'\0') + font
-    assert record == expected.ljust((len(expected) + 4095) & -4096, b'\0')
+    if record != expected.ljust((len(expected) + 4095) & -4096, b'\0'):
+        raise AssertionError('unexpected padded Inuit boot record')
 
     kernel = tmp / 'kernel'
     kernel.write_bytes(bytes(4096))
@@ -46,15 +48,18 @@ def check_boot(manifest, tmp, image, table, entry):
     kind = f'67:{path}'
     subprocess.run(pack + [kind], check=True)
     packed = output.read_bytes()
-    assert packed[4096:4096 + len(record)] == record
-    assert struct.unpack_from('<6Q', packed, 4096 + len(record)) == (
-        0x5350414345424f4f, 1, 67, 0x101000, len(record), 0)
+    if packed[4096:4096 + len(record)] != record:
+        raise AssertionError('packing changed Inuit record bytes')
+    if struct.unpack_from('<6Q', packed, 4096 + len(record)) != (
+        0x5350414345424f4f, 1, 67, 0x101000, len(record), 0):
+        raise AssertionError('incorrect Inuit boot table entry')
     output.unlink()
 
     def reject_record(data, reason, specs=(kind,)):
         path.write_bytes(data)
         result = subprocess.run([*pack, *specs], capture_output=True, text=True)
-        assert result.returncode and reason in result.stderr and not output.exists(), result
+        if not (result.returncode and reason in result.stderr and not output.exists()):
+            raise AssertionError('expected packer rejection without output', result)
 
     reject_record(record, 'duplicate Inuit', (kind, kind))
     reject_record(record, 'invalid SCI', (f'66:{path}',))
@@ -87,11 +92,13 @@ def check(manifest, tmp):
     table = (manifest.parent / fixups['file']).read_bytes()
     names = ('inuit_render', 'inuit_export_scene', 'inuit_paint', 'inuit_render_cached',
              'inuit_controls', 'inuit_focus_next')
-    assert entries == {name: spec['entry'][name] for name in names}, entries
+    if entries != {name: spec['entry'][name] for name in names}:
+        raise AssertionError('unexpected Inuit entry offsets', entries)
     expected = bytearray(image)
     for offset, addend in struct.iter_unpack('<Qq', table):
         expected[offset:offset + 8] = (0x200000 + addend).to_bytes(8, 'little')
-    assert relocated == expected != image, 'expected real fixups at guest base 0x200000'
+    if not relocated == expected != image:
+        raise AssertionError('expected real fixups at guest base 0x200000')
     check_boot(manifest, tmp, image, table, entries['inuit_render'])
 
     path = tmp / manifest.name

@@ -8,11 +8,20 @@ import subprocess
 import sys
 import time
 
+from sci_fixture import check_binding, fixture_events
+
+
+def require(condition, evidence):
+    if not condition:
+        raise AssertionError(evidence)
+
+
 build = Path(sys.argv[1])
+hello_events = fixture_events(build / 'user-hello.sci', 0x70000040, 'lib-write lib-nl', user=True)
+echo_events = fixture_events(build / 'user-echo.sci', 0x71000040, 'lib-write lib-write-hex lib-write', user=True)
 hello = bytearray((build / "user-hello.sci").read_bytes())
 # Keep the manifest valid. The packed image is refused before a domain exists.
 count, table = struct.unpack_from("<QQ", hello, 48)
-assert count > 0
 name, = struct.unpack_from("<Q", hello, table + (count - 1) * 16)
 hello[name] = ord("!")
 (build / "missing.sci").write_bytes(hello)
@@ -42,6 +51,7 @@ def prompt(command=None):
         chunk = os.read(vm.stdout.fileno(), 4096)
         if not chunk:
             raise RuntimeError((command, output[-500:]))
+        transcript.write(chunk)
         output.extend(chunk)
     return bytes(output)
 
@@ -50,11 +60,28 @@ def resources():
     snapshot = prompt(b"snapshot")
     status = prompt(b"status")
     memory = prompt(b"mem")
-    assert b"checkpoint version" in snapshot and b" caps " in status
-    assert b"kernel heap unallocated:" in memory
+    require(b"checkpoint version" in snapshot and b" caps " in status, (snapshot, status))
+    require(b"kernel heap unallocated:" in memory, memory)
     return snapshot, status, memory
 
 
+def echo():
+    reply = prompt(b"uecho")
+    check_binding(reply, echo_events)
+    lines = [line.strip() for line in reply.splitlines() if line.strip()]
+    require(lines[-5:-3] == [b"user echo SCI", b"0000000000004543"], reply)
+    require(lines[-3].startswith(b"space: sys_exit(code=0x0000000000004543) from thread "), reply)
+    require(lines[-2] == b"SCI: component returned status 0x0000000000004543", reply)
+    return reply
+
+
+def refused(command, manifest, reason):
+    reply = prompt(command)
+    lines = [line.strip() for line in reply.decode().splitlines() if line.strip()]
+    require(lines == [command.decode(), manifest, 'SCI: ' + reason, 'space>'], reply)
+
+
+transcript = (build / 'reclaim.log').open('wb')
 vm = subprocess.Popen([
     "qemu-system-x86_64", "-kernel", str(image), "-m", "256M", "-display", "none",
     "-serial", "stdio", "-no-reboot",
@@ -65,7 +92,7 @@ try:
     # each public handle; those tombstones must not be recycled for guests.
     caps = int(re.search(rb"caps (0x[0-9a-f]+)", prompt(b"status"))[1], 16)
     for _ in range(63 - caps):
-        assert b"cap OK" in prompt(b"cap")
+        require(b"cap OK" in prompt(b"cap"), 'cap reservation failed')
     for _ in range(63):
         if b"total 0x000000000000003f" in prompt(b"domain"):
             break
@@ -73,36 +100,33 @@ try:
         raise AssertionError("could not reserve the last domain")
     snapshot = prompt(b"snapshot")
     # Warm the provider registry and frame pool once.
-    warm = prompt(b"uecho")
+    warm = echo()
     domain = b"0x000000000000003f"
-    assert b"SCI: domain " + domain + b"," in warm and b"user echo SCI" in warm, warm
+    require(b"SCI: domain " + domain + b"," in warm, warm)
     before = resources()
-    assert before[0] == snapshot
+    require(before[0] == snapshot, (before[0], snapshot))
     last_id = 0
     for i in range(80):
-        denied = prompt(b"hello")
-        assert b"DENIED unresolved import !" in denied and b"registered component" not in denied, (i, denied)
-        assert b"SCI: domain" not in denied and b"SCI: bound" not in denied, (i, denied)
+        refused(b'hello', hello_events[0], 'DENIED unresolved import !ib-nl')
         restricted = prompt(b"sci")
-        assert b"component returned status 0x0000000000000000" in restricted, (i, restricted)
-        ran = prompt(b"uecho")
-        assert b"user echo SCI" in ran and b"component returned status 0x0000000000004543" in ran, (i, ran)
-        for output in (restricted, ran):
-            assert b"SCI: domain " + domain + b"," in output, (i, output)
-        for output in (restricted, ran):
+        check_binding(restricted, ['SCI: manifest ok, caps 0x0000000000000000 entry 0x0000000040000020'])
+        require(restricted.splitlines()[-2].strip() == b"SCI: component returned status 0x0000000000000000", (i, restricted))
+        for output in (restricted, echo()):
+            require(b"SCI: domain " + domain + b"," in output, (i, output))
             identity = int(re.search(rb"registered component object id (0x[0-9a-f]+)", output)[1], 16)
-            assert identity > last_id
+            require(identity > last_id, (i, output))
             last_id = identity
     after = resources()
-    assert before == after, (before, after)
-    assert b"total 0x0000000000000040" in prompt(b"domain")
+    require(before == after, (before, after))
+    require(b"total 0x0000000000000040" in prompt(b"domain"), 'domain table not full')
     full = resources()
     for _ in range(2):
-        assert b"domain_create failed" in prompt(b"uecho")
-    assert resources() == full
-    assert b"cap OK" in prompt(b"cap")
-    assert b"cap_mint failed" in prompt(b"uecho")
+        refused(b'uecho', echo_events[0], 'domain_create failed')
+    require(resources() == full, 'resources changed on domain refusal')
+    require(b"cap OK" in prompt(b"cap"), 'last cap reservation failed')
+    refused(b'uecho', echo_events[0], 'cap_mint failed')
     print("PASS: 80 refused binds, 80 denied CPL3 channel requests and 80 linked returns left the last domain and grant unchanged with fresh IDs, unchanged graph and heap; full tables refused cleanly")
 finally:
+    transcript.close()
     vm.kill()
     vm.wait()
