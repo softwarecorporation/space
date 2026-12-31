@@ -11,6 +11,8 @@ import socket
 import subprocess
 import time
 
+from sci_fixture import fixture_events
+
 root = Path(__file__).resolve().parents[1]
 p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('--in', dest='compiler', required=True)
@@ -125,6 +127,11 @@ with (out/'compile.log').open('w') as log:
     ]:
         subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=180)
     subprocess.run(['python3',str(root/'scripts/pack-sci-image.py'),str(out/'kernel.bin'),str(out/'combined.bin'),f'254:{out}/counter.sci',f'255:{out}/allocation.sci'],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=60)
+counter = fixture_events(out/'counter.sci', 0x7b000040)
+allocation = fixture_events(out/'allocation.sci', 0x7a000040,
+    'malloc abort calloc realloc realloc calloc malloc malloc malloc malloc '
+    'free free free free realloc realloc realloc realloc realloc malloc malloc '
+    'free free free realloc realloc calloc abort calloc')
 kernel=(out/'kernel.bin').read_bytes()
 received=bytearray()
 # Connect before launch. A busy host can take longer to start QEMU than to
@@ -168,11 +175,21 @@ with serial,guest,(out/'qemu.log').open('w') as qlog:
         serial.sendall(b'halt\n')
         receive_until(rb'halting on request', 20, 'halt acknowledgment')
         lines = received.decode(errors='replace').replace('\r\n', '\n').split('\n')
-        transcript = [line for line in lines[:-1] if 'retained-contract:' in line or 'space interactive shell' in line]
+        transcript = [line.strip() if line.startswith('  SCI:') else line for line in lines[:-1]
+                      if 'retained-contract:' in line or 'space interactive shell' in line
+                      or line.strip().startswith(('SCI: manifest', 'SCI: bound', 'SCI: DENIED', 'SCI: starting'))]
         recovery = 'retained-contract: cumulative quota recovered 4'
         reuse = 'retained-contract: allocator release reuse 1734147188'
         for cycle in range(1, 71):
-            expected.extend((reuse, recovery, f'retained-contract: cycle {cycle}'))
+            for role in ('first', 'second', 'peer'):
+                expected.extend((*allocation, f'SCI: starting retained-reuse-{role}'))
+            expected.extend((reuse, *counter, 'SCI: starting counter-left',
+                             *counter, 'SCI: starting counter-right',
+                             *allocation, 'SCI: starting retained-initial-failure',
+                             *counter, 'SCI: starting counter-reused',
+                             *allocation, 'SCI: starting retained-quota',
+                             *allocation, 'SCI: starting retained-allocation',
+                             recovery, f'retained-contract: cycle {cycle}'))
         expected.extend(('retained-contract: private globals generation stale denial varied close order and stable resources PASS',
                          "space interactive shell -- type 'help'"))
         for index, (want, got) in enumerate(zip_longest(expected, transcript), 1):
