@@ -289,6 +289,22 @@ def leave(driver):
     driver.wait(b'space> ', start)
     return bytes(driver.data[status:driver.data.index(b'\n', status)])
 
+def finish(driver):
+    """End the emulator while its serial line is still read, so nothing it printed is lost."""
+    settle(driver)
+    driver.monitor.sendall(b'quit\n')
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        try:
+            chunk = driver.serial.recv(65536)
+        except socket.timeout:
+            continue
+        except OSError:
+            return
+        if not chunk:
+            return
+        driver.data.extend(chunk)
+
 for name, act in [('control', None), *acts.items()]:
     case = out / name
     case.mkdir(parents=True, exist_ok=True)
@@ -308,6 +324,8 @@ for name, act in [('control', None), *acts.items()]:
         # A frame drawn after the launch shows that the desktop still runs.
         draw_frame(driver)
         status = leave(driver)
+        finish(driver)
+    # The session ends with the emulator, not with the first prompt read after the exit.
     session = bytes(driver.data)
     assert status == b'0000000000000000', (name, status)
     for failure in FAILURES:
