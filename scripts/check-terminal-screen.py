@@ -21,9 +21,11 @@ p.add_argument('--in', dest='compiler', type=Path, required=True)
 p.add_argument('--out', type=Path, required=True)
 p.add_argument('--original-output', type=Path, default=ROOT/'fixtures/terminal-session/original-vi-output.bin')
 a = p.parse_args(); out = a.out.resolve()
-assert not out.exists() or not any(out.iterdir()), 'preserve prior evidence'
+if out.exists() and any(out.iterdir()):
+    raise AssertionError('preserve prior evidence')
 out.mkdir(parents=True, exist_ok=True)
-assert importlib.metadata.version('pyte') == '0.8.2'
+if importlib.metadata.version('pyte') != '0.8.2':
+    raise AssertionError('terminal oracle requires pyte 0.8.2')
 paths = [ROOT / ('components/' + name + '.in') for name in ['terminal-vt-table','terminal-screen']]
 sha = lambda data: hashlib.sha256(data).hexdigest()
 snapshot = {str(path.relative_to(ROOT)): sha(path.read_bytes()) for path in paths}
@@ -47,7 +49,8 @@ def feed(data):
 def check(screen, name):
     global source, check_count
     rows = screen.display
-    assert all(len(row) == 80 for row in rows)
+    if not all(len(row) == 80 for row in rows):
+        raise AssertionError('expected 80 columns in every oracle row')
     digest = 0
     for byte in ''.join(rows).encode('ascii'): digest = (digest * 257 + byte) % 1000000007
     check_count += 1
@@ -76,7 +79,8 @@ try:
     subprocess.run(['python3', str(ROOT / 'scripts/build-terminal-vt-table.py'), '--check'],check=True,capture_output=True,text=True)
     words = list(map(int,re.search(r'var terminal-vt-table:\[Int\]=\[([^]]+)\]',paths[0].read_text())[1].split(',')))
     table = b''.join((word & ((1<<64)-1)).to_bytes(8,'little') for word in words)
-    assert sha(table) == 'f6f97d2c6edf44fd49e37123f39bab752bc0f6789893d0ab1a40ae1dc7f6682e'
+    if sha(table) != 'f6f97d2c6edf44fd49e37123f39bab752bc0f6789893d0ab1a40ae1dc7f6682e':
+        raise AssertionError('unexpected terminal table digest')
     for index, byte in enumerate(table):
         source += f'if terminal-vt-transition({index//256},{index%256})!={byte}{{return 2;}}\n'
     source += 'if terminal-vt-transition(-1,0)!=-1 || terminal-vt-transition(16,0)!=-1 || terminal-vt-transition(0,256)!=-1{return 3;}\n'
@@ -124,9 +128,11 @@ try:
         result=subprocess.run([str(a.compiler),'compile','--path',str(fixture),'--target','jit','--profile',profile,'--out',str(out/profile),'--json'],capture_output=True,text=True,timeout=180)
         (out/(profile+'.json')).write_text(result.stdout);(out/(profile+'.stderr')).write_text(result.stderr)
         actual=json.loads(result.stdout)
-        assert result.returncode==0 and actual.get('success') and actual.get('eval_result')=={'Int':42},(profile,actual)
+        if not (result.returncode==0 and actual.get('success') and actual.get('eval_result')=={'Int':42}):
+            raise AssertionError('expected successful model result 42', (profile,actual))
         print('PASS native screen',profile,flush=True)
-    assert snapshot=={str(path.relative_to(ROOT)):sha(path.read_bytes()) for path in paths}
+    if snapshot!={str(path.relative_to(ROOT)):sha(path.read_bytes()) for path in paths}:
+        raise AssertionError('terminal sources changed during run')
     report.update(status='passed',screen_checkpoints=check_count,input_bytes=event_count,table_transitions=4096)
 except Exception as error:
     report.update(status='failed',error=str(error));raise

@@ -441,14 +441,18 @@ for name, source in cases:
                     "--json",
                 ]
             )
-            assert comp["exit"] == 0, comp
+            if comp["exit"] != 0:
+                raise AssertionError('compilation failed', comp)
             report = json.loads(comp["stdout"])
-            assert report.get("success") and not report.get("external_invocations"), report
+            if not (report.get("success") and not report.get("external_invocations")):
+                raise AssertionError('expected successful self-contained compilation', report)
             if target == "jit":
-                assert report.get("eval_result") == {"Int": 42}, report
+                if report.get("eval_result") != {"Int": 42}:
+                    raise AssertionError('expected JIT result 42', report)
             else:
                 exe = run([out_bin], timeout=15)
-                assert exe["exit"] == 42, exe
+                if exe["exit"] != 42:
+                    raise AssertionError('expected native exit 42', exe)
             receipt["model_checks"].append(
                 {"name": name, "target": target, "profile": profile, "status": "PASS"}
             )
@@ -460,7 +464,8 @@ subprocess.run(
     ["nasm", "-f", "bin", str(root / "boot/multiboot.asm"), "-o", str(a.out / "trampoline.bin")],
     check=True,
 )
-assert (a.out / "trampoline.bin").stat().st_size == 4096
+if (a.out / "trampoline.bin").stat().st_size != 4096:
+    raise AssertionError('trampoline must occupy one page')
 
 compile_res = run(
     [
@@ -485,7 +490,8 @@ compile_res = run(
     ],
     timeout=180,
 )
-assert compile_res["exit"] == 0, compile_res
+if compile_res["exit"] != 0:
+    raise AssertionError('kernel compilation failed', compile_res)
 
 serial_path = a.out / "serial.sock"
 monitor_path = a.out / "monitor.sock"
@@ -546,7 +552,8 @@ with (a.out / "qemu.log").open("w") as qlog:
                 except socket.timeout:
                     pass
             (a.out / "serial.log").write_bytes(log)
-            assert marker.encode() in log[start:], f"missing {marker}: {log[-2000:]!r}"
+            if marker.encode() not in log[start:]:
+                raise AssertionError(f"missing {marker}: {log[-2000:]!r}")
 
         def command(text: str):
             if text.startswith("sendkey "):
@@ -576,11 +583,15 @@ with (a.out / "qemu.log").open("w") as qlog:
                 time.sleep(0.05)
             data = path.read_bytes()
             header = data.split(b"\n", 3)
-            assert header[0] == b"P6", header[:3]
-            assert header[1] == f"{exp_w} {exp_h}".encode(), (header[1], exp_w, exp_h)
-            assert header[2] == b"255", header[:3]
+            if header[0] != b"P6":
+                raise AssertionError('expected P6 PPM', header[:3])
+            if header[1] != f"{exp_w} {exp_h}".encode():
+                raise AssertionError('unexpected PPM dimensions', (header[1], exp_w, exp_h))
+            if header[2] != b"255":
+                raise AssertionError('unexpected PPM channel depth', header[:3])
             raw = header[3]
-            assert len(raw) == exp_w * exp_h * 3
+            if len(raw) != exp_w * exp_h * 3:
+                raise AssertionError('unexpected RGB frame length')
             row_bytes = exp_w * 3
             raw_rows = b"".join(b"\x00" + raw[y * row_bytes : (y + 1) * row_bytes] for y in range(exp_h))
             def chunk(tag: bytes, body: bytes) -> bytes:
@@ -606,22 +617,26 @@ with (a.out / "qemu.log").open("w") as qlog:
         key("utf8")
         time.sleep(0.5)
         px_1080_typed = capture("desktop-1920x1080-utf8-typed", 1920, 1080)
-        assert px_1080_typed != px_1080_before, "typing into terminal did not move caret or render characters"
+        if px_1080_typed == px_1080_before:
+            raise AssertionError("typing into terminal did not move caret or render characters")
         command("sendkey ret")
         time.sleep(0.6)
         px_1080_utf8 = capture("desktop-1920x1080-utf8-fallback", 1920, 1080)
-        assert px_1080_utf8 != px_1080_typed, "pressing Enter on utf8 did not render fallback line"
+        if px_1080_utf8 == px_1080_typed:
+            raise AssertionError("pressing Enter on utf8 did not render fallback line")
 
         # Both type samples must contain light ink and share a right edge.
         def sample_ink(pixels, width, right, cy):
             ink = [x for y in range(cy - 12, cy + 12) for x in range(right - 180, right + 8)
                    if pixels[(y * width + x) * 3] > 112]
-            assert ink and right - 4 <= max(ink) < right, (right, cy, len(ink))
+            if not (ink and right - 4 <= max(ink) < right):
+                raise AssertionError('ink does not reach right edge', (right, cy, len(ink)))
             return len(ink)
 
         sans_ink = sample_ink(px_1080_utf8, 1920, 1848, 299)
         mono_ink = sample_ink(px_1080_utf8, 1920, 1848, 345)
-        assert sans_ink > 100 and mono_ink > 100 and sans_ink != mono_ink, (sans_ink, mono_ink)
+        if not (sans_ink > 100 and mono_ink > 100 and sans_ink != mono_ink):
+            raise AssertionError('unexpected sans and mono coverage', (sans_ink, mono_ink))
 
         # Exit desktop to test mode refusal and mode switches
         start = len(log)
@@ -651,8 +666,10 @@ with (a.out / "qemu.log").open("w") as qlog:
         serial.sendall(b"desktop\n")
         wait("space: compositor frame ready", start)
         px_720_scale3 = capture("desktop-1280x720-scale3", 1280, 720)
-        assert sample_ink(px_720_scale3, 1280, 1216, 211) > 100
-        assert sample_ink(px_720_scale3, 1280, 1216, 238) > 100
+        if sample_ink(px_720_scale3, 1280, 1216, 211) <= 100:
+            raise AssertionError('missing upper 720p text at scale 3')
+        if sample_ink(px_720_scale3, 1280, 1216, 238) <= 100:
+            raise AssertionError('missing lower 720p text at scale 3')
 
         # Verify keyboard and pointer interaction at 1280x720 @ scale=3:
         # Summon command bar via Tab, verify panel appears around center (x=1280/2-360=280..1000)
@@ -666,14 +683,16 @@ with (a.out / "qemu.log").open("w") as qlog:
             for y in range(44, 316)
             for x in range(280, 1000)
         )
-        assert panel_px > 30000, f"1280x720 launcher panel missing: {panel_px}"
+        if panel_px <= 30000:
+            raise AssertionError(f"1280x720 launcher panel missing: {panel_px}")
         # A full-width query at 150% must scroll without clipping the caret.
         for _ in range(32):
             command("sendkey shift-w")
         def caret(frame):
             return [x for x in range(332, 978) if all(
                 frame[(y * 1280 + x) * 3] > 230 for y in range(62, 86))]
-        assert caret(px_720_launcher) == [333], 'missing scaled placeholder caret'
+        if caret(px_720_launcher) != [333]:
+            raise AssertionError('missing scaled placeholder caret')
         deadline = time.monotonic() + 10
         while True:
             positions = caret(capture("launcher-wide-query", 1280, 720))
@@ -712,7 +731,8 @@ with (a.out / "qemu.log").open("w") as qlog:
         wait("space: command Tile windows", start)
         time.sleep(0.5)
         px_768_tiled = capture("desktop-1024x768-tiled", 1024, 768)
-        assert px_768_tiled != px_768, "tiling at 1024x768 did not update framebuffer"
+        if px_768_tiled == px_768:
+            raise AssertionError("tiling at 1024x768 did not update framebuffer")
 
         start = len(log)
         command("sendkey esc")

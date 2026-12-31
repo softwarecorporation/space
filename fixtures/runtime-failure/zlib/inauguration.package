@@ -1,0 +1,10 @@
+name: retained-zlib
+version: 0.1.0
+entry: reference.in
+dependencies:
+  roundtrip:
+    kind: rust
+    version: =0.1.0
+    source: path:.
+    build:
+      bytes-u32: verify
