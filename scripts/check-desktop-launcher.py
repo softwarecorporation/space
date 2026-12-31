@@ -26,7 +26,7 @@ def model_verdict(report, label):
 
 def screen_pixels(data):
     header = data.split(b'\n',3)
-    if not (header[0]==b'P6' and header[1]==b'1920 1080' and header[2]==b'255'):
+    if len(header)!=4 or header[:3]!=[b'P6', b'1920 1080', b'255']:
         raise AssertionError('unexpected PPM header', header[:3])
     if len(header[3])!=1920*1080*3:
         raise AssertionError('wrong RGB byte count for the 1920x1080 screen')
@@ -44,6 +44,7 @@ def refusal_names(cause, action):
 
 refusal_names('sample model', lambda: model_verdict({'success': True, 'eval_result': {'Int': 41}}, 'sample model'))
 refusal_names('PPM header', lambda: screen_pixels(b'P5\n1920 1080\n255\n\x00'))
+refusal_names('PPM header', lambda: screen_pixels(b'P6\n1920 1080\n255'))
 # Exercise actual close logic independently of rendering, including focused-close policy.
 text = (root/'components/display/display.in').read_text()
 start = text.index('fn comp-win-close(')
