@@ -21,8 +21,10 @@ p.add_argument('--cpu', choices=['qemu64','max'], default='qemu64')
 rust = p.add_mutually_exclusive_group()
 rust.add_argument('--rust-checksum', action='store_true',
                   help='link crc32fast into the test kernel and compute the reference in QEMU')
-rust.add_argument('--rust-adler', action='store_true',
+rust.add_argument('--rust-adler', dest='oracle', action='store_const', const='adler',
                   help='compare guest adler2 with a native Cargo oracle')
+rust.add_argument('--rust-murmur', dest='oracle', action='store_const', const='murmur',
+                  help='compare guest hash32 Murmur3 with a native Cargo oracle')
 rust.add_argument('--rust-inflate', action='store_true',
                   help='check raw DEFLATE output and rejection of a reserved block type')
 a = p.parse_args()
@@ -39,8 +41,8 @@ if source.count('  shell(port)') != 1:
     raise SystemExit('expected exactly one shell entry in kernel-root.in')
 check = '  retained-contract-run(port,1734147188)'
 expected = []
-if a.rust_checksum or a.rust_adler:
-    package = root/'fixtures/runtime-failure'/('checksum' if a.rust_checksum else 'adler')
+if a.rust_checksum or a.oracle:
+    package = root/'fixtures/runtime-failure'/('checksum' if a.rust_checksum else a.oracle)
     (out/'inauguration.package').write_bytes((package/'inauguration.package').read_bytes())
     source = 'import '+json.dumps(str(package/'reference.in'))+'\n'+source
 if a.rust_inflate:
@@ -67,15 +69,25 @@ if a.rust_checksum:
   serial-write-dec-wide(port,reference)
   serial-nl(port)
   retained-contract-run(port,reference)'''
-if a.rust_adler:
+if a.oracle:
+    inputs = ['reference.in', 'inauguration.package', 'src/main.rs', 'Cargo.toml', 'Cargo.lock']
+    if a.oracle == 'murmur':
+        crate, function = 'hash32', 'retained-murmur3'
+        # The local bytes-u32 adapter resolves relative to the staged package.
+        inputs.append('src/lib.rs')
+        (out/'src').mkdir()
+        for name in ('Cargo.toml', 'src/lib.rs'):
+            (out/name).write_bytes((package/name).read_bytes())
+    else:
+        crate, function = 'adler2', 'retained-adler32'
     oracle = subprocess.check_output([
         'cargo', 'run', '--quiet', '--locked', '--manifest-path', str(package/'Cargo.toml'),
         '--target-dir', str(out/'oracle')], text=True, timeout=180)
     if not re.fullmatch(r'[0-9]+\n', oracle):
-        raise SystemExit(f'invalid adler2 oracle output: {oracle!r}')
-    expected.append(f'retained-contract: adler2 {int(oracle)}')
-    check = '''  let reference = retained-adler32(alloc(24))
-  serial-write-cstr(port,"retained-contract: adler2 ")
+        raise SystemExit(f'invalid {crate} oracle output: {oracle!r}')
+    expected.append(f'retained-contract: {crate} {int(oracle)}')
+    check = f'''  let reference = {function}(alloc(24))
+  serial-write-cstr(port,"retained-contract: {crate} ")
   serial-write-dec-wide(port,reference)
   serial-nl(port)
 ''' + check
@@ -178,12 +190,10 @@ with serial,guest,(out/'qemu.log').open('w') as qlog:
                                   for name in ('reference.in', 'inauguration.package', 'src/lib.rs',
                                                'src/main.rs', 'Cargo.toml', 'Cargo.lock')},
             }
-        if a.rust_adler:
-            report['adler2'] = {
+        if a.oracle:
+            report[crate] = {
                 'oracle': int(oracle), 'guest': int(transcript[0].split()[-1]),
-                'source_sha256': {name: hashlib.sha256((package/name).read_bytes()).hexdigest()
-                                  for name in ('reference.in', 'inauguration.package', 'src/main.rs',
-                                               'Cargo.toml', 'Cargo.lock')},
+                'source_sha256': {name: hashlib.sha256((package/name).read_bytes()).hexdigest() for name in inputs},
             }
         (out/'report.json').write_text(json.dumps(report,indent=2)+'\n')
         print(f'PASS: retained SCI ownership and independent instance globals; {out}')
