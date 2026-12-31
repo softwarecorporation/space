@@ -20,10 +20,10 @@ fn lib-write(port: Int, addr: Int) -> void {}
 fn lib-write-dec(port: Int, value: Int) -> void {}
 fn chain_decode_u32(address: Int, count: Int) -> Int {}
 
-// Print the integer that one Base64 text encodes.
-fn show-word(input: Int) -> void {
+// Print the integer that one Base64 text encodes. The length is the text's own.
+fn show-word(input: Int, count: Int) -> void {
   let port = 0x3F8
-  let value = chain_decode_u32(input, 8)
+  let value = chain_decode_u32(input, count)
   lib-write(port, "chain: ")
   lib-write(port, input)
   if value == 4294967295 {
@@ -36,15 +36,16 @@ fn show-word(input: Int) -> void {
 }
 
 fn chain-entry(cap-info: Int) -> Int {
-  // Five integers in big-endian order, then four texts that are not one.
-  show-word("AAAAKg==")
-  show-word("AAAQLw==")
-  show-word("/8AAAA==")
-  show-word("AP//AA==")
-  show-word("U3BhAA==")
-  show-word("AAAAKg=")
-  show-word("U!BhAA==")
-  show-word("AAAAKh==")
-  show-word("AAAAAAAA")
+  // An empty text, five integers in big-endian order, then four texts that are not one.
+  show-word("", 0)
+  show-word("AAAAKg==", 8)
+  show-word("AAAQLw==", 8)
+  show-word("/8AAAA==", 8)
+  show-word("AP//AA==", 8)
+  show-word("U3BhAA==", 8)
+  show-word("AAAAKg=", 7)
+  show-word("U!BhAA==", 8)
+  show-word("AAAAKh==", 8)
+  show-word("AAAAAAAA", 8)
   return 0
 }

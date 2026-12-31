@@ -1,9 +1,9 @@
 //! Host reference for the crate chain guest: the same wrapper crate, built
 //! for the host with the decoder crate it calls, and the same texts.
 
-const INPUTS: [&str; 9] = [
-    "AAAAKg==", "AAAQLw==", "/8AAAA==", "AP//AA==", "U3BhAA==", "AAAAKg=", "U!BhAA==", "AAAAKh==",
-    "AAAAAAAA",
+const INPUTS: [&str; 10] = [
+    "", "AAAAKg==", "AAAQLw==", "/8AAAA==", "AP//AA==", "U3BhAA==", "AAAAKg=", "U!BhAA==",
+    "AAAAKh==", "AAAAAAAA",
 ];
 
 fn report(text: &str) -> String {
