@@ -95,5 +95,6 @@ with tempfile.TemporaryDirectory() as folder:
                               '--profile', profile, '--out', str(path.with_suffix('.out')), '--json'],
                              capture_output=True, text=True, timeout=60)
         result = json.loads(run.stdout)
-        assert result.get('success') and result.get('eval_result') == {'Int': 42}, (result.get('error'), result.get('eval_result'), run.stderr)
+        if not (result.get('success') and result.get('eval_result') == {'Int': 42}):
+            raise AssertionError('expected successful model result 42', (result.get('error'), result.get('eval_result'), run.stderr))
         print(f'PASS {profile}: graph identity, lifetime, links, bounds and denied selectors')

@@ -93,6 +93,25 @@ to wait for QEMU's pidfile. This does not extend the guest deadline or the
 
 ## Compare the guest with Rust
 
+`--rust-zlib` runs a [Cargo oracle](../fixtures/runtime-failure/zlib/src/main.rs)
+that compresses six copies of `Space!` and checks its own round trip. Only
+the host enables `miniz_oxide`'s `with-alloc` feature, which deflate requires.
+The harness embeds the stream and checks every byte echoed by the
+[guest](../fixtures/runtime-failure/zlib/reference.in) against the oracle.
+The [no_std verifier](../fixtures/runtime-failure/zlib/src/lib.rs) checks the
+zlib method, window size, dictionary flag and header check bits. It inflates
+the raw payload with `miniz_oxide` 0.8.9 into a fixed buffer and requires
+three results together: the final block completed, the inflater consumed
+every byte of the payload and it wrote exactly 36 bytes. It compares those
+bytes with the original and checks `adler2` 2.0.1 against the big-endian
+trailer. The guest must reject separate one-bit changes to the header and
+trailer, and one extra zero byte inserted before the trailer, before
+reporting Adler-32 `3876719695`. Without the consumption requirement the
+inflater stops at the final block and accepts the unread byte. The host
+tests check the original stream and three variants with extra bytes before
+the trailer. Run them with
+`cargo test --locked --manifest-path fixtures/runtime-failure/zlib/Cargo.toml`.
+
 The `--rust-checksum` check links `crc32fast` 1.5.0 into the test
 kernel with Cargo's default features disabled. Before the first cycle the
 kernel runs the [same reference](../fixtures/runtime-failure/checksum/reference.in)
@@ -100,6 +119,15 @@ as the host. It checks the `sum` app's `.in` routine against Rust on each
 prefix from 0 through 24 bytes. The serial log must contain
 `retained-contract: crc32fast 1734147188` and cycles 1 through 70 in order.
 The recovered allocator computes the 24-byte CRC from its private heap.
+
+`--rust-inflate` links `miniz_oxide` 0.8.9 with default features disabled.
+The [guest](../fixtures/runtime-failure/inflate/reference.in) passes an
+11-byte raw DEFLATE stream to a [no_std adapter](../fixtures/runtime-failure/inflate/src/lib.rs).
+It inflates into a 36-byte stack buffer and compares every byte with six
+copies of `Space!`. The [Cargo oracle](../fixtures/runtime-failure/inflate/src/main.rs)
+feeds the stream in five-byte chunks and returns the decoded bytes to the
+checker. Both require `TINFLStatus::Failed` when the block type changes to
+the reserved value 3. The guest reports the byte count only after both checks.
 
 `--rust-adler` links `adler2` 2.0.1 without default features. Its
 `adler32_slice` takes a byte slice and returns a `u32`, so the
@@ -111,8 +139,17 @@ the oracle (`retained-contract: adler2 36700203`). The 70 cycles still check
 CRC-32. `report.json` records both Adler values and hashes of the fixture
 sources and manifests alongside the compiler, kernel and packed image hashes.
 
+`--rust-murmur` runs `hash32` 0.3.1's non-cryptographic Murmur3 hasher.
+The [no_std adapter](../fixtures/runtime-failure/murmur/src/lib.rs) passes
+the guest's 24 bytes to `Murmur3Hasher` in one write. The independent
+[Cargo oracle](../fixtures/runtime-failure/murmur/src/main.rs) writes the
+same three little-endian words separately. The first event must match the
+full 32-bit result (`retained-contract: hash32 24193024`). Changing only
+the guest's last word from 24 to 25 produced 1308068509 and the checker
+rejected event 1. The retained cycles still check CRC-32.
+
 Native CI compares `counter.sci` and `allocation.sci` byte for byte against
-the plain build in both Rust modes. Only the test kernel links Rust. The
+the plain build in each Rust mode. Only the test kernel links Rust. The
 plain check still needs no Cargo.
 
 Use an Inauguration compiler that supports `bytes-u32` buffer bindings and
@@ -124,10 +161,14 @@ Use an empty output directory for each run.
 rustup target add x86_64-unknown-none
 "$IN" build --path fixtures/runtime-failure/checksum --out /tmp/checksum
 /tmp/checksum
+python3 scripts/check-native-retained.py --in "$IN" --out /tmp/retained-plain
+python3 scripts/check-native-retained.py --in "$IN" --rust-zlib --out /tmp/retained-zlib
 python3 scripts/check-native-retained.py --in "$IN" --rust-checksum --out /tmp/retained-rust
+python3 scripts/check-native-retained.py --in "$IN" --rust-inflate --out /tmp/retained-inflate
 python3 scripts/check-native-retained.py --in "$IN" --rust-adler --out /tmp/retained-adler
+python3 scripts/check-native-retained.py --in "$IN" --rust-murmur --out /tmp/retained-murmur
 ```
 
-On `qemu64` all three modes passed and emitted byte-identical SCI payloads.
+On `qemu64` the plain build and all five Rust modes must emit byte-identical SCI payloads.
 As a negative control, passing only 16 bytes to Rust for the 17-byte prefix
 made the host exit 19 and the kernel report −19 and halt before cycle 1.

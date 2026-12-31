@@ -237,7 +237,8 @@ def pointer_fixture(source):
         value = json.loads(match.group())
         if value not in strings:
             encoded = value.encode("ascii")
-            assert next_offset + len(encoded) + 1 <= 4096
+            if next_offset + len(encoded) + 1 > 4096:
+                raise AssertionError('encoded command exceeds the 4 KiB page')
             strings[value] = next_offset
             for offset, byte in enumerate(encoded + b"\0"):
                 initialization.append(f"heap[{next_offset + offset}]={byte};")
@@ -246,7 +247,8 @@ def pointer_fixture(source):
 
     source = LITERAL.sub(replace, source)
     entry = "fn main()->Int{"
-    assert source.count(entry) == 1
+    if source.count(entry) != 1:
+        raise AssertionError('expected one command bar entry point')
     source = source.replace(entry, entry + "".join(initialization) + "comp-bar-init();", 1)
     return source, strings
 
@@ -288,29 +290,40 @@ try:
                     a.compiler, "compile", "--path", path, "--entry", "main",
                     "--target", target, "--profile", profile, "--out", out, "--json"], 60)
                 save()
-                assert row["compile"]["exit"] == 0, row
+                if row["compile"]["exit"] != 0:
+                    raise AssertionError('command bar compilation failed', row)
                 report = row["report"] = json.loads(row["compile"]["stdout"])
                 artifacts = [candidate for candidate in a.out.glob(out.name + "*")
                              if candidate.is_file()]
                 row["artifact_sha256"] = {str(candidate): sha256(candidate)
                                           for candidate in artifacts}
                 save()
-                assert report.get("success") and not report.get("external_invocations"), row
-                assert not report.get("degradations"), row
+                if not (report.get("success") and not report.get("external_invocations")):
+                    raise AssertionError('expected successful self-contained compilation', row)
+                if report.get("degradations"):
+                    raise AssertionError('unexpected compiler degradation', row)
                 if target == "jit":
-                    assert report.get("execution_started"), row
-                    assert report.get("eval_result") == {"Int": 42}, row
+                    if not report.get("execution_started"):
+                        raise AssertionError('JIT did not start', row)
+                    if report.get("eval_result") != {"Int": 42}:
+                        raise AssertionError('expected JIT result 42', row)
                 else:
                     row["execution"] = run([out], 15)
                     save()
-                    assert row["execution"]["exit"] == 42, row
-                    assert not row["execution"]["stdout"] and not row["execution"]["stderr"], row
+                    if row["execution"]["exit"] != 42:
+                        raise AssertionError('expected native exit 42', row)
+                    if row['execution']['stdout'] or row['execution']['stderr']:
+                        raise AssertionError('unexpected native output', row)
                 row["passed"] = True
                 save()
-    assert len(receipt["checks"]) == expected_checks
-    assert sha256(a.compiler) == receipt["compiler_sha256"]
-    assert sha256(Path(__file__)) == receipt["runner_sha256"]
-    assert {str(path.relative_to(root)): sha256(path) for path in inputs} == input_hashes
+    if len(receipt["checks"]) != expected_checks:
+        raise AssertionError('unexpected command bar check count')
+    if sha256(a.compiler) != receipt["compiler_sha256"]:
+        raise AssertionError('compiler changed during run')
+    if sha256(Path(__file__)) != receipt["runner_sha256"]:
+        raise AssertionError('runner changed during run')
+    if {str(path.relative_to(root)): sha256(path) for path in inputs} != input_hashes:
+        raise AssertionError('command bar inputs changed during run')
     receipt["complete"] = True
 except BaseException as error:
     receipt["failure"] = repr(error)
