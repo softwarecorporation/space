@@ -71,13 +71,19 @@ with (a.out/'qemu.log').open('w') as log:
             if process.poll() is not None or time.monotonic()>deadline: raise RuntimeError('no QEMU serial socket')
             time.sleep(.02)
         serial=socket.socket(socket.AF_UNIX);serial.settimeout(.1);serial.connect(str(serial_path))
-        def wait(marker, start=0):
-            deadline=time.monotonic()+20
-            while marker.encode() not in data[start:]:
-                if b'nanokernel fault' in data[start:] or b'*** CPU EXCEPTION' in data[start:]:
+        def wait(marker, start=0, *, fatal=False):
+            deadline=time.monotonic()+(15 if fatal else 20)
+            target = marker.encode()
+            while True:
+                reply = data[start:]
+                if not fatal and (b'nanokernel fault' in reply or b'*** CPU EXCEPTION' in reply):
                     raise AssertionError('kernel fault instead of instance recovery')
-                if b'space> ' in data[start:]:
-                    raise SystemExit(f'shell returned without {marker!r}: {data[start:]!r}')
+                # The prompt and target can arrive in the same serial read.
+                found = reply.find(target)
+                prompt = reply.find(b'space> ')
+                if prompt >= 0 and (fatal or found < 0 or prompt < found):
+                    raise SystemExit(f'unexpected shell prompt waiting for {marker!r}: {reply!r}')
+                if found >= 0: return
                 if time.monotonic()>deadline: raise TimeoutError(f'waiting for {marker!r}')
                 try:
                     block=serial.recv(65536)
@@ -145,16 +151,7 @@ with (a.out/'kernel-fault-qemu.log').open('w') as log:
         wait('space> ')
         start=command('runapp clock')
         # This control expects the fatal marker that ordinary wait() refuses.
-        deadline=time.monotonic()+15
-        while b'nanokernel fault handler halting' not in data[start:]:
-            if b'space> ' in data[start:]:
-                raise SystemExit(f'kernel fault control returned to shell: {data[start:]!r}')
-            if time.monotonic()>deadline: raise TimeoutError('kernel fault was not fatal')
-            try:
-                block=serial.recv(65536)
-                if not block: raise RuntimeError('kernel control serial closed')
-                data.extend(block)
-            except socket.timeout: pass
+        wait('nanokernel fault handler halting', start, fatal=True)
         check_binding(data[start:], kernel_fault)
         if (b'*** CPU EXCEPTION vector 0x0000000000000006 error 0x0000000000000000 rip 0x000000007a000040'
                 not in data[start:] or b'guest fault vector' in data[start:]):
@@ -164,6 +161,8 @@ with (a.out/'kernel-fault-qemu.log').open('w') as log:
         while time.monotonic()<deadline:
             try: data.extend(serial.recv(65536))
             except socket.timeout: pass
+        if b'space> ' in data[start:]:
+            raise SystemExit(f'kernel fault control returned to shell: {data[start:]!r}')
         if b'calc: integer REPL' in data[start:]:
             raise SystemExit('calculator ran after a fatal kernel fault')
         report['checks'].append('CPL0 UD2 remains fatal with active scoped continuation; no fabricated recovery')
