@@ -4,6 +4,9 @@
 /// order, written as eight characters and one `=`. The wrapper calls the
 /// decoder crate for each half. `u32::MAX` reports text of any other shape,
 /// so that value cannot be told apart from an error.
+// Keep the wrapper a function of its own, so that the call to the decoder
+// crate starts here and can be found in the library the compiler builds.
+#[inline(never)]
 pub fn decode_u32(text: &[u8]) -> u32 {
     if text.len() != 8 {
         return u32::MAX;

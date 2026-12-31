@@ -3,8 +3,11 @@
 
 The wrapper crate in libchain calls the Base64 decoder crate through its own
 calls, and the Inauguration compiler links both into one shared library. The
-guest asks it for the integer that each Base64 text encodes, and the guest's
-lines must equal the lines of a host Cargo build of the same wrapper crate.
+guest asks it for the integer that each Base64 text encodes, passing each text's
+own length, and the guest's lines must equal the lines of a host Cargo build of
+the same wrapper crate. The library the compiler builds for the image must hold
+a call from the wrapper's function to the decoder crate's function, so the
+output cannot come from a copy of the decoder's code inside the wrapper.
 Without the chain library the guest must be refused before a domain is mapped.
 The chain needs no other shared library, so the guest must also run in an image
 that lacks the Base64 shared library.
@@ -14,6 +17,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
+import re
 import struct
 import subprocess
 import sys
@@ -23,10 +27,10 @@ from guest_boot import Boot, boot_kinds
 ROOT = Path(__file__).resolve().parents[1]
 ORACLE = ROOT / 'components/guests/chain-oracle/Cargo.toml'
 LIBSPACE_KIND = 7
-BASE64_LIBRARY_KIND = 76
 LIBRARY_KIND = 81
 GUEST_KIND = 82
-EXPECTED = [b'chain: AAAAKg== -> 42',
+EXPECTED = [b'chain:  -> not a 32-bit word',
+            b'chain: AAAAKg== -> 42',
             b'chain: AAAQLw== -> 4143',
             b'chain: /8AAAA== -> 4290772992',
             b'chain: AP//AA== -> 16776960',
@@ -35,6 +39,10 @@ EXPECTED = [b'chain: AAAAKg== -> 42',
             b'chain: U!BhAA== -> not a 32-bit word',
             b'chain: AAAAKh== -> not a 32-bit word',
             b'chain: AAAAAAAA -> not a 32-bit word']
+# Rust symbol names of the two crates' functions: name parts, the `17h` marker
+# and a 16-digit disambiguator.
+DECODER_SYMBOL = re.compile(rb'_ZN6quantum7decode17h[0-9a-f]{16}E')
+WRAPPER_SYMBOL = re.compile(rb'_ZN5chain9decode_u3217h[0-9a-f]{16}E')
 
 
 def sha(path):
@@ -52,6 +60,52 @@ def sci_table(path):
         name_offset, _code = struct.unpack_from('<2Q', data, export_offset + index * 16)
         exports.add(data[name_offset:data.index(b'\0', name_offset)].decode())
     return exports, import_count
+
+
+def symbols(archive):
+    """The symbol listing of an archive, from the first tool here that can read it."""
+    for tool in ('x86_64-linux-gnu-nm', 'llvm-nm', 'nm'):
+        try:
+            result = subprocess.run([tool, str(archive)], stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, timeout=120)
+        except OSError:
+            continue
+        if result.returncode == 0 and b'_ZN' in result.stdout:
+            return result.stdout
+    raise RuntimeError('no symbol lister could read the library built for the chain image')
+
+
+def crate_call(listing):
+    """Where the wrapper's function and the decoder's are defined in a symbol
+    listing. Raise unless separate objects hold them and the wrapper's object
+    refers to the decoder's symbol, which is a call that survived."""
+    defined_in, referenced_from, member = {}, {}, None
+    for line in listing.splitlines():
+        line = line.strip()
+        header = re.fullmatch(rb'(?:\S+: )?(\S+):', line)
+        if header:
+            member = header.group(1).decode()
+            continue
+        fields = line.split()
+        if len(fields) < 2 or len(fields[-2]) != 1 or not fields[-1].startswith(b'_ZN'):
+            continue
+        kind, symbol = fields[-2].decode(), fields[-1]
+        if kind in ('U', 'u'):
+            referenced_from.setdefault(symbol, set()).add(member)
+        elif kind.isupper():
+            defined_in.setdefault(symbol, member)
+    wrappers = [symbol for symbol in defined_in if WRAPPER_SYMBOL.fullmatch(symbol)]
+    decoders = [symbol for symbol in defined_in if DECODER_SYMBOL.fullmatch(symbol)]
+    if len(wrappers) != 1 or len(decoders) != 1:
+        raise RuntimeError(f'the library defines {len(wrappers)} wrapper and {len(decoders)} decoder functions')
+    wrapper, decoder = wrappers[0], decoders[0]
+    call = {'wrapper': wrapper.decode(), 'decoder': decoder.decode(),
+            'wrapper_object': defined_in[wrapper], 'decoder_object': defined_in[decoder]}
+    if call['wrapper_object'] == call['decoder_object']:
+        raise RuntimeError('the wrapper and the decoder ended up in one object file')
+    if call['wrapper_object'] not in referenced_from.get(decoder, ()):
+        raise RuntimeError(f"{call['wrapper_object']} defines the wrapper but does not call the decoder crate")
+    return call
 
 
 def main():
@@ -140,6 +194,14 @@ def main():
         if exports != {'chain_decode_u32'} or imports != 0:
             raise RuntimeError(f'libchain.sci exports {sorted(exports)} and imports {imports} records')
 
+    def built_library_keeps_the_call():
+        """The library the compiler builds for the image holds a call from the
+        wrapper's function to the decoder crate's function, in separate objects."""
+        archives = list((build / 'libchain').rglob('libin_package_deps.a'))
+        if len(archives) != 1:
+            raise RuntimeError(f'expected one library built for the chain image under libchain, found {len(archives)}')
+        report['chain_call'] = crate_call(symbols(archives[0]))
+
     def repacked(name, kinds):
         image = out / name
         records = [f'{kind}:{build / file}' for kind, file in kinds]
@@ -198,6 +260,8 @@ def main():
     scenario('host Rust prints the chain lines', host_rust)
     scenario('chain guest matches host Rust and the loader bound every import record', guest_matches_host)
     scenario('the chain library imports nothing', library_is_self_contained)
+    scenario('the library built for the image keeps a call from the wrapper to the decoder crate',
+             built_library_keeps_the_call)
     scenario('chain guest runs without the Base64 shared library', runs_without_base64_library)
     scenario('refused without the chain library', refused_without_chain_library)
     scenario('boot records of the chain library and guest are in the standard image only', boot_records)
