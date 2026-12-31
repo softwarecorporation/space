@@ -166,6 +166,14 @@ boot_image() (
     off=$(wc -c < "$log")
     echo "$cmd" >&3
     wait_log "$pat" "$off" || { echo "FAIL ($tag): $cmd: expected $pat" >&2; tail "$log" >&2; return 1; }
+    if [[ $pat == "SCI: DENIED"* ]]; then
+      # A previous prompt can arrive after off. Count bytes through this denial instead.
+      local LC_ALL=C reply before_denial
+      reply=$(tail -c +"$((off + 1))" "$log")
+      before_denial=${reply%%"$pat"*}
+      off=$((off + ${#before_denial} + ${#pat}))
+      wait_log "space> " "$off" || { echo "FAIL ($tag): $cmd: expected prompt after $pat" >&2; tail "$log" >&2; return 1; }
+    fi
   }
   "$4"
   echo "halt" >&3
