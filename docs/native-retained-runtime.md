@@ -107,8 +107,9 @@ bytes with the original and checks `adler2` 2.0.1 against the big-endian
 trailer. The guest must reject separate one-bit changes to the header and
 trailer, and one extra zero byte inserted before the trailer, before
 reporting Adler-32 `3876719695`. Without the consumption requirement the
-inflater stops at the final block and accepts the unread byte. The same
-cases run on the host with
+inflater stops at the final block and accepts the unread byte. The host
+tests check the original stream and three variants with extra bytes before
+the trailer. Run them with
 `cargo test --locked --manifest-path fixtures/runtime-failure/zlib/Cargo.toml`.
 
 The `--rust-checksum` check links `crc32fast` 1.5.0 into the test
