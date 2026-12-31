@@ -1,0 +1,10 @@
+name: libbase64
+version: 0.1.0
+entry: lib.inx
+dependencies:
+  quantum:
+    kind: rust
+    version: =0.1.0
+    source: path:.
+    build:
+      bytes-u32: decode

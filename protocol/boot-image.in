@@ -87,6 +87,8 @@ const BOOT-IMAGE-GUI-PROTECTED-EDITOR = 72
 // Optional read-only native SCI boot diagnostic, independent of user files.
 const BOOT-IMAGE-RUNTIME-SELFTEST = 73
 
-// Standard image only: shared Rust provider and its serial diagnostic.
+// Standard image only: shared Rust providers and their serial diagnostics.
 const BOOT-IMAGE-LIB-INFLATE = 74
 const BOOT-IMAGE-USER-INFLATE = 75
+const BOOT-IMAGE-LIB-BASE64 = 76
+const BOOT-IMAGE-USER-BASE64 = 77

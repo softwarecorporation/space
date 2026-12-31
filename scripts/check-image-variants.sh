@@ -4,7 +4,7 @@ trap '' PIPE
 
 # check-image-variants.sh — Prove the Space 0.1.0 image variants:
 #   1. standard.bin boots the full stack and registers kernel exports plus
-#      libspace (7), appapi (14) and the inflate guest's Rust provider (74).
+#      libspace (7), appapi (14) and the Rust providers (74 and 76).
 #   2. minimal.bin boots the core-only nanokernel (smaller, no display /
 #      network runtime components) with the same dynamic linker and shell.
 #   3. The full preinstalled app set runs on demand from the shell in BOTH
@@ -83,6 +83,12 @@ if "inflate_word" not in inflate_exp or "inflate_word" in std_providers:
 _, guest_imp = inspect_sci(build / "user-inflate.sci")
 if guest_imp != {"inflate_word", "lib-write", "lib-write-dec"}:
     raise AssertionError(f"unexpected user-inflate.sci imports: {sorted(guest_imp)}")
+base64_exp, base64_imp = inspect_sci(build / "libbase64.sci")
+if base64_imp or base64_exp != {"base64_decode"} or base64_exp & (std_providers | inflate_exp):
+    raise AssertionError(f"unexpected libbase64 symbols: {base64_exp}, {base64_imp}")
+_, guest_imp = inspect_sci(build / "user-base64.sci")
+if guest_imp != {"base64_decode", "lib-write", "lib-write-hex"}:
+    raise AssertionError(f"unexpected user-base64.sci imports: {sorted(guest_imp)}")
 assert "malloc" in std_providers and "abort" in std_providers, "standard kernel missing malloc/abort"
 assert "malloc" in min_providers and "abort" in min_providers, "minimal kernel missing malloc/abort"
 
@@ -91,7 +97,7 @@ common_apps = [
     "app-files.sci", "app-clock.sci", "app-sum.sci", "app-man.sci", "app-sysinfo.sci",
     "app-grep.sci", "app-wc.sci", "app-tree.sci", "app-diff.sci",
 ]
-std_only = ["user-hello.sci", "user-echo.sci", "user-inflate.sci", "dynmod.sci", "app-desktop.sci"]
+std_only = ["user-hello.sci", "user-echo.sci", "user-inflate.sci", "user-base64.sci", "dynmod.sci", "app-desktop.sci"]
 
 for name, entry in [("window-calc.sci", 0x6D000040), ("window-radix.sci", 0x6E000040),
                     ("window-clocks.sci", 0x6F000040), ("window-calendar.sci", 0x6C000040),
@@ -117,11 +123,15 @@ for name in common_apps:
 for name in std_only:
     _exp, imps = inspect_sci(build / name)
     providers = std_providers | inflate_exp if name == "user-inflate.sci" else std_providers
+    if name == "user-base64.sci":
+        providers = std_providers | base64_exp
     missing_std = sorted(imps - providers)
     assert not missing_std, f"{name}: unresolved standard imports: {missing_std}"
 
-print(f"PASS: SCI v2 static manifest & symbol resolution verified across {len(common_apps) + len(std_only) + 3} modules")
+print(f"PASS: SCI v2 static manifest & symbol resolution verified across {len(common_apps) + len(std_only) + 4} modules")
 PY
+
+cargo run --quiet --manifest-path "$BUILD_DIR/libbase64/Cargo.toml" >"$BUILD_DIR/base64-host.log"
 
 boot_image() (
   local kernel="$1" log="$2" tag="$3"
@@ -156,6 +166,14 @@ boot_image() (
     off=$(wc -c < "$log")
     echo "$cmd" >&3
     wait_log "$pat" "$off" || { echo "FAIL ($tag): $cmd: expected $pat" >&2; tail "$log" >&2; return 1; }
+    if [[ $pat == "SCI: DENIED"* ]]; then
+      # A previous prompt can arrive after off. Count bytes through this denial instead.
+      local LC_ALL=C reply before_denial
+      reply=$(tail -c +"$((off + 1))" "$log")
+      before_denial=${reply%%"$pat"*}
+      off=$((off + ${#before_denial} + ${#pat}))
+      wait_log "space> " "$off" || { echo "FAIL ($tag): $cmd: expected prompt after $pat" >&2; tail "$log" >&2; return 1; }
+    fi
   }
   "$4"
   echo "halt" >&3
@@ -168,6 +186,9 @@ exercise_apps() {
     run_cmd "inflate" "SCI: component returned status 0x0000000000000000"
     grep -qF 'inflate: Space!Space!Space!Space!Space!Space! Adler-32=3876719695' "$log"
     grep -qF 'inflate: corrupt trailer rejected' "$log"
+    run_cmd "base64" "SCI: component returned status 0x0000000000000000"
+    tr -d '\r' <"$log" | grep '^base64: ' >"$BUILD_DIR/base64-guest.log"
+    diff -u "$BUILD_DIR/base64-host.log" "$BUILD_DIR/base64-guest.log"
   fi
   run_cmd "runapp calc" "calc: integer REPL"
   run_cmd "2+3*4" "calc: 2+3*4 = 14"
@@ -330,18 +351,24 @@ echo 'PASS: repacked minimal kernel lists wc grep, refuses invalid apps before l
 
 exercise_missing_inflate() {
   run_cmd "inflate" "SCI: DENIED unresolved import inflate_word"
+  run_cmd "base64" "SCI: DENIED unresolved import base64_decode"
   if grep -qF 'SCI: domain ' "$log"; then
-    echo 'FAIL: mapped a guest before resolving inflate_word' >&2
+    echo 'FAIL: mapped a guest before resolving its Rust import' >&2
     exit 1
   fi
 }
 python3 "$SCRIPT_DIR/pack-sci-image.py" "$BUILD_DIR/kernel-standard.bin" "$BUILD_DIR/no-inflate-lib.bin" \
-  "7:$BUILD_DIR/libspace.sci" "75:$BUILD_DIR/user-inflate.sci" >/dev/null
+  "7:$BUILD_DIR/libspace.sci" "75:$BUILD_DIR/user-inflate.sci" "77:$BUILD_DIR/user-base64.sci" >/dev/null
 boot_image "$BUILD_DIR/no-inflate-lib.bin" "$BUILD_DIR/no-inflate-lib.log" missing exercise_missing_inflate
 
 boot_image "$BUILD_DIR/standard.bin" "$SERIAL_STD" std exercise_apps
 boot_image "$BUILD_DIR/minimal.bin" "$SERIAL_MIN" min exercise_apps
 grep -qF 'SCI: library registered at 0x000000003d000040' "$SERIAL_STD"
+grep -qF 'SCI: library registered at 0x000000003c000040' "$SERIAL_STD"
+if grep -qF 'SCI: library registered at 0x000000003c000040' "$SERIAL_MIN"; then
+  echo 'FAIL: minimal image registered libbase64' >&2
+  exit 1
+fi
 if grep -qF 'SCI: library registered at 0x000000003d000040' "$SERIAL_MIN"; then
   echo 'FAIL: minimal image registered libinflate' >&2
   exit 1

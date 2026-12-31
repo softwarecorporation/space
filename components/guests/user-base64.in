@@ -1,0 +1,43 @@
+package space.user
+
+component Base64User {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+  capability serial: DebugConsole(write)
+  export entry: Base64Entry
+}
+
+interface Base64Entry {
+  fn base64-entry(cap-info: Int) -> Int
+}
+
+interface DebugConsole {
+  fn write(msg: String) -> void
+}
+
+fn lib-write(port: Int, addr: Int) -> void {}
+fn lib-write-hex(port: Int, value: Int) -> void {}
+fn base64_decode(address: Int, count: Int) -> Int {}
+
+fn show-quantum(input: Int, count: Int) -> void {
+  let port = 0x3F8
+  let result = base64_decode(input, count)
+  lib-write(port, "base64: ")
+  lib-write(port, input)
+  lib-write(port, " -> ")
+  lib-write-hex(port, result)
+  lib-write(port, "\n")
+}
+
+fn base64-entry(cap-info: Int) -> Int {
+  show-quantum("", 0)
+  show-quantum("Uw==", 4)
+  show-quantum("U3A=", 4)
+  show-quantum("U3Bh", 4)
+  show-quantum("AP8A", 4)
+  show-quantum("U!Bh", 4)
+  show-quantum("Uw=", 3)
+  show-quantum("Ux==", 4)
+  return 0
+}

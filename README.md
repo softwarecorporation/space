@@ -245,6 +245,13 @@ Its shared library `libinflate` (kind 74) runs `miniz_oxide` and `adler2` in
 the caller's domain. The guest prints the decoded text and Adler-32 checksum,
 then flips a trailer bit and verifies that the library rejects the stream.
 
+`base64` runs a serial-only diagnostic (kind 77) against `libbase64` (kind 76).
+Each input is at most one Base64 quantum (four characters). The low 32 bits
+of each printed word contain the decoded length followed by three bytes,
+zero-padded on the right. `ffffffff` means rejection. The image-variants
+gate compares `base64-guest.log` with `base64-host.log` from a native Cargo
+build, including empty input, binary data, bad padding and nonzero pad bits.
+
 Both boot prompts accept up to 254 printable ASCII bytes per command. On
 overflow they discard the whole line through Enter without executing it or
 adding it to history. Pipes and redirection share one 16 KiB capture buffer
