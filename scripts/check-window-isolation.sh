@@ -305,11 +305,10 @@ def finish(driver):
             chunk = driver.serial.recv(65536)
         except socket.timeout:
             continue
-        except OSError:
-            return
         if not chunk:
             return
         driver.data.extend(chunk)
+    raise TimeoutError('QEMU serial did not close within 10 seconds of quit')
 
 for name, act in [('control', None), *acts.items()]:
     case = out / name
