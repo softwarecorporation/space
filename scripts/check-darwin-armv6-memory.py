@@ -69,7 +69,8 @@ if 'KERNEL_BIN' not in os.environ:
 
 original = root / 'fixtures/darwin-armv6-exit.macho'
 header = original.read_bytes()[:236]  # canonical fixture: two commands, then __text
-assert struct.unpack_from('<II', header, 16) == (2, len(header) - 28)
+if struct.unpack_from('<II', header, 16) != (2, len(header) - 28):
+    raise AssertionError('invalid Mach-O command count or command size')
 
 
 def fixture(label, text, expected, fields=()):

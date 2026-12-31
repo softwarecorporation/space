@@ -34,7 +34,8 @@ with (out/'client.sci.log').open('w') as log:
                     '--target', 'native', '--target-triple', 'x86_64-unknown-none', '--emit', 'sci',
                     '--base', '0x48000000', '--out', str(out/'client.sci')],
                    stdout=log, stderr=subprocess.STDOUT, check=True, timeout=180)
-assert source_hashes() == source_snapshot, 'source/protocol changed during SCI compilation'
+if source_hashes() != source_snapshot:
+    raise AssertionError('source/protocol changed during SCI compilation')
 (out/'source-hashes.json').write_text(json.dumps(source_snapshot, indent=2)+'\n')
 metadata_path = out/'client.component-metadata.json'
 raw = (out/'client.sci').read_bytes()
@@ -44,9 +45,11 @@ spec = importlib.util.spec_from_file_location('space_spdp_pack', packager)
 module = importlib.util.module_from_spec(spec)
 sys.dont_write_bytecode = True
 spec.loader.exec_module(module)
-assert struct.unpack_from('<Q', raw, 8)[0] == 3
+if struct.unpack_from('<Q', raw, 8)[0] != 3:
+    raise AssertionError('expected raw grants mask 3')
 packed = module.translate(raw, metadata)
-assert struct.unpack_from('<Q', packed, 8)[0] == 20
+if struct.unpack_from('<Q', packed, 8)[0] != 20:
+    raise AssertionError('expected packed grants mask 20')
 # Invalid names/rights/count/identity cannot mutate a previously valid artifact.
 sentinel = out/'refusal-output.sci'
 sentinel.write_bytes(b'preserve-existing-artifact')
@@ -67,15 +70,19 @@ for name, bad_image, bad_metadata in invalid:
     (out/'invalid.sci').write_bytes(bad_image)
     (out/'invalid.json').write_text(json.dumps(bad_metadata))
     rejected = subprocess.run(['python3', str(packager), str(out/'invalid.sci'), str(out/'invalid.json'), str(sentinel)], capture_output=True, text=True)
-    assert rejected.returncode != 0 and 'packaging refused' in rejected.stderr
-    assert sentinel.read_bytes() == b'preserve-existing-artifact', name
+    if not (rejected.returncode != 0 and 'packaging refused' in rejected.stderr):
+        raise AssertionError('malformed client did not trigger packaging refusal')
+    if sentinel.read_bytes() != b'preserve-existing-artifact':
+        raise AssertionError('rejected packaging changed artifact', name)
 subprocess.run(['python3', str(packager), str(out/'client.sci'), str(metadata_path), str(out/'client-space.sci')], check=True)
 image = bytearray(kernel.read_bytes())
 client = (out/'client-space.sci').read_bytes()
 offset = 0x2f0000 - 0x100000
 # This fixture exclusively uses the existing Linux-proof slot, below the 3MiB heap.
-assert len(image) <= offset and len(client) <= 0x10000, 'fixture overlaps kernel/reserved heap'
-assert 0x2f0000 + len(client) <= 0x300000
+if not (len(image) <= offset and len(client) <= 0x10000):
+    raise AssertionError('fixture overlaps kernel/reserved heap')
+if 0x2f0000 + len(client) > 0x300000:
+    raise AssertionError('client extends into heap')
 image = bytearray(stage_fixture(image,client,0x2f0000))
 (out/'combined.bin').write_bytes(image)
 serial_path, monitor_path = out/'serial.sock', out/'monitor.sock'
@@ -107,7 +114,8 @@ with (out/'qemu.log').open('w') as log:
                     data.extend(chunk)
                 except socket.timeout: pass
             (out/'serial.log').write_bytes(data)
-            assert marker.encode() in data[start:], data[-3000:]
+            if marker.encode() not in data[start:]:
+                raise AssertionError('missing serial marker', data[-3000:])
         def command(text):
             start = len(data)
             serial.sendall(text + b'\n')
@@ -117,68 +125,87 @@ with (out/'qemu.log').open('w') as log:
         wait('space> ')
         caps = int(re.search(rb'caps (0x[0-9a-f]+)', command(b'status'))[1], 16)
         for _ in range(63 - caps):
-            assert b'cap OK' in command(b'cap')
+            if b'cap OK' not in command(b'cap'):
+                raise AssertionError('capability check failed')
         for _ in range(63):
             if b'total 0x000000000000003f' in command(b'domain'):
                 break
         else:
             raise AssertionError('expected one free domain')
         for phase, word, x in [(0, 'left', 40), (1, 'right', 400)]:
-            assert f'dsp: SCI frame proof {phase} PASS'.encode() in command(f'dsp sci {word}'.encode())
+            if f'dsp: SCI frame proof {phase} PASS'.encode() not in command(f'dsp sci {word}'.encode()):
+                raise AssertionError('SCI frame proof failed')
             time.sleep(.5)
             path = out/f'{word}.ppm'
             monitor.sendall(f'screendump {path}\n'.encode())
             deadline = time.monotonic()+5
             while (not path.exists() or path.stat().st_size < 1920*1080*3+17) and time.monotonic() < deadline: time.sleep(.05)
             header = path.read_bytes().split(b'\n', 3)
-            assert header[:3] == [b'P6', b'1920 1080', b'255'], header[:3]
+            if header[:3] != [b'P6', b'1920 1080', b'255']:
+                raise AssertionError('unexpected PPM header', header[:3])
             pixels = header[3]
             def pixel(px, py): return pixels[(py*1920+px)*3:(py*1920+px)*3+3]
             for py in range(80, 96):
                 for px in range(x, x+64):
                     expected = bytes((255, 0, 0)) if px < x+20 else bytes((0, 255, 0))
-                    assert pixel(px, py) == expected, (word, px, py)
-            assert pixel(x, 79) == bytes((0, 0, 128)) and pixel(x, 96) == bytes((0, 0, 128)), 'surface height mismatch'
+                    if pixel(px, py) != expected:
+                        raise AssertionError('unexpected frame pixel', (word, px, py))
+            if not (pixel(x, 79) == bytes((0, 0, 128)) and pixel(x, 96) == bytes((0, 0, 128))):
+                raise AssertionError('surface height mismatch')
             other = 400 if x == 40 else 40
-            assert pixel(other, 80) == bytes((0, 0, 128)), 'old geometry remained visible'
-            assert pixel(x-1, 80) == bytes((0, 0, 128)) and pixel(x+64, 80) == bytes((0, 0, 128)), 'surface width mismatch'
+            if pixel(other, 80) != bytes((0, 0, 128)):
+                raise AssertionError('old geometry remained visible')
+            if not (pixel(x-1, 80) == bytes((0, 0, 128)) and pixel(x+64, 80) == bytes((0, 0, 128))):
+                raise AssertionError('surface width mismatch')
             print(f'PASS SCI {word}: {4 if phase == 0 else 3} complete frames and exact 64x16 SCI-client pixels (forged cap-info restored)')
         for attempt in range(2):
-            assert b'dsp: SCI teardown PASS' in command(b'dsp sci destroy')
+            if b'dsp: SCI teardown PASS' not in command(b'dsp sci destroy'):
+                raise AssertionError('SCI teardown failed')
             time.sleep(.5)
             path = out/f'destroy-{attempt}.ppm'
             monitor.sendall(f'screendump {path}\n'.encode())
             deadline = time.monotonic()+5
             while (not path.exists() or path.stat().st_size < 1920*1080*3+17) and time.monotonic() < deadline: time.sleep(.05)
             header = path.read_bytes().split(b'\n', 3)
-            assert header[:3] == [b'P6', b'1920 1080', b'255']
+            if header[:3] != [b'P6', b'1920 1080', b'255']:
+                raise AssertionError('unexpected teardown PPM header')
             pixels = header[3]
             for x in (40, 400):
                 for py in range(80, 96):
                     for px in range(x, x+64):
                         offset = (py*1920+px)*3
-                        assert pixels[offset:offset+3] == bytes((0, 0, 128)), 'destroyed client pixels remained visible'
+                        if pixels[offset:offset+3] != bytes((0, 0, 128)):
+                            raise AssertionError('destroyed client pixels remained visible')
             print(f'PASS SCI teardown {attempt}: blue after destroy, harmless repeated request')
-        assert data.count(b'SCI: loading spdp-proof') == 1, 'proof reloaded the SCI instance'
-        assert data.count(b'SCI: domain created') == 1, 'proof allocated another domain'
-        assert data.count(b'dsp: same SCI instance, allocation counters unchanged') == 3, 'resume identity/allocation proof missing'
+        if data.count(b'SCI: loading spdp-proof') != 1:
+            raise AssertionError('proof reloaded the SCI instance')
+        if data.count(b'SCI: domain created') != 1:
+            raise AssertionError('proof allocated another domain')
+        if data.count(b'dsp: same SCI instance, allocation counters unchanged') != 3:
+            raise AssertionError('resume identity/allocation proof missing')
         print('PASS one SCI instance: stable domain, ring/pixel pages and allocation counters across three reentries')
         # Check before snapshot too: its unrelated allocation used to mask
         # a false successful move on an already destroyed surface.
         refused = command(b'dsp sci right')
-        assert b'proof failed' in refused and b'PASS' not in refused, refused
+        if not (b'proof failed' in refused and b'PASS' not in refused):
+            raise AssertionError('expected refusal without success marker', refused)
         graph = command(b'snapshot')
         counts = command(b'status')
         memory = command(b'mem')
         for cycle in range(8):
             refused = command(b'dsp sci right')
-            assert b'proof failed' in refused and b'PASS' not in refused, refused
+            if not (b'proof failed' in refused and b'PASS' not in refused):
+                raise AssertionError('expected refusal without success marker', refused)
             for side in (b'left', b'left', b'right', b'destroy'):
                 result = command(b'dsp sci ' + side)
-                assert b'same SCI instance' in result and b'PASS' in result, (cycle, result)
-            assert command(b'snapshot') == graph and command(b'status') == counts
-            assert command(b'mem') == memory
-        assert data.count(b'SCI: loading spdp-proof') == 1
+                if not (b'same SCI instance' in result and b'PASS' in result):
+                    raise AssertionError('SCI instance was not reused', (cycle, result))
+            if not (command(b'snapshot') == graph and command(b'status') == counts):
+                raise AssertionError('graph or status changed after teardown')
+            if command(b'mem') != memory:
+                raise AssertionError('heap changed after teardown')
+        if data.count(b'SCI: loading spdp-proof') != 1:
+            raise AssertionError('expected one SPDP proof load')
         print('PASS eight reopen cycles on the last slot, no post-destroy move or resource growth')
     finally:
         (out/'serial.log').write_bytes(data)

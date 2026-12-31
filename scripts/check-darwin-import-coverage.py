@@ -156,7 +156,8 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
     pack('<QQ', plan, 16, C.addressof(data) + info, C.addressof(data) + sym)
     pack('<QQ', plan, 320, min(n, 204), C.addressof(data) + dysym)
     phys = C.addressof(C.c_char.from_buffer(frames))
-    assert phys + len(frames) <= 2**32
+    if phys + len(frames) > 2**32:
+        raise AssertionError('scratch frames exceed the 32-bit address range')
     pages = (C.c_uint64 * 3)(phys, phys + PAGE, phys + 2*PAGE)
     frames[:] = b'\xa5' * len(frames)
     if classref and classref != 'occupied':
@@ -173,24 +174,32 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
     lookups.value = 0
     rc = bind(C.addressof(data), len(image), C.addressof(plan), C.addressof(pages),
               C.addressof(seen) + 1)
-    assert (seen[0], seen[-1]) == (0xda, 0xda), 'coverage scratch overrun'
-    assert lookups.value == (n if n <= 512 else 0), ('preflight lookup count', n, lookups.value)
+    if (seen[0], seen[-1]) != (0xda, 0xda):
+        raise AssertionError('coverage scratch overrun')
+    if lookups.value != (n if n <= 512 else 0):
+        raise AssertionError('unexpected lookup count', ('preflight lookup count', n, lookups.value))
     if mixed:
         accepted = mixed == 'paired' and pointer_kind == 6 and not (unresolved or bad_addend or wrong_ordinal)
-        assert rc == (0 if accepted else -8), (mixed, pointer_kind, unresolved, bad_addend, wrong_ordinal, rc)
+        if rc != (0 if accepted else -8):
+            raise AssertionError('unexpected mixed bind status', (mixed, pointer_kind, unresolved, bad_addend, wrong_ordinal, rc))
         pair = struct.unpack_from('<QQ', frames, PAGE + (n-1)*8)
         expected = stub(n-1, dylib)
-        assert pair == ((expected, expected) if accepted or mixed == 'missing-strong' else (EMPTY, EMPTY)), (mixed, pair)
-        assert frames[:PAGE] == b'\xa5' * PAGE and frames[PAGE+slots*8:] == b'\xa5' * (2*PAGE-slots*8)
+        if pair != ((expected, expected) if accepted or mixed == 'missing-strong' else (EMPTY, EMPTY)):
+            raise AssertionError('unexpected bound pair', (mixed, pair))
+        if not (frames[:PAGE] == b'\xa5' * PAGE and frames[PAGE+slots*8:] == b'\xa5' * (2*PAGE-slots*8)):
+            raise AssertionError('failed bind overwrote a guard region')
         print(f'mixed weak GOT / strong nlist and lazy use: {mixed}, {pointer_kind=}, '
               f'{unresolved=}, {bad_addend=}, {wrong_ordinal=}: {"accepted" if accepted else "refused"}')
         return
     if optional_ok is not None:
-        assert rc == (0 if optional_ok else -8), ('absent weak', n, dylib, extra_weak, pointer_kind, wrong_slot, rc)
+        if rc != (0 if optional_ok else -8):
+            raise AssertionError('unexpected optional bind status', ('absent weak', n, dylib, extra_weak, pointer_kind, wrong_slot, rc))
         if optional_ok:
             expected = [stub(i, dylib) for i in range(n - 1)] + [0] * (slots - n + 1)
-            assert struct.unpack_from(f'<{slots}Q', frames, PAGE) == tuple(expected)
-        assert frames[:PAGE] == b'\xa5' * PAGE and frames[PAGE+slots*8:] == b'\xa5' * (2*PAGE-slots*8)
+            if struct.unpack_from(f'<{slots}Q', frames, PAGE) != tuple(expected):
+                raise AssertionError('unexpected bound slot values')
+        if not (frames[:PAGE] == b'\xa5' * PAGE and frames[PAGE+slots*8:] == b'\xa5' * (2*PAGE-slots*8)):
+            raise AssertionError('successful bind overwrote a guard region')
         print(f'{"dylib" if dylib else "executable"}, absent weak ordinal {n}, '
               f'flags={symbol_flags}, section={pointer_kind}, addend={bad_addend}, '
               f'extra={extra_weak}, wrong_slot={wrong_slot}: {"accepted" if optional_ok else "refused"}')
@@ -212,14 +221,18 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
     if last_unbound and n % 2:  # The last regular bind failed before any lazy bind ran.
         expected[1::2] = [EMPTY] * (n // 2)
     actual = struct.unpack_from(f'<{n}Q', frames, PAGE)
-    assert tuple(expected) == actual, (reason, n, next(i for i in range(n) if actual[i] != expected[i]))
-    assert frames[:PAGE] == b'\xa5' * PAGE and frames[PAGE+slots*8:] == b'\xa5' * (2*PAGE-slots*8)
+    if tuple(expected) != actual:
+        raise AssertionError('bound slots differ', (reason, n, next(i for i in range(n) if actual[i] != expected[i])))
+    if not (frames[:PAGE] == b'\xa5' * PAGE and frames[PAGE+slots*8:] == b'\xa5' * (2*PAGE-slots*8)):
+        raise AssertionError('binding modified a guard region')
     refused = preflight or last_unbound or hole is not None or swap or missing_done
     if absolute is not None:
-        assert struct.unpack_from('<Q', frames, PAGE+n*8)[0] == absolute[1]
+        if struct.unpack_from('<Q', frames, PAGE+n*8)[0] != absolute[1]:
+            raise AssertionError('unexpected absolute slot value')
         refused = refused or absolute != (6, 0)
         reason = f'absolute pointer {absolute}'
-    assert rc == (-8 if refused else 0), (reason, n, rc)
+    if rc != (-8 if refused else 0):
+        raise AssertionError('unexpected bind status', (reason, n, rc))
     print(f'{"dylib" if dylib else "executable"}, {n} imports: {"refused" if refused else "accepted"}: {reason}; '
           f'{sum(x != EMPTY for x in actual)}/{n} slots match guest stubs; guards intact')
 
@@ -254,8 +267,10 @@ def check_rebase(bind, frames, seen, dylib, segment, offset, target, accepted, *
         pack('<Q', expected, slot, DYLIB_VA + target)
     rc = bind(C.addressof(image), len(image), C.addressof(plan), C.addressof(pages),
               C.addressof(seen) + 1)
-    assert rc == (0 if accepted else -8), (dylib, segment, offset, target, tail, rc)
-    assert frames[:] == expected, (dylib, segment, offset, target, 'wrong staging bytes')
+    if rc != (0 if accepted else -8):
+        raise AssertionError('unexpected import status', (dylib, segment, offset, target, tail, rc))
+    if frames[:] != expected:
+        raise AssertionError('import changed unexpected bytes', (dylib, segment, offset, target, 'wrong staging bytes'))
 
 
 def check_rebase_limit(bind, seen, dylib, limit):
@@ -287,9 +302,12 @@ def check_rebase_limit(bind, seen, dylib, limit):
             image[PAGE + data:PAGE + data + len(ops)] = ops
             buf[:] = struct.pack('<Q', base + 8) * (data // 8)
             rc = bind(C.addressof(image), len(image), C.addressof(plan), C.addressof(pages), C.addressof(seen) + 1)
-            assert rc == (-8 if extra else 0), (dylib, limit, extra, rc)
-            assert buf[:limit * 8] == struct.pack('<Q', (DYLIB_VA if dylib else base) + 8) * limit
-            assert buf[limit * 8:] == struct.pack('<Q', base + 8) * (PAGE // 8)
+            if rc != (-8 if extra else 0):
+                raise AssertionError('unexpected limit status', (dylib, limit, extra, rc))
+            if buf[:limit * 8] != struct.pack('<Q', (DYLIB_VA if dylib else base) + 8) * limit:
+                raise AssertionError('incorrect binding before the slot limit')
+            if buf[limit * 8:] != struct.pack('<Q', base + 8) * (PAGE // 8):
+                raise AssertionError('binding changed slots past the limit')
 
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -343,7 +361,8 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
                     '--path', harness, '--out', image], check=True)
     raw = image.read_bytes()
     magic, caps, entry, size, _, _, imports, _ = struct.unpack_from('<8Q', raw)
-    assert (magic, caps, entry, size, imports) == (0x5343490000000002, 0, base + 64, len(raw), 0)
+    if (magic, caps, entry, size, imports) != (0x5343490000000002, 0, base + 64, len(raw), 0):
+        raise AssertionError('unexpected SCI header or unresolved imports')
     code.write(raw)
     if C.CDLL(None).mprotect(C.c_void_p(base), len(code), mmap.PROT_READ | mmap.PROT_EXEC):
         raise OSError('cannot seal compiled binder RX')
