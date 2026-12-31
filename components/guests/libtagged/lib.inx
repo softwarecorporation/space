@@ -1,0 +1,12 @@
+extern c fn in_buffer_tagged_offset(address: Int, capacity: Int, count: Int) -> Int;
+fn base64_decode(address: Int, count: Int) -> Int {}
+
+rust {
+    fn tagged_decode(address: i64, count: i64) -> i64 {
+        let offset = in_buffer_tagged_offset(address, count, count);
+        if offset == 4 {
+            return base64_decode(address + offset, 4);
+        }
+        4294967295
+    }
+}
