@@ -1,0 +1,9 @@
+[package]
+name = "chain-oracle"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# The same wrapper crate the guest links, with the decoder crate it calls.
+[dependencies]
+chain = { path = "../libchain" }
