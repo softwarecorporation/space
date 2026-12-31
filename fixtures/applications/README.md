@@ -58,8 +58,9 @@ directory> --out <new-dir>` boots the standard image, runs the native
 `calc` app and the Rust guest on the same inputs, and requires identical
 lines from both and from a host Cargo build of the same crate in
 `components/guests/calc-oracle`. It then boots an image repacked without the
-library, and the minimal image, and requires the guest to be refused in
-both before any domain is mapped.
+library and requires the guest to be refused before any domain is mapped.
+On the minimal image, which has neither the guest, the library nor a shell
+command for it, nothing may be loaded.
 
 The application lab runs this gate as `native-rust` in its full run, or
 alone with a separate application cache directory:

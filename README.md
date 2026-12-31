@@ -269,8 +269,9 @@ inputs of the lab's calculator scenario, the guest prints the same lines
 as the native `calc` app. `scripts/check-rust-calc.py` runs the calculator
 and the guest in one QEMU boot, requires the guest's lines to equal the
 calculator's lines and those of a host Cargo build of the same crate, and
-checks that the guest is refused without its library or without a boot
-record for it. The application lab runs it as its `native-rust` gate.
+checks that the guest is refused without its library. On the minimal image,
+which has neither the guest nor the library, nothing may be loaded.
+The application lab runs it as its `native-rust` gate.
 
 Both boot prompts accept up to 254 printable ASCII bytes per command. On
 overflow they discard the whole line through Enter without executing it or

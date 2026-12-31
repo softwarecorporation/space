@@ -5,7 +5,8 @@ The standard image carries a Rust calculator library and a guest that asks it to
 evaluate the inputs of the lab's calculator scenario. The guest's lines must equal
 the native calculator's lines for the same inputs and the lines of a host Cargo
 build of the same Rust program. Without the library the guest must be refused
-before a domain is mapped.
+before a domain is mapped. The minimal image has neither the guest, its library
+nor a shell command for it, and must load nothing.
 """
 import argparse
 from datetime import datetime, timezone
@@ -184,21 +185,6 @@ def main():
         if guest != native:
             raise RuntimeError(f'rustcalc printed {guest}; the native calculator printed {native}')
 
-    def refused(image, name, expected, maps_allowed):
-        def run():
-            boot = Boot(image, out, name)
-            try:
-                start = boot.command('rustcalc', expected)
-                if not maps_allowed and b'SCI: domain ' in boot.log[start:]:
-                    raise RuntimeError(f'mapped the rustcalc domain before refusing it; see {name}.log')
-                if boot.lines(start):
-                    raise RuntimeError(f'rustcalc printed output without its library; see {name}.log')
-                boot.halt()
-            finally:
-                (out / (name + '.log')).write_bytes(boot.log)
-                boot.close()
-        return run
-
     def guest_matches_host():
         guest = [line.encode() for line in report.get('rust_guest_lines', [])]
         host = [line.encode() for line in report.get('host_rust_lines', [])]
@@ -209,31 +195,44 @@ def main():
     scenario('Rust guest matches the native calculator in one boot', guest_and_native_calculator)
     scenario('Rust guest matches host Rust', guest_matches_host)
 
-    def refused(image, name, expected):
-        """The command must be refused for `expected` without a domain or any output."""
-        def run():
-            boot = Boot(image, out, name)
-            try:
-                start = boot.command('rustcalc', expected)
-                if b'SCI: domain ' in boot.log[start:]:
-                    raise RuntimeError(f'mapped the rustcalc domain before refusing it; see {name}.log')
-                if boot.lines(start):
-                    raise RuntimeError(f'rustcalc printed output without its library; see {name}.log')
-                boot.halt()
-            finally:
-                (out / (name + '.log')).write_bytes(boot.log)
-                boot.close()
-        return run
+    def nothing_loaded(boot, start, name):
+        """No domain may be mapped and no calculator line printed after `start`."""
+        if b'SCI: domain ' in boot.log[start:]:
+            raise RuntimeError(f'mapped the rustcalc domain before refusing it; see {name}.log')
+        if boot.lines(start):
+            raise RuntimeError(f'rustcalc printed output without its library; see {name}.log')
+
+    def refused_without_library():
+        boot = Boot(no_library, out, 'no-calculator')
+        try:
+            start = boot.command('rustcalc', b'SCI: DENIED unresolved import calc_evaluate')
+            nothing_loaded(boot, start, 'no-calculator')
+            boot.halt()
+        finally:
+            (out / 'no-calculator.log').write_bytes(boot.log)
+            boot.close()
+
+    def absent_from_minimal_image():
+        # The minimal shell has no rustcalc command, so nothing may be loaded at all.
+        boot = Boot(build / 'minimal.bin', out, 'minimal')
+        try:
+            start = boot.send(b'rustcalc\n')
+            boot.wait(b'space> ', start)
+            if b'SCI: ' in boot.log[start:] or b'calc: ' in boot.log[start:]:
+                raise RuntimeError('the minimal image loaded or ran the Rust guest; see minimal.log')
+            boot.halt()
+        finally:
+            (out / 'minimal.log').write_bytes(boot.log)
+            boot.close()
 
     no_library = out / 'no-calculator.bin'
     subprocess.run([sys.executable, str(ROOT / 'scripts/pack-sci-image.py'),
                     str(build / 'kernel-standard.bin'), str(no_library), f'7:{build / "libspace.sci"}',
                     f'{GUEST_KIND}:{build / "user-rustcalc.sci"}'],
                    check=True, stdout=subprocess.DEVNULL)
-    scenario('refused without the calculator library',
-             refused(no_library, 'no-calculator', b'SCI: DENIED unresolved import calc_evaluate'))
-    scenario('refused on the minimal image, which has no boot record for the guest',
-             refused(build / 'minimal.bin', 'minimal', b'SCI: null load address'))
+    scenario('refused without the calculator library', refused_without_library)
+    scenario('absent from the minimal image, which has neither the guest nor its library',
+             absent_from_minimal_image)
 
     report['finished_utc'] = datetime.now(timezone.utc).isoformat()
     report['status'] = 'passed' if all(entry['status'] == 'passed' for entry in report['scenarios']) else 'failed'

@@ -77,7 +77,7 @@ def main():
     }
     if args.cohort=='cross-os':report['scope']='Pinned original Linux/macOS/Windows assembler builds across six CPU profiles, acquisition and four separate native ownership/CPU gates; no new graphical application claim.'
     if args.cohort=='cli':report['scope']='Original unchanged-source QuickJS and GNU sed on standard/minimal roots, explicit no-HPET wall-clock profile, actual QuickJS PS2 REPL and protected ANSI terminal pixels, and separate compiled-private SCI refusals; no foreign GUI framework claim.'
-    if args.cohort=='rust':report['scope']='Rust calculator mode alone: the integer calculator written in Rust as a shared SCI library and user guest, run in QEMU on the calculator scenario inputs against the native calculator and a host Cargo build of the same program, with refusal when the library or the boot record is absent; no other application claim.'
+    if args.cohort=='rust':report['scope']='Rust calculator mode alone: the integer calculator written in Rust as a shared SCI library and user guest, run in QEMU on the calculator scenario inputs against the native calculator and a host Cargo build of the same program, with refusal when the library is absent and nothing loaded on the minimal image, which has neither; no other application claim.'
     # Retain explicit trusted baseline gates; dedicated default GUI gates clear
     # this choice and build the shipped protected image independently.
     environment = dict(os.environ, IN=str(args.compiler), BUILD_DIR=str(args.out / 'images'),
