@@ -257,9 +257,10 @@ with tempfile.TemporaryDirectory(prefix="space-sci-seat-") as directory:
             timeout=30,
         )
         report = json.loads(checked.stdout)
-        assert report.get("success") and report.get("eval_result") == {
+        if not (report.get("success") and report.get("eval_result") == {
             "Int": 42
-        }, report
+        }):
+            raise AssertionError('expected successful model result 42', report)
         print(
             f"PASS {profile}: two private snapshots, consume-before-reply, guest/pending/malformed/stale-generation refusals, CR3 restore failures and no replay"
         )

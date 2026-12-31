@@ -12,7 +12,8 @@ p.add_argument('--in', dest='compiler', type=Path, required=True)
 p.add_argument('--out', type=Path, required=True)
 a = p.parse_args()
 a.out = a.out.resolve()
-assert not a.out.exists() or not any(a.out.iterdir()), 'preserve prior evidence'
+if a.out.exists() and any(a.out.iterdir()):
+    raise AssertionError('preserve prior evidence')
 a.out.mkdir(parents=True, exist_ok=True)
 paths = [ROOT / name for name in ['components/terminal-session.in',
     'components/terminal-seat.in', 'components/linux-terminal-keyboard.in',
@@ -116,9 +117,11 @@ fn main()->Int{cap-mint(1001,4);cap-mint(1002,4);cap-mint(2001,64);cap-mint(1003
         result = subprocess.run(command, capture_output=True, text=True, timeout=90)
         (a.out / (name + '-' + profile + '.json')).write_text(result.stdout + result.stderr)
         r = json.loads(result.stdout)
-        assert result.returncode == 0 and r.get('success') and r.get('eval_result') == {'Int': 42}, (name, profile, r)
+        if not (result.returncode == 0 and r.get('success') and r.get('eval_result') == {'Int': 42}):
+            raise AssertionError('expected successful model result 42', (name, profile, r))
         checks.append({'name': name, 'profile': profile, 'status': 'passed'})
-assert all((ROOT / name).read_bytes() == data for name, data in sources.items())
+if not all((ROOT / name).read_bytes() == data for name, data in sources.items()):
+    raise AssertionError('terminal model sources changed during run')
 (a.out / 'report.json').write_text(json.dumps({'status': 'passed',
     'classification': 'Actual provider and page/cap functions with modeled memory/context; no guest/application credit',
     'compiler_sha256': hashlib.sha256(a.compiler.read_bytes()).hexdigest(),

@@ -34,30 +34,40 @@ def check(inuit, tmp, view, selected, title, w, h):
                     '--scale', '1', '--font', ROOT / 'assets/fonts/SpaceGeist.ttf',
                     '--tree', tree, '--snap', snap], check=True)
     result = json.loads(tree.read_text())
-    assert not result['warnings'], (name, result['warnings'])
+    if result['warnings']:
+        raise AssertionError('unexpected rendering warnings', (name, result['warnings']))
     nodes = result['elements']
     text = [n['text'] for n in nodes if n['text']]
     if name in ('files-open', 'files-edit'):
         action = name.removeprefix('files-')
-        assert text == [bindings['label']] and any(n['event'] == action for n in nodes), nodes
+        if not (text == [bindings['label']] and any(n['event'] == action for n in nodes)):
+            raise AssertionError('incorrect label or action', nodes)
         label, = (n for n in nodes if n['kind'] == 'text')
         x, y, width, height = label['rect']
-        assert 0 <= x < x + width <= w and 0 <= y < y + height <= h, label
+        if not (0 <= x < x + width <= w and 0 <= y < y + height <= h):
+            raise AssertionError('label outside view', label)
     elif name == 'launcher-search':
         expected = bindings['query'] or 'Search windows and commands…'
-        assert any(n['kind'] == 'input' and n['text'] == expected for n in nodes), nodes
+        if not any(n['kind'] == 'input' and n['text'] == expected for n in nodes):
+            raise AssertionError('missing input text', nodes)
     elif name == 'task-row':
-        assert text == ['Buy milk', 'Done' if selected else 'Open'], text
+        if text != ['Buy milk', 'Done' if selected else 'Open']:
+            raise AssertionError('unexpected task labels', text)
     else:
-        assert title in text, (name, text)
+        if title not in text:
+            raise AssertionError('missing title', (name, text))
     if name == 'base-converter':
-        assert 'Decimal' in text and '10' in text, text
+        if not ('Decimal' in text and '10' in text):
+            raise AssertionError('missing decimal value', text)
     with Image.open(snap) as frame:
-        assert frame.size == (w, h)
+        if frame.size != (w, h):
+            raise AssertionError('unexpected rendered view dimensions')
         if name == 'keycap':
-            assert frame.getpixel((5, 5))[:3] == ((228, 228, 231) if selected else (65, 65, 71))
+            if frame.getpixel((5, 5))[:3] != ((228, 228, 231) if selected else (65, 65, 71)):
+                raise AssertionError('unexpected selection background at (5, 5)')
         if name == 'task-row':
-            assert frame.getpixel((8, 8))[:3] == ((20, 20, 23) if selected else (46, 46, 48))
+            if frame.getpixel((8, 8))[:3] != ((20, 20, 23) if selected else (46, 46, 48)):
+                raise AssertionError('unexpected selection background at (8, 8)')
         pixels = frame.convert('RGBA')
         (tmp / f'frame-{int(selected)}.bgra').write_bytes(pixels.tobytes('raw', 'BGRA'))
         return pixels
@@ -127,9 +137,11 @@ if __name__ == '__main__':
                     if title in references:
                         # A clipped suffix can leave both frames identical. Compare each to its wide crop.
                         for frame, wide in zip(frames, references[title]):
-                            assert frame == wide.crop((0, 0, width, height)), (view.name, title, width)
+                            if frame != wide.crop((0, 0, width, height)):
+                                raise AssertionError('narrow view differs from crop', (view.name, title, width))
                     elif view.name in ('launcher-search.generated.in', 'files-open.generated.in'):
-                        assert frames[0] != frames[1], (view.name, 'binding changed without visible text change')
+                        if frames[0] == frames[1]:
+                            raise AssertionError('binding did not change pixels', (view.name, 'binding changed without visible text change'))
                         references[title] = frames
                     if args.payload:
                         check_guest(tmp, entries, view, width, height)

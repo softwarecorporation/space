@@ -169,5 +169,6 @@ with tempfile.TemporaryDirectory(prefix='space-sci-resume-') as directory:
     for profile in ('default', 'lean', 'harden'):
         result = subprocess.run([args.compiler, 'compile', '--path', str(path), '--target', 'jit', '--profile', profile, '--out', str(Path(directory)/'out'), '--json'], capture_output=True, text=True, check=True, timeout=30)
         report = json.loads(result.stdout)
-        assert report.get('success') and report.get('eval_result') == {'Int': 42}, report
+        if not (report.get('success') and report.get('eval_result') == {'Int': 42}):
+            raise AssertionError('expected successful model result 42', report)
         print(f'PASS {profile}: same-instance resume, full descriptor reconstruction, guarded rejection and domain restoration')
