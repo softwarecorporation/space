@@ -371,27 +371,34 @@ python3 "$SCRIPT_DIR/pack-sci-image.py" "$BUILD_DIR/kernel-standard.bin" "$BUILD
   "78:$BUILD_DIR/user-unpack.sci" >/dev/null
 boot_image "$BUILD_DIR/no-inflate-lib.bin" "$BUILD_DIR/no-inflate-lib.log" missing exercise_missing_inflate
 
-# With libbase64 present and libinflate absent, base64 still runs and unpack
-# is still refused: one guest needs both providers.
-exercise_missing_inflate_only() {
+# With one Rust provider present and the other absent, the kept command still
+# runs and unpack is still refused: one guest needs both providers.
+exercise_one_provider() {  # kept command, missing import, absent library
   local before
-  run_cmd "base64" "SCI: component returned status 0x0000000000000000"
+  run_cmd "$1" "SCI: component returned status 0x0000000000000000"
   before=$(wc -c <"$log")
-  run_cmd "unpack" "SCI: DENIED unresolved import inflate_word"
-  # base64 maps a domain earlier in the log, so look only at the unpack command's part.
+  run_cmd "unpack" "SCI: DENIED unresolved import $2"
+  # The kept command maps a domain earlier in the log, so look only at the unpack command's part.
   if tail -c +"$((before + 1))" "$log" | grep -qF 'SCI: domain '; then
-    echo 'FAIL: mapped the unpack domain before refusing libinflate' >&2
+    echo "FAIL: mapped the unpack domain before refusing $3" >&2
     exit 1
   fi
   if tail -c +"$((before + 1))" "$log" | grep -qF 'unpack: '; then
-    echo 'FAIL: unpack produced output without libinflate' >&2
+    echo "FAIL: unpack produced output without $3" >&2
     exit 1
   fi
 }
+exercise_missing_inflate_only() { exercise_one_provider base64 inflate_word libinflate; }
 python3 "$SCRIPT_DIR/pack-sci-image.py" "$BUILD_DIR/kernel-standard.bin" "$BUILD_DIR/no-inflate-only.bin" \
   "7:$BUILD_DIR/libspace.sci" "76:$BUILD_DIR/libbase64.sci" "77:$BUILD_DIR/user-base64.sci" \
   "78:$BUILD_DIR/user-unpack.sci" >/dev/null
 boot_image "$BUILD_DIR/no-inflate-only.bin" "$BUILD_DIR/no-inflate-only.log" missing-inflate exercise_missing_inflate_only
+
+exercise_missing_base64_only() { exercise_one_provider inflate base64_decode libbase64; }
+python3 "$SCRIPT_DIR/pack-sci-image.py" "$BUILD_DIR/kernel-standard.bin" "$BUILD_DIR/no-base64-only.bin" \
+  "7:$BUILD_DIR/libspace.sci" "74:$BUILD_DIR/libinflate.sci" "75:$BUILD_DIR/user-inflate.sci" \
+  "78:$BUILD_DIR/user-unpack.sci" >/dev/null
+boot_image "$BUILD_DIR/no-base64-only.bin" "$BUILD_DIR/no-base64-only.log" missing-base64 exercise_missing_base64_only
 
 boot_image "$BUILD_DIR/standard.bin" "$SERIAL_STD" std exercise_apps
 
