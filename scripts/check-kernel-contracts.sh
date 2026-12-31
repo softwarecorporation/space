@@ -2,9 +2,12 @@
 "exec" "python3" "$0" "$@"
 # Host-side nanokernel contract regressions. No QEMU / compiler.
 """Assert syscall, domain, channel, storage, and net hardening still holds."""
+import os
 from pathlib import Path
 import re
+import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 passed = 0
@@ -38,7 +41,7 @@ def main() -> int:
     shell_common = read("components/shell/shell-common.in")
     boot = read("boot/multiboot.asm")
 
-    print("[1/5] Syscall / capability surface...")
+    print("[1/6] Syscall / capability surface...")
     check(
         "sys-cap-mint is a hard deny",
         re.search(r"fn sys-cap-mint\([^)]*\) -> Int \{\n  return -1\n\}", syscall) is not None,
@@ -57,7 +60,7 @@ def main() -> int:
     )
     check("cap-mint is bounded by table capacity", "if cap-count >= cap-table-cap" in obj)
 
-    print("[2/5] Domain / memory / boot...")
+    print("[2/6] Domain / memory / boot...")
     check(
         "domain-create reuses only free slots and rejects ids beyond MAX-DOMAINS",
         "while id < domain-count && load64(domain-table + id * 24 + 8) != DOMAIN-FREE" in domain
@@ -97,7 +100,7 @@ def main() -> int:
         and "mov qword [0x4158], runtime_abort" in boot,
     )
 
-    print("[3/5] Channels / storage / net...")
+    print("[3/6] Channels / storage / net...")
     check(
         "chan-new rejects capacities outside 1..4096 before allocation",
         re.search(r"fn chan-new\(cap: Int\) -> Int \{\n  //[^\n]*\n  if cap <= 0 \|\| cap > 4096 \{\n    return 0\n  \}", channel)
@@ -142,7 +145,7 @@ def main() -> int:
         "rid == 0x1234" in dns and "src0 == 10" in dns and "src3 == 3" in dns,
     )
 
-    print("[4/5] Shell hardening command + read-line bound...")
+    print("[4/6] Shell hardening command + read-line bound...")
     check(
         "shell hardening command asserts chan/syscall/dns/frame reuse, CPL3 enter, and exclusive maps",
         "chan-new(0)" in shell
@@ -160,7 +163,7 @@ def main() -> int:
         "len < 254" in shell_common,
     )
 
-    print("[5/5] Isolation honesty...")
+    print("[5/6] Isolation honesty...")
     clone = domain[domain.index("fn create-shared-domain-pml4()"):domain.index("fn create-user-domain-pml4()")]
     check(
         "SCI guests use exclusive trees; clone PDPT[0..3] owns copied mutable leaf tables",
@@ -200,6 +203,28 @@ def main() -> int:
         and "cap-revoke(guest-cap)" in guest
         and guest.count("component-unregister(guest-comp)") == 2,
     )
+
+    print("[6/6] Audit gate inputs...")
+    # The gate once built a compiler in whatever checkout it was pointed at.
+    with tempfile.TemporaryDirectory() as empty:
+        env = {key: value for key, value in os.environ.items() if key not in ("IN", "KERNEL_BIN")}
+        env["INAUGURATION_DIR"] = empty
+        env["BUILD_DIR"] = str(Path(empty) / "build")
+        refused = subprocess.run(
+            ["bash", str(ROOT / "scripts/check-audit-fixes.sh")],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        check(
+            "audit gate without a kernel or compiler stops with status 2 and creates nothing",
+            refused.returncode == 2
+            and "check-audit-fixes:" in refused.stderr
+            and "does not build a compiler" in refused.stderr
+            and not (Path(empty) / "build").exists()
+            and not (Path(empty) / "in-cli").exists(),
+        )
 
     print(f"\n=== Results: {passed} passed, {failed} failed ===")
     if failed:
