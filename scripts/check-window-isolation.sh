@@ -192,3 +192,64 @@ python3 scripts/pack-sci-image.py "$build/kernel-standard.bin" "$probe/image.bin
   "62:$probe/tasks.sci" "63:$probe/settings.sci" "64:$probe/terminal.sci" "65:$probe/files.sci" "66:$probe/editor.sci" \
   ${renderer[@]+"${renderer[@]}"}
 python3 scripts/check-desktop-shells.py --image "$probe/image.bin" --out-dir "$probe/screens" --window-probe
+
+# A window client holds memory and display rights only. It gets no native
+# syscall and no I/O privilege: INT80 and a SYSCALL other than the return end
+# its activation, and a port read faults. Replace the first instructions of
+# the Calculator probe in copies of the image and open Calculator once per
+# copy. The control is the same image with nothing replaced.
+python3 - "$probe/image.bin" "$probe/syscall" <<'PY'
+from pathlib import Path
+import struct
+import sys
+
+sys.path.insert(0, str(Path.cwd() / 'scripts'))
+import gui_driver
+
+image, out = Path(sys.argv[1]), Path(sys.argv[2])
+original = image.read_bytes()
+table_phys, = struct.unpack_from('<Q', original, 0xF00)
+table = table_phys - 0x100000
+magic, count = struct.unpack_from('<QQ', original, table)
+records = [struct.unpack_from('<QQQQ', original, table + 16 + 32 * index) for index in range(count)]
+kind, phys, size, _ = next(record for record in records if record[0] == 54)
+entry = phys - 0x100000 + 64
+# mov eax,0; int 0x80 is write, whose serial right a window client lacks.
+# mov eax,4; syscall is a syscall number other than the return.
+# mov edx,0x3f8; in al,dx is a port read without I/O privilege.
+probes = {
+    'int80-write': 'b8 00000000 cd80',
+    'syscall-getpid': 'b8 04000000 0f05',
+    'port-read': 'ba f8030000 ec',
+}
+for name, code in [('control', None), *probes.items()]:
+    patched = bytearray(original)
+    if code:
+        patch = bytes.fromhex(code)
+        patched[entry:entry + len(patch)] = patch
+    case = out / name
+    case.mkdir(parents=True, exist_ok=True)
+    (case / 'image.bin').write_bytes(patched)
+    report = {'inputs': [], 'screenshots': []}
+    with gui_driver.window_session(case, case / 'image.bin', report, None) as driver:
+        driver.wait(b'space interactive shell')
+        driver.serial.sendall(b'desktop orbit\n')
+        driver.wait(b'desktop-sci: frame ready')
+        start = len(driver.data)
+        driver.serial.sendall(b'\tcalc\r')
+        if code:
+            driver.wait(b'window: CPL3 activation aborted', start)
+            for other in (b'CPL3 activation timed out', b'nanokernel fault', b'CPU EXCEPTION'):
+                if other in driver.data[start:]:
+                    raise AssertionError(f'{name}: {other!r} instead of the aborted activation')
+        else:
+            driver.wait(b'focus=Calculator', start)
+            if b'window: CPL3 activation' in driver.data[start:]:
+                raise AssertionError('the unmodified Calculator probe was refused')
+        # The desktop must still answer after the launch: leaving it ends the session.
+        driver.wait(b'desktop-sci: frame done', start)
+        driver.serial.sendall(b'\x11')
+        driver.wait(b'desktop-sci: exited', start)
+    print('PASS: ' + (f'{name}: the client was refused, its activation aborted and the desktop kept running'
+                      if code else 'control: the unmodified Calculator opened'))
+PY
