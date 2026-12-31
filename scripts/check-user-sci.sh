@@ -79,17 +79,19 @@ def guest(caps, code):
 
 def run(image, commands):
     """Boot an image, send the commands once the shell has greeted, and return the
-    serial output. Bytes sent during boot can be consumed before the shell reads."""
+    serial output with the emulator's exit status. Bytes sent during boot can be
+    consumed before the shell reads them. Output is read until the emulator ends."""
     vm = subprocess.Popen([
         'qemu-system-x86_64', '-kernel', image, '-m', '256M', '-no-reboot',
         '-device', 'isa-debug-exit,iobase=0xf4', '-display', 'none', '-serial', 'stdio',
     ], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     output = bytearray()
     try:
-        def read_until(marker):
-            deadline = time.monotonic() + 90
+        def read_output(seconds, marker):
+            """Read until the marker appears, the emulator ends or the time is up."""
+            deadline = time.monotonic() + seconds
             start = len(output)
-            while marker not in output[start:]:
+            while marker is None or marker not in output[start:]:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0 or not select.select([vm.stdout], [], [], remaining)[0]:
                     break
@@ -97,16 +99,24 @@ def run(image, commands):
                 if not block:
                     break
                 output.extend(block)
-            if marker not in output[start:]:
-                raise SystemExit(f'FAIL: QEMU did not print {marker!r}\n{ascii(bytes(output[-600:]))}')
-        read_until(b'space interactive shell')
+            return marker is not None and marker in output[start:]
+        if not read_output(90, b'space interactive shell'):
+            raise SystemExit(f'FAIL: the shell did not greet\n{ascii(bytes(output[-600:]))}')
         vm.stdin.write(commands)
         vm.stdin.flush()
-        read_until(b'  halting on request\n')
-    finally:
+        if not read_output(30, b'  halting on request\n'):
+            raise SystemExit(f'FAIL: the shell did not halt\n{ascii(bytes(output[-600:]))}')
+        # Output after the halt line belongs to the transcript, so read to the end.
+        read_output(20, None)
+        try:
+            status = vm.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            raise SystemExit(f'FAIL: the emulator did not end after the halt line\n{ascii(bytes(output[-600:]))}')
+    except BaseException:
         vm.kill()
         vm.wait()
-    return bytes(output)
+        raise
+    return bytes(output), status
 
 # A guest without serial lacks capability 1. Send, receive and close refuse a
 # channel the guest does not own, whatever its capabilities, and a one-shot
@@ -140,14 +150,15 @@ for index, probes in enumerate(images):
     packed = build / f'syscall-{index}.bin'
     subprocess.run([sys.executable, pack, build / 'kernel.bin', packed, *records], check=True, stdout=subprocess.DEVNULL)
     transcript = build / f'syscall-{index}.log'
-    output = run(packed, b'sci\rhello\ruecho\rhalt\r')
+    output, qemu_exit = run(packed, b'sci\rhello\ruecho\rhalt\r')
     transcript.write_bytes(output)
     # Loader lines end with one line feed. Every reply is compared as raw bytes,
     # so a space, a blank line, a repeated prompt or any other byte fails the check.
     boot, shell, session = output.partition(b'space interactive shell')
     replies = session.split(b'space> ')[1:]
-    if not shell or len(replies) != 4:
-        raise SystemExit(f'FAIL: syscall image {index} did not boot and answer four commands\n{ascii(output[-600:])}')
+    # The emulator must end by itself with the status a zero guest exit encodes as.
+    if qemu_exit != 1 or not shell or len(replies) != 4:
+        raise SystemExit(f'FAIL: syscall image {index} did not boot, answer four commands and halt cleanly (QEMU {qemu_exit})\n{ascii(output[-600:])}')
     if ([reply.partition(b'\n')[0] for reply in replies] != [b'sci', b'hello', b'uecho', b'halt']
             or replies[-1] != b'halt\n  halting on request\n'):
         raise SystemExit(f'FAIL: unexpected command sequence in {transcript}\n{ascii(session)}')
@@ -161,7 +172,7 @@ for index, probes in enumerate(images):
                    + b''.join(re.escape(line.encode()) + b'\n' for line in kernel_lines)
                    + rb'  SCI: component returned status 0x%016x\n') % (caps, status)
         if not re.fullmatch(pattern, reply):
-            raise SystemExit(f'FAIL: unexpected {name} response in {serial}\n{ascii(reply)}')
+            raise SystemExit(f'FAIL: unexpected {name} response in {transcript}\n{ascii(reply)}')
 PY
 
 echo "PASS: hello and uecho ran with libspace and refused missing imports before domain mapping"

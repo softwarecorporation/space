@@ -90,17 +90,19 @@ subprocess.run([args.compiler, 'compile', '--path', str(tree / 'kernel/kernel-ro
                check=True, stdout=subprocess.DEVNULL)
 
 def boot(packed, feed):
-    """Run one image and return its serial output. Commands go in only after the
-    shell greets: bytes sent during boot may be consumed before the shell reads."""
+    """Run one image and return its serial output with the emulator's exit status.
+    Commands go in only after the shell greets: bytes sent during boot may be
+    consumed before the shell reads. Output is read until the emulator ends."""
     vm = subprocess.Popen(['qemu-system-x86_64', '-kernel', str(packed), '-m', '256M', '-no-reboot',
                            '-device', 'isa-debug-exit,iobase=0xf4', '-display', 'none', '-serial', 'stdio'],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     received = bytearray()
     try:
-        def read_until(marker, seconds):
+        def read_output(seconds, marker):
+            """Read until the marker appears, the emulator ends or the time is up."""
             deadline = time.monotonic() + seconds
             start = len(received)
-            while marker not in received[start:]:
+            while marker is None or marker not in received[start:]:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0 or not select.select([vm.stdout], [], [], remaining)[0]:
                     break
@@ -108,20 +110,25 @@ def boot(packed, feed):
                 if not block:
                     break
                 received.extend(block)
-            if marker not in received[start:]:
-                raise SystemExit(f'QEMU did not print {marker!r} (exit {vm.poll()})\n{ascii(bytes(received[-500:]))}')
-        read_until(b'space interactive shell', 90)
+            return marker is not None and marker in received[start:]
+        if not read_output(90, b'space interactive shell'):
+            raise SystemExit(f'the shell did not greet\n{ascii(bytes(received[-500:]))}')
         vm.stdin.write(feed)
         vm.stdin.flush()
-        read_until(b'  halting on request\n', 30)
+        if not read_output(30, b'  halting on request\n'):
+            raise SystemExit(f'the shell did not halt\n{ascii(bytes(received[-500:]))}')
+        # Output after the halt line belongs to the transcript, so read to the end.
+        read_output(20, None)
+        try:
+            status = vm.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            raise SystemExit(f'the emulator did not end after the halt line\n{ascii(bytes(received[-500:]))}')
     except BaseException:
         (out / 'failed.serial.txt').write_bytes(bytes(received))
-        raise
-    finally:
         vm.kill()
         vm.wait()
-    return bytes(received)
-
+        raise
+    return bytes(received), status
 
 for name, (feed, expected) in images.items():
     records = []
@@ -133,14 +140,17 @@ for name, (feed, expected) in images.items():
     subprocess.run([sys.executable, root / 'scripts/pack-sci-image.py', out / 'kernel.bin', packed, *records],
                    check=True, stdout=subprocess.DEVNULL)
     transcript = out / f'{name}.serial.txt'
-    transcript.write_bytes(boot(packed, feed))
-    boot_bytes, shell, session = transcript.read_bytes().partition(b'space interactive shell')
+    output, qemu_exit = boot(packed, feed)
+    transcript.write_bytes(output)
+    boot_bytes, shell, session = output.partition(b'space interactive shell')
     # Keep every piece between two prompts: a repeated prompt is output too.
     replies = session.split(b'space> ')[1:]
     sent = [b'sci', b'hello', b'uecho', b'halt']
-    if (not shell or len(replies) != len(sent)
+    # The emulator must end by itself with the status a zero guest exit encodes as.
+    if (qemu_exit != 1 or not shell or len(replies) != len(sent)
             or [reply.partition(b'\n')[0] for reply in replies] != sent):
-        raise SystemExit(f'FAIL: the {name} image did not answer exactly the commands sent\n{ascii(session[-600:])}')
+        raise SystemExit(f'FAIL: the {name} image did not answer exactly the commands sent and halt cleanly '
+                         f'(QEMU {qemu_exit})\n{ascii(session[-600:])}')
     for (label, status, written), command, reply in zip(expected, sent, replies):
         # Loader lines end with one line feed. The domain and object numbers vary.
         pattern = (command + rb'\n  SCI: manifest ok, caps 0x0000000000000001 entry 0x0000000040000020\n'
