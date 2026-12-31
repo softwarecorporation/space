@@ -374,9 +374,16 @@ boot_image "$BUILD_DIR/no-inflate-lib.bin" "$BUILD_DIR/no-inflate-lib.log" missi
 # With libbase64 present and libinflate absent, base64 still runs and unpack
 # is still refused: one guest needs both providers.
 exercise_missing_inflate_only() {
+  local before
   run_cmd "base64" "SCI: component returned status 0x0000000000000000"
+  before=$(wc -c <"$log")
   run_cmd "unpack" "SCI: DENIED unresolved import inflate_word"
-  if grep -qF 'unpack: ' "$log"; then
+  # base64 maps a domain earlier in the log, so look only at the unpack command's part.
+  if tail -c +"$((before + 1))" "$log" | grep -qF 'SCI: domain '; then
+    echo 'FAIL: mapped the unpack domain before refusing libinflate' >&2
+    exit 1
+  fi
+  if tail -c +"$((before + 1))" "$log" | grep -qF 'unpack: '; then
     echo 'FAIL: unpack produced output without libinflate' >&2
     exit 1
   fi
