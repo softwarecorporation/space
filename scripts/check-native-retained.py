@@ -19,6 +19,8 @@ p.add_argument('--in', dest='compiler', required=True)
 p.add_argument('--out', type=Path, required=True)
 p.add_argument('--cpu', choices=['qemu64','max'], default='qemu64')
 rust = p.add_mutually_exclusive_group()
+rust.add_argument('--rust-zlib', action='store_true',
+                  help='verify a Cargo zlib stream with guest miniz_oxide and adler2')
 rust.add_argument('--rust-checksum', action='store_true',
                   help='link crc32fast into the test kernel and compute the reference in QEMU')
 rust.add_argument('--rust-adler', dest='oracle', action='store_const', const='adler',
@@ -41,6 +43,28 @@ if source.count('  shell(port)') != 1:
     raise SystemExit('expected exactly one shell entry in kernel-root.in')
 check = '  retained-contract-run(port,1734147188)'
 expected = []
+if a.rust_zlib:
+    package = root/'fixtures/runtime-failure/zlib'
+    stream = subprocess.check_output([
+        'cargo', 'run', '--quiet', '--locked', '--features', 'host',
+        '--manifest-path', str(package/'Cargo.toml'), '--target-dir', str(out/'oracle')], timeout=180)
+    if not 7 <= len(stream) <= 128:
+        raise SystemExit(f'unexpected zlib stream size: {len(stream)}')
+    (out/'src').mkdir()
+    for name in ('inauguration.package', 'Cargo.toml', 'src/lib.rs', 'src/main.rs'):
+        (out/name).write_bytes((package/name).read_bytes())
+    source = 'import '+json.dumps(str(package/'reference.in'))+'\n'+source
+    checksum = int.from_bytes(stream[-4:], 'big')
+    expected.append('retained-contract: zlib stream ' + ' '.join(map(str, stream)))
+    expected.append(f'retained-contract: zlib header, extra bytes and trailer refusals, adler32 {checksum}')
+    stores = '\n'.join(f'  store8(zbuf + {i}, {byte})' for i, byte in enumerate(stream))
+    check = f'''  let zbuf = alloc({len(stream)})
+{stores}
+  let reference = retained-zlib(port, zbuf, {len(stream)})
+  serial-write-cstr(port,"retained-contract: zlib header, extra bytes and trailer refusals, adler32 ")
+  serial-write-dec-wide(port,reference)
+  serial-nl(port)
+''' + check
 if a.rust_checksum or a.oracle:
     package = root/'fixtures/runtime-failure'/('checksum' if a.rust_checksum else a.oracle)
     (out/'inauguration.package').write_bytes((package/'inauguration.package').read_bytes())
@@ -194,6 +218,16 @@ with serial,guest,(out/'qemu.log').open('w') as qlog:
             report[crate] = {
                 'oracle': int(oracle), 'guest': int(transcript[0].split()[-1]),
                 'source_sha256': {name: hashlib.sha256((package/name).read_bytes()).hexdigest() for name in inputs},
+            }
+        if a.rust_zlib:
+            report['zlib'] = {
+                'stream_hex': stream.hex(), 'oracle_adler32': checksum,
+                'guest_adler32': int(transcript[1].split()[-1]),
+                'bad_header_rejected': True, 'bad_trailer_rejected': True,
+                'extra_bytes_rejected': True,
+                'source_sha256': {name: hashlib.sha256((package/name).read_bytes()).hexdigest()
+                                  for name in ('reference.in', 'inauguration.package', 'src/lib.rs',
+                                               'src/main.rs', 'Cargo.toml', 'Cargo.lock')},
             }
         (out/'report.json').write_text(json.dumps(report,indent=2)+'\n')
         print(f'PASS: retained SCI ownership and independent instance globals; {out}')
