@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Boot a Rust tag reader that calls the separately packaged Base64 decoder."""
+"""Run an Inauguration guest with tag and Base64 helpers built from Rust.
+
+The compiler gate requires a single emitted importing wrapper. The loader
+fixture assembles that wrapper by hand and proves only Space's binding and
+mapping behavior. Neither path demonstrates a Rust-to-Rust external call.
+"""
 import argparse
 from pathlib import Path
 import shlex
@@ -63,6 +68,7 @@ def assemble_wrapper(front, tag, wrapper):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--in', dest='compiler', required=True)
+    parser.add_argument('--fixture', choices=('compiler', 'loader'), required=True)
     parser.add_argument('--build-dir', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
     args = parser.parse_args()
@@ -71,6 +77,7 @@ def main():
     shutil.copytree(GUESTS / 'libtagged', out / 'libtagged')
     decoder = build / 'libbase64.sci'
     wrapper = out / 'libtagged.sci'
+    reporter = out / 'report.sci'
     guest = out / 'user-tagged.sci'
 
     def compile_sci(source, entry, base, image):
@@ -78,17 +85,24 @@ def main():
                    '--target', 'native', '--target-triple', 'x86_64-unknown-none',
                    '--emit', 'sci', '--base', base, '--out', str(image)]
         print(shlex.join(command), flush=True)
-        subprocess.run(command, check=True)
+        result = subprocess.run(command, stderr=subprocess.PIPE, text=True)
+        if result.stderr:
+            print(result.stderr, end='', file=sys.stderr)
+        if image == wrapper and result.returncode and 'missing return value in `base64_decode`' in result.stderr:
+            print('Known compiler gap on 0fe1b3e1: expected an SCI import for base64_decode, '
+                  'not a local definition. Compiler gate FAILED.', file=sys.stderr)
+        result.check_returncode()
         result = symbols(image)
         print(image.name, result, flush=True)
         return result
 
     assert symbols(decoder) == (0x3C000040, ['base64_decode'], [])
     source = out / 'libtagged/lib.inx'
-    try:
+    if args.fixture == 'compiler':
+        print('Compiler gate: require tagged_decode to import base64_decode directly', flush=True)
         manifest = compile_sci(source, 'tagged_decode', '0x3A000000', wrapper)
-    except subprocess.CalledProcessError:
-        print('Compiling the native import and Rust binding separately for the SCI fixture', flush=True)
+    else:
+        print('Loader only: hand-assembled wrapper, no compiler emission claim', flush=True)
         native, binding = source.read_text().split('extern c fn ', 1)
         source.write_text('extern c fn ' + binding)
         (out / 'front.in').write_text(native + 'fn tagged_offset(address: Int, count: Int) -> Int {}\n')
@@ -102,14 +116,17 @@ def main():
     entry, exports, imports = manifest
     assert entry == 0x3A000040 and imports == ['base64_decode'], manifest
     assert set(exports) in ({'tagged_decode'}, {'tagged_decode', 'tagged_offset'}), manifest
-    # Reuse the chain command and its formatting, with only the wrapper in scope.
-    source = (GUESTS / 'user-chain.in').read_text().replace('chain_decode_u32', 'tagged_decode')
-    source = source[:source.index('\n', source.index('fn chain-entry(cap-info: Int) -> Int {')) + 1]
-    source += ''.join(f'  show-word("{text}", {len(text)})\n' for text in INPUTS)
+    # Even the guest's console calls go through the reporter, so no direct
+    # import can accidentally supply a missing transitive mapping.
+    _, provided, needed = compile_sci(GUESTS / 'tagged-report.in', 'tagged-report', '0x3B000000', reporter)
+    assert provided == ['tagged-report'] and set(needed) == {'lib-write', 'lib-write-dec', 'tagged_decode'}
+    source = (GUESTS / 'user-chain.in').read_text().split('fn lib-write(', 1)[0]
+    source += 'fn tagged-report(input: Int, count: Int) -> Int {}\nfn chain-entry(cap-info: Int) -> Int {\n'
+    source += ''.join(f'  tagged-report("{text}", {len(text)})\n' for text in INPUTS)
     (out / 'guest.in').write_text(source + '  return 0\n}\n')
     _, _, imports = compile_sci(out / 'guest.in', 'chain-entry', '0x5E000000', guest)
-    assert set(imports) == {'tagged_decode', 'lib-write', 'lib-write-dec'}
-    print('PASS separate Rust libraries and wrapper-only guest import', flush=True)
+    assert set(imports) == {'tagged-report'}, imports
+    print('PASS Inauguration guest imports only reporter; reporter -> wrapper -> decoder', flush=True)
 
     (out / 'Cargo.toml').write_text(f'''[package]
 name = "tagged-oracle"
@@ -125,21 +142,21 @@ quantum = {{ path = "{GUESTS / 'libbase64'}" }}
         let offset = tagged::offset(text.as_bytes());
         let value = text.as_bytes().get(offset as usize..).map(quantum::decode).unwrap_or(u32::MAX);
         if value == u32::MAX {
-            println!("chain: {text} -> not a 32-bit word");
+            println!("tagged: {text} -> invalid");
         } else {
-            println!("chain: {text} -> {value}");
+            println!("tagged: {text} -> {value}");
         }
     }
 }
 ''')
     expected = subprocess.check_output(['cargo', 'run', '--quiet', '--offline', '--', *INPUTS], cwd=out).splitlines()
     spa = int.from_bytes(b'\x03Spa', 'big')
-    assert len(expected) == len(INPUTS) and expected[2] == f'chain: b64:U3Bh -> {spa}'.encode(), expected
+    assert len(expected) == len(INPUTS) and expected[2] == f'tagged: b64:U3Bh -> {spa}'.encode(), expected
 
     for present in (True, False):
         name = 'linked' if present else 'missing'
         image = out / (name + '.bin')
-        records = [f'7:{build / "libspace.sci"}', f'81:{wrapper}', f'82:{guest}']
+        records = [f'7:{build / "libspace.sci"}', f'79:{wrapper}', f'81:{reporter}', f'82:{guest}']
         if present:
             records.insert(1, f'76:{decoder}')
         subprocess.run([sys.executable, ROOT / 'scripts/pack-sci-image.py', build / 'kernel-standard.bin',
@@ -147,20 +164,22 @@ quantum = {{ path = "{GUESTS / 'libbase64'}" }}
         boot = Boot(image, out, name)
         try:
             registered = f'SCI: library registered at 0x000000003a000040, {len(exports)} exports'.encode()
+            reported = b'SCI: library registered at 0x000000003b000040, 1 exports'
             bound = b'SCI: bound 1 library imports'
             if present:
-                assert boot.log.index(bound) < boot.log.index(registered)
+                assert boot.log.index(bound) < boot.log.index(registered) < boot.log.index(reported)
                 print('PASS wrapper bound before registration', flush=True)
                 for _ in range(2):
                     start = boot.command('chain', b'SCI: component returned status 0x0000000000000000')
-                    assert boot.lines(start, b'chain: ') == expected, expected
+                    assert boot.lines(start, b'tagged: ') == expected, expected
                 print(f'PASS two guest launches match {len(expected)} host Cargo lines', flush=True)
             else:
                 assert b'SCI: DENIED unresolved import base64_decode' in boot.log
-                assert registered not in boot.log and bound not in boot.log
-                start = boot.command('chain', b'SCI: DENIED unresolved import tagged_decode')
+                assert b'SCI: DENIED unresolved import tagged_decode' in boot.log
+                assert registered not in boot.log and reported not in boot.log and bound not in boot.log
+                start = boot.command('chain', b'SCI: DENIED unresolved import tagged-report')
                 boot.wait(b'space> ', start)
-                assert b'SCI: domain ' not in boot.log[start:] and not boot.lines(start, b'chain: ')
+                assert b'SCI: domain ' not in boot.log[start:] and not boot.lines(start, b'tagged: ')
                 print('PASS missing decoder leaves wrapper unavailable and guest unmapped', flush=True)
             boot.halt()
         except Exception:
