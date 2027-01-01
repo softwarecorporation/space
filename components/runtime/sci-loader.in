@@ -57,6 +57,10 @@ var dyn-fn-tab: Int = 0
 var dyn-prov-phys: Int = 0
 var dyn-prov-base: Int = 0
 var dyn-prov-size: Int = 0
+// Library exports share one counted list of registry indices, one per
+// image to map (including the library itself). Modules and kernel use zero.
+var dyn-library: Int = 0
+var dyn-library-scratch: Int = 0
 var dyn-count: Int = 0
 var dyn-capacity: Int = 0
 
@@ -508,6 +512,8 @@ fn dyn-ensure-tables(kernel-exports: Int) -> void {
     dyn-prov-phys = alloc(dyn-capacity * 8)
     dyn-prov-base = alloc(dyn-capacity * 8)
     dyn-prov-size = alloc(dyn-capacity * 8)
+    dyn-library = alloc(dyn-capacity * 8)
+    dyn-library-scratch = alloc(dyn-capacity * 8)
   }
   return
 }
@@ -520,6 +526,7 @@ fn dyn-add(name: Int, fn-addr: Int, prov-phys: Int, prov-base: Int, prov-size: I
   store64(dyn-prov-phys + dyn-count * 8, prov-phys)
   store64(dyn-prov-base + dyn-count * 8, prov-base)
   store64(dyn-prov-size + dyn-count * 8, prov-size)
+  store64(dyn-library + dyn-count * 8, 0)
   dyn-count = dyn-count + 1
   return 0
 }
@@ -716,7 +723,10 @@ fn sci-register-library(port: Int, load-addr: Int) -> Int {
     return -1
   }
   let available = runtime-instance-image-boot-size(load-addr)
-  if available > 0 && runtime-instance-image-valid(load-addr,available) == 0 { return -1 }
+  if available > 0 && runtime-instance-image-valid(load-addr,available) == 0 {
+    serial-line(port,"  SCI: DENIED bounded image admission")
+    return -1
+  }
   let magic = load64(load-addr + 0)
   if magic != SCI-MAGIC-V2 {
     serial-line(port, "  SCI: library manifest is not SCI v2")
@@ -732,15 +742,88 @@ fn sci-register-library(port: Int, load-addr: Int) -> Int {
   }
   let img-entry = load64(load-addr + 16)
   let img-size = load64(load-addr + 24)
-  // Registration alone cannot resolve a shared provider's dependencies.
-  if load64(load-addr + SCI-V2-IMPORT-COUNT) != 0 { return -1 }
+  let imports = load64(load-addr + SCI-V2-IMPORT-COUNT)
   let export-count = load64(load-addr + SCI-V2-EXPORT-COUNT)
   let export-off = load64(load-addr + SCI-V2-EXPORT-TABLE)
   if sci-image-acceptable(SCI-V2-HEADER, img-entry, img-size) == 0 || (export-count == 0 && sci-v2-table-valid(img-size, 0, export-off) == 0) {
     serial-line(port, "  SCI: DENIED malformed library image")
     return -1
   }
+  let table = load-addr + load64(load-addr + SCI-V2-IMPORT-TABLE)
+  if imports != 0 {
+    // Never trust an importing library's own size as its readable extent.
+    if available == 0 { return -1 }
+    if runtime-instance-image-bindings(load-addr,img-entry,0) == 0 {
+      runtime-instance-image-report-import(port,load-addr)
+      return -1
+    }
+    let i = 0
+    while i < imports {
+      let name = load-addr + load64(table + i * 16)
+      // Shared call sites are bound once and cannot select the allocator
+      // owned by each calling activation.
+      if runtime-instance-image-allocator(name) != 0 {
+        serial-line(port,"  SCI: DENIED library allocator import")
+        return -1
+      }
+      let idx = dyn-resolve-idx(name)
+      if load64(dyn-prov-phys + idx * 8) != 0 && load64(dyn-library + idx * 8) == 0 {
+        serial-line(port,"  SCI: DENIED library import from module")
+        return -1
+      }
+      i = i + 1
+    }
+  }
+  // Export validation and capacity are the last fallible checks. Appending
+  // rows cannot change any first-match lookup that succeeded above.
+  let start = dyn-count
   if dyn-register-image-exports(port, load-addr, img-entry, img-size) != 0 { return -1 }
+  if dyn-count > start || export-count == 0 {
+    let images = 0
+    let i = 0
+    while i < imports {
+      let rec = table + i * 16
+      let idx = dyn-resolve-idx(load-addr + load64(rec))
+      let site = load64(rec + 8)
+      store32(load-addr + SCI-V2-HEADER + site + 1,load64(dyn-fn-tab + idx * 8) - img-entry - site - 5)
+      // Merge earlier lists once at boot. Repeated calls and diamonds
+      // must not multiply the mapping work in every new domain.
+      let deps = load64(dyn-library + idx * 8)
+      if deps != 0 {
+        let j = 1
+        while j <= load64(deps) {
+          let provider = load64(deps + j * 8)
+          let k = 0
+          while k < images && load64(dyn-library-scratch + k * 8) != provider { k = k + 1 }
+          if k == images {
+            store64(dyn-library-scratch + images * 8,provider)
+            images = images + 1
+          }
+          j = j + 1
+        }
+      }
+      i = i + 1
+    }
+    if dyn-count > start {
+      let list = alloc((images + 2) * 8)
+      store64(list,images + 1)
+      store64(list + 8,start)
+      i = 0
+      while i < images {
+        store64(list + 16 + i * 8,load64(dyn-library-scratch + i * 8))
+        i = i + 1
+      }
+      while start < dyn-count {
+        store64(dyn-library + start * 8,list)
+        start = start + 1
+      }
+    }
+    if imports != 0 {
+      serial-write-cstr(port,"  SCI: bound ")
+      serial-write-dec-wide(port,imports)
+      serial-line(port," library imports")
+    }
+  }
   lib-phys = load-addr
   lib-entry = img-entry
   lib-size = img-size
@@ -756,6 +839,17 @@ fn sci-register-library(port: Int, load-addr: Int) -> Int {
 // Map a registry entry's provider image (if any) into the importing domain
 // as shared RX text. Kernel providers (provider phys 0) need no mapping.
 fn dyn-map-provider(domain: Int, idx: Int) -> void {
+  let i = 0
+  let row = runtime-instance-provider-row(idx,i)
+  while row >= 0 {
+    dyn-map-image(domain,row)
+    i = i + 1
+    row = runtime-instance-provider-row(idx,i)
+  }
+  return
+}
+
+fn dyn-map-image(domain: Int, idx: Int) -> void {
   let phys = load64(dyn-prov-phys + idx * 8)
   if phys == 0 {
     return
@@ -892,6 +986,47 @@ fn sci-load-retained-component(port: Int, load-addr: Int, name: Int, grants: Int
   return result
 }
 
+// Runtime data mappings replace any executable pages at the same addresses.
+// Library registration and serial guests do not reserve these ranges.
+fn runtime-instance-code-fits(base: Int, size: Int, pixels: Int) -> Int {
+  let end = base + ((size + 4095) & -4096)
+  if base < COMP-HEAP-VIRT + COMP-HEAP-SIZE && COMP-HEAP-VIRT < end { return 0 }
+  if base < COMP-SHARED-VIRT + 4096 && COMP-SHARED-VIRT < end { return 0 }
+  if pixels > 0 && base < COMP-PIXEL-VIRT + pixels && COMP-PIXEL-VIRT < end { return 0 }
+  return 1
+}
+
+fn runtime-instance-layout-fits(image: Int, header: Int, pixels: Int) -> Int {
+  let size = load64(image + 24)
+  let entry = load64(image + 16)
+  if sci-image-acceptable(header,entry,size) == 0 { return 0 }
+  if runtime-instance-code-fits(entry - header,size,pixels) == 0 { return 0 }
+  if header != SCI-V2-HEADER { return 1 }
+  let count = load64(image + SCI-V2-IMPORT-COUNT)
+  if count == 0 { return 1 }
+  // Raw activations may not have passed the boot descriptor's bounds check.
+  let table = load64(image + SCI-V2-IMPORT-TABLE)
+  if sci-v2-table-valid(size,count,table) == 0 || dyn-count < 0 || dyn-count > dyn-capacity { return 0 }
+  let i = 0
+  while i < count {
+    let offset = load64(image + table + i * 16)
+    if sci-v2-name-valid(image,size,offset) == 0 { return 0 }
+    let index = dyn-resolve-idx(image + offset)
+    // The binder reports unresolved imports. Only mapped providers use pages.
+    if index >= 0 {
+      let j = 0
+      let row = runtime-instance-provider-row(index,j)
+      while row >= 0 {
+        if runtime-instance-code-fits(load64(dyn-prov-base + row * 8),load64(dyn-prov-size + row * 8),pixels) == 0 { return 0 }
+        j = j + 1
+        row = runtime-instance-provider-row(index,j)
+      }
+    }
+    i = i + 1
+  }
+  return 1
+}
+
 fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int, sync: Int, args: Int) -> Int {
   if sync == 1 && (domain-current != 0 || cr3-read() != load64(domain-table)) { return -1 }
   sci-sync-ring-unit = 4
@@ -950,6 +1085,15 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
   let canvas = runtime-instance-canvas-profile(load-addr,header,image-size,required,sync)
   if canvas < 0 {
     serial-write-cstr(port,"  SCI: DENIED invalid canvas profile"); serial-nl(port); return -1
+  }
+  let pixels = 0
+  if (required & (cap-memory() | cap-display())) == (cap-memory() | cap-display()) {
+    pixels = 4096
+    if canvas == 1 { pixels = SCI-CANVAS-BYTES }
+  }
+  if runtime-instance-layout-fits(load-addr,header,pixels) == 0 {
+    serial-line(port,"  SCI: DENIED invalid runtime mapping")
+    return -1
   }
   if canvas == 1 && runtime-instance-canvas-admit(port,image-size) == 0 { return -1 }
   let lifecycle = 0
@@ -1041,7 +1185,7 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
   serial-line(port, "  SCI: shared page mapped")
 
   let pixel = 0
-  if (required & (cap-memory() | cap-display())) == (cap-memory() | cap-display()) {
+  if pixels != 0 {
     if canvas == 1 {
       pixel = runtime-instance-canvas-new(lifecycle)
     } else {
@@ -1244,6 +1388,7 @@ fn sci-volume-rpc(port: Int, load-addr: Int) -> Int {
   if (required & (-1 ^ SCI-VOLUME-GRANTS)) != 0 {
     return -1
   }
+  if runtime-instance-layout-fits(load-addr,header,0) == 0 { return -1 }
   // The standalone Volume provider implements version1 boot-tick metadata.
   // Refuse unsupported backing before creating a domain or retained heap.
   if nvme-ready!=0 {

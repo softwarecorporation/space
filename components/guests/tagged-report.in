@@ -1,0 +1,36 @@
+package space.lib
+
+component TaggedReport {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+  capability serial: DebugConsole(write)
+  export entry: ReportEntry
+}
+
+interface ReportEntry {
+  fn tagged-report(input: Int, count: Int) -> Int
+}
+
+interface DebugConsole {
+  fn write(msg: String) -> void
+}
+
+fn lib-write(port: Int, addr: Int) -> void {}
+fn lib-write-dec(port: Int, value: Int) -> void {}
+fn tagged_decode(address: Int, count: Int) -> Int {}
+
+fn tagged-report(input: Int, count: Int) -> Int {
+  let value = tagged_decode(input, count)
+  let port = 0x3F8
+  lib-write(port, "tagged: ")
+  lib-write(port, input)
+  lib-write(port, " -> ")
+  if value == 4294967295 {
+    lib-write(port, "invalid")
+  } else {
+    lib-write-dec(port, value)
+  }
+  lib-write(port, "\n")
+  return 0
+}

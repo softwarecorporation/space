@@ -41,6 +41,7 @@ static int invocations;
 static int64_t domain_create(void) { return 1; }
 static void domain_map_user_code(int64_t a, int64_t b, int64_t c) { }
 static void domain_map_user_data(int64_t a, int64_t b, int64_t c) { }
+static int64_t runtime_instance_layout_fits(int64_t image, int64_t header, int64_t pixels) { return pixels == 0; }
 static int64_t sci_bind_imports(int64_t a, int64_t b, int64_t c, int64_t d) { return 0; }
 static int64_t domain_create_shared_page(int64_t a, int64_t b, int64_t c, int64_t d) { return COMP_SHARED_VIRT; }
 /* Explicit service-context model; the CPU/domain implementation has separate

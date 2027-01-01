@@ -97,8 +97,15 @@ The Space loader (`components/runtime/sci-loader.in`) is the binder:
 
 1. **Registration** — a shared-library SCI (boot-image kind `BOOT-IMAGE-LIB`,
    e.g. `components/guests/libspace.in`) is registered at boot via
-   `sci-register-library`: the loader validates its capabilities and copies
-   its export table into a kernel-side symbol registry.
+   `sci-register-library`. After checking capabilities, the loader resolves
+   every import against kernel exports and earlier shared libraries only.
+   Importing libraries require a bounded boot record. They cannot import
+   `malloc`, `calloc`, `realloc` or `free`: a shared call site is bound once
+   and cannot select the calling activation's allocator. Owned components
+   still bind these calls to their own allocator. A refusal leaves both the
+   registry and the image unchanged.
+   Only after preflight can the loader publish exports and bind the library's
+   calls. No domain is needed at registration.
 2. **Import resolution** — when a component whose import count is nonzero is
    loaded, `sci-bind-imports` resolves every imported name against the
    registry and patches the component's `call rel32` displacements with
@@ -161,14 +168,32 @@ images keep their existing layout. This concerns boot images only.
 
 At boot `dyn-register-kernel-exports` reads header field `[40..48]` and
 registers every kernel symbol into the same registry the library loader
-uses. The loader reserves the boot kernel's export count plus 1024 entries
+uses. The loader reserves the boot kernel's export count plus 4096 entries
 for shared libraries and later modules. A provider whose exports do not all
 fit is refused without publishing a partial table. Registry entries are
 **provider records**:
 
 ```
-[name][fn virtual address][provider phys][provider virt base][provider size]
+[name][fn virtual address][provider phys][provider virt base][provider size][library mapping list]
 ```
+
+Each library's exports share a list of the library and all its transitive
+library dependencies, one registry index per image. Every importing domain
+maps that list RX at the original linked bases. Kernel and module rows have
+no list. Modules cannot supply a shared library's imports.
+
+Before publishing a library or binding a component, the loader checks the
+importer's pages against all direct and transitive providers and checks the
+providers against each other. Their ranges round up to 4 KiB pages. Repeated
+imports may share an identical mapping, including a common dependency reached
+through two libraries. Different images may use the same linked base only if
+they never need to be mapped together.
+
+Before allocating a domain, runtime components and Volume also check the
+importer and all its providers against the heap and shared page. Components
+that request both memory and display reserve one pixel page or the full
+canvas, according to their activation profile. Library registration and
+serial guests do not reserve these runtime data pages.
 
 Provider activation profiles register their complete export tables, so binding
 composes: a module loaded later may import from earlier providers, shared
@@ -202,8 +227,8 @@ call returns `acc * 33 + byte`. Starting with `0x100000001`, the consumer folds
 `0x41` into the seed and `0x62` into the first result. The gate checks both
 printed values (`0x2100000062`, `0x44100000d04`) so swapped arguments, a stale
 return or truncation to 32 bits cannot pass. The consumer explicitly
-imports `libspace` because the loader maps direct providers, not their
-transitive dependencies. Rejecting the boot module's grants leaves its
+imports `libspace` because the loader maps a module's own image without
+following the module's imports. Rejecting the boot module's grants leaves its
 export unavailable: the same consumer fails before entry and the shell
 still accepts `halt`. This tests binding in the caller's domain, not CPL3
 isolation or a change to the shipped calculator.
