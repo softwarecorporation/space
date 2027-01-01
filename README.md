@@ -265,6 +265,17 @@ A copy of the image with one Base64 character changed must change exactly
 one result, and removing either provider must deny the guest before a
 domain is mapped.
 
+`rustcalc` (kind 80) is the application lab's Rust mode. Its shared
+library `libcalc` (kind 79) is an integer calculator written in Rust that
+the Inauguration compiler builds as a native SCI library. For the three
+inputs of the lab's calculator scenario, the guest prints the same lines
+as the native `calc` app. `scripts/check-rust-calc.py` runs the calculator
+and the guest in one QEMU boot, requires the guest's lines to equal the
+calculator's lines and those of a host Cargo build of the same crate, and
+checks that the guest is refused without its library. On the minimal image,
+which has neither the guest nor the library, nothing may be loaded.
+The application lab runs it as its `native-rust` gate.
+
 Both boot prompts accept up to 254 printable ASCII bytes per command. On
 overflow they discard the whole line through Enter without executing it or
 adding it to history. Pipes and redirection share one 16 KiB capture buffer

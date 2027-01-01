@@ -43,6 +43,10 @@ fn runtime-hub-early-init(port: Int) -> void {
   if base64-load != 0 {
     sci-register-library(port, base64-load)
   }
+  let calc-load = boot-image-find(BOOT-IMAGE-LIB-CALC)
+  if calc-load != 0 {
+    sci-register-library(port, calc-load)
+  }
 
   proc-init(16)
   if boot-quiet == 0 {

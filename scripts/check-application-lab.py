@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the bounded application lab; the broader compatibility/desktop goal stays OPEN."""
+"""Run the bounded application lab, including its Rust calculator mode; the broader compatibility/desktop goal stays OPEN."""
 import argparse
 from datetime import datetime, timezone
 import hashlib
@@ -47,8 +47,8 @@ def main():
     parser.add_argument('--busybox-vi', type=Path, help='Separate pinned upstream vi ELF; otherwise cache busybox-vi or --download builds it')
     parser.add_argument('--terminal-oracle-python',type=Path,default=Path(sys.executable),
                         help='Interpreter with fixtures/terminal-session/oracle-requirements.txt for screen/pixel comparisons')
-    parser.add_argument('--cohort',choices=['all','cross-os','cli'],default='all',
-                        help='all gates, original cross-OS assembler cohort, or broader original CLI cohort')
+    parser.add_argument('--cohort',choices=['all','cross-os','cli','rust'],default='all',
+                        help='all gates, original cross-OS assembler cohort, broader original CLI cohort, or the Rust calculator mode alone')
     parser.add_argument('--fasmg-archive',type=Path,help='Existing pinned fasmg archive; otherwise cache or --download')
     parser.add_argument('--download', action='store_true', help='Acquire/build absent pinned applications; every hash remains required')
     parser.add_argument('--pipeline-wall-timeout', type=int, default=1200,
@@ -71,12 +71,13 @@ def main():
         'schema_version': 2, 'started_utc': datetime.now(timezone.utc).isoformat(),
         'compiler': str(args.compiler), 'compiler_sha256': sha(args.compiler),
         'goal_status': 'OPEN', 'cohort':args.cohort,
-        'scope': 'Bounded native workflows, upstream Linux jq/Lua/BusyBox/SQLite execution including SQLite NVMe durability, original fbv CLI entry with counted-argument startup fixtures plus an explicit single-canvas BMP viewer profile, protected Linux pipes, generic compiler ELF execution, protected Darwin/Windows fixtures, native clocks and readable GUI workflows. Bounded BusyBox copied children, shared-vfork xargs and blocking pipelines are included, along with native owned address spaces, protected native SCI ownership, explicit trusted GUI baselines and the default protected GUI. Windows Unicode and composed APIs have separate runtime/model gates. Finite root Find imports have real CPL3 RAM and readonly NVMe reboot gates. Native immutable file observations supply original fbv pixels and original fbv/BusyBox/Lua CLI across v1/UTC NVMe reboots, with separate argv/executable identity. Original BusyBox vi EX edit/save and separate-process reopen run on both native roots and both NVMe schemas, with distinct own poll/resize fixtures. Exact mature-font desktop coverage and visual interactions are included. Original QuickJS/GNU sed add language/file/regex work, owned launch vectors and true stopped-CPU clock deadlines. Original Linux/macOS/Windows fasmg executes unchanged with exact compiler outputs, errors and cleanup; native32/low-VM controls remain separately counted. Broader dependencies, general foreign GUI/FLTK/X11 and desktop app launch remain open.',
+        'scope': 'Bounded native workflows, upstream Linux jq/Lua/BusyBox/SQLite execution including SQLite NVMe durability, original fbv CLI entry with counted-argument startup fixtures plus an explicit single-canvas BMP viewer profile, protected Linux pipes, generic compiler ELF execution, protected Darwin/Windows fixtures, native clocks and readable GUI workflows. Bounded BusyBox copied children, shared-vfork xargs and blocking pipelines are included, along with native owned address spaces, protected native SCI ownership, explicit trusted GUI baselines and the default protected GUI. Windows Unicode and composed APIs have separate runtime/model gates. Finite root Find imports have real CPL3 RAM and readonly NVMe reboot gates. Native immutable file observations supply original fbv pixels and original fbv/BusyBox/Lua CLI across v1/UTC NVMe reboots, with separate argv/executable identity. Original BusyBox vi EX edit/save and separate-process reopen run on both native roots and both NVMe schemas, with distinct own poll/resize fixtures. A Rust calculator library and its user guest print the native calculator lines for the same inputs and match a host Cargo build. Exact mature-font desktop coverage and visual interactions are included. Original QuickJS/GNU sed add language/file/regex work, owned launch vectors and true stopped-CPU clock deadlines. Original Linux/macOS/Windows fasmg executes unchanged with exact compiler outputs, errors and cleanup; native32/low-VM controls remain separately counted. Broader dependencies, general foreign GUI/FLTK/X11 and desktop app launch remain open.',
         'gates': [], 'applications': [],
         'source_sha256': source_inventory(ROOT, [args.out, args.apps_dir]),
     }
     if args.cohort=='cross-os':report['scope']='Pinned original Linux/macOS/Windows assembler builds across six CPU profiles, acquisition and four separate native ownership/CPU gates; no new graphical application claim.'
     if args.cohort=='cli':report['scope']='Original unchanged-source QuickJS and GNU sed on standard/minimal roots, explicit no-HPET wall-clock profile, actual QuickJS PS2 REPL and protected ANSI terminal pixels, and separate compiled-private SCI refusals; no foreign GUI framework claim.'
+    if args.cohort=='rust':report['scope']='Rust calculator mode alone: the integer calculator written in Rust as a shared SCI library and user guest, run in QEMU on the calculator scenario inputs against the native calculator and a host Cargo build of the same program, with refusal when the library is absent and nothing loaded on the minimal image, which has neither; no other application claim.'
     # Retain explicit trusted baseline gates; dedicated default GUI gates clear
     # this choice and build the shipped protected image independently.
     environment = dict(os.environ, IN=str(args.compiler), BUILD_DIR=str(args.out / 'images'),
@@ -220,6 +221,12 @@ def main():
                       '--in',args.compiler,'--app',cli_apps['quickjs'],'--root',variant,
                       *extra,'--out',args.out/gate],timeout=900)
     if args.cohort=='cli':return finish()
+    if args.cohort=='rust':
+        # The Rust calculator mode needs no pinned foreign application.
+        built = run('images', ['bash', 'scripts/build-images.sh'], timeout=900)
+        run('native-rust',[sys.executable,ROOT/'scripts/check-rust-calc.py','--in',args.compiler,
+                          '--build-dir',args.out/'images','--out',args.out/'native-rust'],dependency=built)
+        return finish()
     applications = {}
     try:
         for app in json.loads((ROOT / 'fixtures/applications/jq-1.8.1.json').read_text())['apps']:
@@ -312,6 +319,8 @@ def main():
     for variant in ['standard', 'minimal']:
         check('native-' + variant, 'check-native-applications.py', '--image', args.out / 'images' / (variant + '.bin'),
               '--out', args.out / ('native-' + variant), dependency=built)
+    check('native-rust', 'check-rust-calc.py', '--in', args.compiler,
+          '--build-dir', args.out / 'images', '--out', args.out / 'native-rust', dependency=built)
     check('linux-file-control-model', 'check-linux-poll-model.py', '--in', args.compiler,
           '--out', args.out / 'linux-file-control-model')
     for variant in ['standard', 'minimal']:

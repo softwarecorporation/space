@@ -1,0 +1,7 @@
+extern c fn in_buffer_calculator_evaluate(address: Int, capacity: Int, count: Int) -> Int;
+
+rust {
+    fn calc_evaluate(address: i64, count: i64) -> i64 {
+        in_buffer_calculator_evaluate(address, count, count)
+    }
+}

@@ -94,3 +94,6 @@ const BOOT-IMAGE-LIB-BASE64 = 76
 const BOOT-IMAGE-USER-BASE64 = 77
 // One guest that imports both Rust providers.
 const BOOT-IMAGE-USER-UNPACK = 78
+// The lab's Rust mode: a Rust calculator library and its guest.
+const BOOT-IMAGE-LIB-CALC = 79
+const BOOT-IMAGE-USER-RUSTCALC = 80

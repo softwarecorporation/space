@@ -105,7 +105,7 @@ The Space loader (`components/runtime/sci-loader.in`) is the binder:
    `target - (entry + site + 5)`. The library's text pages are mapped
    read-only into the importing component's domain at each library's fixed
    base (`libspace` at `0x3F000000`, `appapi` at `0x3E000000`, standard-only
-   `libinflate` at `0x3D000000` and `libbase64` at `0x3C000000`), so the bound calls execute shared
+   `libinflate` at `0x3D000000`, `libbase64` at `0x3C000000` and `libcalc` at `0x3B000000`), so the bound calls execute shared
    text in the caller's domain with the caller's capabilities.
 3. **Deny rule** — a component with an import that has no registered provider
    is denied before its entry point runs (`an import has no granted provider`).

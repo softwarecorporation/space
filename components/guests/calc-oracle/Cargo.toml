@@ -1,0 +1,9 @@
+[package]
+name = "calc-oracle"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# The same calculator crate the guest links, built for the host.
+[dependencies]
+calculator = { path = "../libcalc" }

@@ -45,6 +45,31 @@ refused so results cannot be silently overwritten. Acquisition checks upstream
 artifacts but does not establish a redistribution decision: inspect jq and its
 bundled dependency licenses before distributing compiled binaries.
 
+## Rust mode
+
+The lab's Rust mode runs the integer calculator written in Rust.
+`components/guests/libcalc` is a small Rust crate that the Inauguration
+compiler builds into the shared SCI library `libcalc`. The user guest
+`rustcalc` asks it to evaluate the three inputs of the calculator scenario
+and prints the calculator's lines.
+
+`scripts/check-rust-calc.py --in <compiler> --build-dir <image build
+directory> --out <new-dir>` boots the standard image, runs the native
+`calc` app and the Rust guest on the same inputs, and requires identical
+lines from both and from a host Cargo build of the same crate in
+`components/guests/calc-oracle`. It then boots an image repacked without the
+library and requires the guest to be refused before any domain is mapped.
+On the minimal image, which has neither the guest, the library nor a shell
+command for it, nothing may be loaded.
+
+The application lab runs this gate as `native-rust` in its full run, or
+alone with a separate application cache directory:
+
+```sh
+python3 scripts/check-application-lab.py --in /path/to/in \
+  --apps-dir /tmp/space-lab-cache --cohort rust --out /tmp/space-rust-lab
+```
+
 ## Native Space applications
 
 Use `scripts/check-native-applications.py --image <standard.bin> --out <new-dir>`
