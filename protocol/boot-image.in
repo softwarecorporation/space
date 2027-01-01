@@ -97,3 +97,6 @@ const BOOT-IMAGE-USER-UNPACK = 78
 // The lab's Rust mode: a Rust calculator library and its guest.
 const BOOT-IMAGE-LIB-CALC = 79
 const BOOT-IMAGE-USER-RUSTCALC = 80
+// A Rust crate that calls another crate, linked into one library, and its guest.
+const BOOT-IMAGE-LIB-CHAIN = 81
+const BOOT-IMAGE-USER-CHAIN = 82

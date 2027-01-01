@@ -121,6 +121,7 @@ jobs:
         IN="$IN_BIN" BUILD_DIR=/tmp/space-user-sci-ci bash scripts/check-user-sci.sh
         IN="$IN_BIN" BUILD_DIR=/tmp/space-images-ci bash scripts/check-image-variants.sh
         python3 scripts/check-rust-calc.py --in "$IN_BIN" --build-dir /tmp/space-images-ci --out /tmp/space-rust-calc-ci
+        python3 scripts/check-rust-chain.py --in "$IN_BIN" --build-dir /tmp/space-images-ci --out /tmp/space-rust-chain-ci
         python3 scripts/check-desktop-interaction.py --in "$IN_BIN" --build-dir /tmp/space-desktop-interaction-ci --image /tmp/space-images-ci/standard.bin
         IN="$IN_BIN" BUILD_DIR=/tmp/space-images-ci bash scripts/check-window-isolation.sh
         python3 scripts/check-desktop-shells.py --image /tmp/space-images-ci/standard.bin --out-dir /tmp/space-desktop-shells-ci

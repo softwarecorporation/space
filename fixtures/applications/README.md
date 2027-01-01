@@ -70,6 +70,16 @@ python3 scripts/check-application-lab.py --in /path/to/in \
   --apps-dir /tmp/space-lab-cache --cohort rust --out /tmp/space-rust-lab
 ```
 
+The same cohort runs the crate chain guest as `native-rust-chain`. The
+wrapper crate in `components/guests/libchain` calls the Base64 decoder crate
+that `libbase64` links, and the Inauguration compiler links both into one
+shared library. `scripts/check-rust-chain.py --in <compiler>
+--build-dir <image build directory> --out <new-dir>` requires the guest's
+lines to equal those of a host Cargo build of the same wrapper crate in
+`components/guests/chain-oracle`, requires the guest to be refused without
+that library, and checks that the guest still runs in an image without the
+Base64 shared library.
+
 ## Native Space applications
 
 Use `scripts/check-native-applications.py --image <standard.bin> --out <new-dir>`

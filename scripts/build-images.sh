@@ -147,6 +147,10 @@ sci "$SPACE_DIR/components/guests/user-unpack.in" unpack-entry 0x7F000000 "$BUIL
 cp -R "$SPACE_DIR/components/guests/libcalc" "$BUILD_DIR/"
 sci "$BUILD_DIR/libcalc/lib.inx" calc_evaluate 0x3B000000 "$BUILD_DIR/libcalc.sci"
 sci "$SPACE_DIR/components/guests/user-rustcalc.in" rustcalc-entry 0x5F000000 "$BUILD_DIR/user-rustcalc.sci"
+# The wrapper crate in libchain calls the decoder crate in the libbase64 copy above.
+cp -R "$SPACE_DIR/components/guests/libchain" "$BUILD_DIR/"
+sci "$BUILD_DIR/libchain/lib.inx" chain_decode_u32 0x3A000000 "$BUILD_DIR/libchain.sci"
+sci "$SPACE_DIR/components/guests/user-chain.in" chain-entry 0x5E000000 "$BUILD_DIR/user-chain.sci"
 renderer=()
 if [[ -n ${INUIT_PAYLOAD:-} ]]; then
   python3 -B "$SCRIPT_DIR/inuit_payload.py" "$INUIT_PAYLOAD" "$BUILD_DIR/inuit.bin"
@@ -194,6 +198,7 @@ python3 "$SCRIPT_DIR/pack-sci-image.py" "$BUILD_DIR/kernel-standard.bin" "$BUILD
   "74:$BUILD_DIR/libinflate.sci" "75:$BUILD_DIR/user-inflate.sci" \
   "76:$BUILD_DIR/libbase64.sci" "77:$BUILD_DIR/user-base64.sci" "78:$BUILD_DIR/user-unpack.sci" \
   "79:$BUILD_DIR/libcalc.sci" "80:$BUILD_DIR/user-rustcalc.sci" \
+  "81:$BUILD_DIR/libchain.sci" "82:$BUILD_DIR/user-chain.sci" \
   "8:$BUILD_DIR/dynmod.sci" "9:$BUILD_DIR/app-calc.sci" "10:$BUILD_DIR/app-notes.sci" \
   "11:$BUILD_DIR/app-hd.sci" "12:$BUILD_DIR/app-sysmon.sci" "13:$BUILD_DIR/app-bench.sci" \
   "15:$BUILD_DIR/app-files.sci" "16:$BUILD_DIR/app-clock.sci" "17:$BUILD_DIR/app-sum.sci" \
