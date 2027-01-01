@@ -286,6 +286,15 @@ to be refused without `libchain`, and checks that the guest also runs in an
 image without the Base64 shared library, because the chain is linked into
 one library. The application lab runs it as its `native-rust-chain` gate.
 
+`generic` (kind 84) calls `libgeneric` (kind 83), which Inauguration compiles
+directly from Rust to SCI. A generic function returns a `u8` and an `i64`
+in two field initializers. The first two digits show the order of the calls
+(24 or 42). The last two show the values in field order (37 either way).
+The lab's `native-rust-generic` parity gate runs `scripts/check-rust-generic.py`
+to compare both QEMU lines with a host Cargo build of the same crate.
+The record stays local. `scripts/check-rust-record-boundary.py` separately
+checks the compiler refusals for returning a generic record from a function.
+
 Both boot prompts accept up to 254 printable ASCII bytes per command. On
 overflow they discard the whole line through Enter without executing it or
 adding it to history. Pipes and redirection share one 16 KiB capture buffer

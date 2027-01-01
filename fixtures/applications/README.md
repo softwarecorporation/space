@@ -80,6 +80,15 @@ lines to equal those of a host Cargo build of the same wrapper crate in
 that library, and checks that the guest still runs in an image without the
 Base64 shared library.
 
+`native-rust-generic` runs `generic` in the standard image. Inauguration
+compiles `components/guests/libgeneric/src/lib.rs` directly to SCI. The
+host Cargo oracle in `components/guests/generic-oracle` uses the same crate.
+`scripts/check-rust-generic.py` compares the order and values of generic
+scalar calls in both field orders. To reproduce the separate SCI record-return
+boundary, run `scripts/check-rust-record-boundary.py` with Python 3, `--in`
+pointing at the matching compiler, `--revision 9a7cd3c6` (caller) or
+`--revision d3384380` (constructor), and `--out` naming a new directory.
+
 ## Native Space applications
 
 Use `scripts/check-native-applications.py --image <standard.bin> --out <new-dir>`
