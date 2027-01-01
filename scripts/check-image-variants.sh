@@ -46,7 +46,11 @@ def kernel_exports(path: pathlib.Path) -> set[str]:
     return names
 
 
+inspected = set()
+
+
 def inspect_sci(path: pathlib.Path) -> tuple[set[str], set[str]]:
+    inspected.add(path)
     data = path.read_bytes()
     assert len(data) >= 64, f"{path.name}: truncated SCI v2 header"
     magic, _flags, entry, size, exp_cnt, exp_off, imp_cnt, imp_off = struct.unpack_from("<8Q", data, 0)
@@ -106,7 +110,12 @@ _, guest_imp = inspect_sci(build / "user-chain.sci")
 if guest_imp != {"chain_decode_u32", "lib-write", "lib-write-dec"}:
     raise AssertionError(f"unexpected user-chain.sci imports: {sorted(guest_imp)}")
 generic_exp, generic_imp = inspect_sci(build / "libgeneric.sci")
-if generic_imp or "generic_trace" not in generic_exp or generic_exp & (std_providers | other_rust | calc_exp | chain_exp):
+expected_generic = {
+    "generic_trace",
+    '#rust-specialization:generic_record:#rust-generic-arguments:[{"Named":"#rust-integer-u8"}]',
+    '#rust-specialization:generic_record:#rust-generic-arguments:[{"Named":"#rust-integer-i64"}]',
+}
+if generic_imp or generic_exp != expected_generic or generic_exp & (std_providers | other_rust | calc_exp | chain_exp):
     raise AssertionError(f"unexpected libgeneric symbols: {generic_exp}, {generic_imp}")
 _, guest_imp = inspect_sci(build / "user-generic.sci")
 if guest_imp != {"generic_trace", "lib-write", "lib-write-dec"}:
@@ -159,7 +168,7 @@ for name in std_only:
     missing_std = sorted(imps - providers)
     assert not missing_std, f"{name}: unresolved standard imports: {missing_std}"
 
-print(f"PASS: SCI v2 static manifest & symbol resolution verified across {len(common_apps) + len(std_only) + 7} modules")
+print(f"PASS: SCI v2 static manifest & symbol resolution verified across {len(inspected)} modules")
 PY
 
 cargo run --quiet --manifest-path "$BUILD_DIR/libbase64/Cargo.toml" >"$BUILD_DIR/base64-host.log"

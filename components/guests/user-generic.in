@@ -18,11 +18,11 @@ interface DebugConsole {
 
 fn lib-write(port: Int, addr: Int) -> void {}
 fn lib-write-dec(port: Int, value: Int) -> void {}
-fn generic_trace(index: Int) -> Int {}
+fn generic_trace(index: Int, digit-a: Int, digit-b: Int) -> Int {}
 
 fn show-trace(label: Int, index: Int) -> void {
   let port = 0x3F8
-  let trace = generic_trace(index)
+  let trace = generic_trace(index, 2, 4)
   lib-write(port, "generic: ")
   lib-write(port, label)
   lib-write(port, " -> ")

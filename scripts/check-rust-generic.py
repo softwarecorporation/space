@@ -6,11 +6,13 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import sys
 
 from guest_boot import Boot, boot_kinds
 
 ROOT = Path(__file__).resolve().parents[1]
 ORACLE = ROOT / 'components/guests/generic-oracle/Cargo.toml'
+EXPECTED = ['generic: u8 then i64 -> 2437', 'generic: i64 then u8 -> 4237']
 
 
 def main():
@@ -39,8 +41,8 @@ def main():
                             '--target-dir', out / 'oracle'], stdout=log, check=True, timeout=900)
         expected = (out / 'oracle.log').read_text().splitlines()
         report['host_rust_lines'] = expected
-        if len(expected) != 2:
-            raise RuntimeError(f'expected two host traces, got {expected}')
+        if expected != EXPECTED:
+            raise RuntimeError(f'host Rust printed {expected}, expected {EXPECTED}')
 
         boot = Boot(image, out, 'standard')
         try:
@@ -58,8 +60,28 @@ def main():
         if actual != expected:
             print('\n'.join(difflib.unified_diff(expected, actual, 'oracle.log', 'standard.log', lineterm='')))
             return 1
+        missing = out / 'no-generic-library.bin'
+        subprocess.run([sys.executable, ROOT / 'scripts/pack-sci-image.py',
+                        args.build_dir / 'kernel-standard.bin', missing,
+                        f'7:{args.build_dir}/libspace.sci', f'84:{args.build_dir}/user-generic.sci'],
+                       check=True, stdout=subprocess.DEVNULL)
+        for name, path, marker in (
+            ('no-generic-library', missing, b'SCI: DENIED unresolved import generic_trace'),
+            ('minimal', args.build_dir / 'minimal.bin', b'unavailable in minimal image'),
+        ):
+            boot = Boot(path, out, name)
+            try:
+                start = boot.command('generic', marker)
+                boot.wait(b'space> ', start)
+                forbidden = b'SCI: ' if name == 'minimal' else b'SCI: domain '
+                if forbidden in boot.log[start:] or b'generic: ' in boot.log[start:]:
+                    raise RuntimeError(f'{name}: mapped or ran the guest; see {name}.log')
+                boot.halt()
+            finally:
+                (out / (name + '.log')).write_bytes(boot.log)
+                boot.close()
         report['status'] = 'passed'
-        print(f'PASS: both generic scalar traces match host Rust; {out}')
+        print(f'PASS: generic traces match host Rust; missing-library and minimal checks passed; {out}')
         return 0
     finally:
         (out / 'report.json').write_text(json.dumps(report, indent=2) + '\n')
