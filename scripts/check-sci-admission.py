@@ -90,16 +90,19 @@ fn checked-library-deny(port:Int,image:Int,copy:Int,bytes:Int)->void {
  if lib-phys!=library || lib-entry!=entry || lib-size!=size || lib-registered!=registered {panic("checked provider readiness changed");}
  checked-stable();checked-tables(0);
 }
+fn checked-baseline()->void {
+ checked-registry=alloc((dyn-count+1)*48);
+ checked-heap=heap-next;checked-free=free-list;checked-domains=domain-count;
+ checked-caps=cap-count;checked-objects=obj-arena-next;checked-exports=dyn-count;
+}
 fn checked-admission(port:Int)->void {
  let image=boot-image-find(19);let bytes=runtime-instance-image-boot-size(image);
  if image==0 || bytes<=64 || runtime-instance-image-valid(image,bytes)!=1 {panic("checked valid artifact refused");}
  if sci-load-runtime-component(port,image,"checked-valid",1,1,0)!=CHECKED-EXPECTED {panic("checked valid app failed");}
- let copy=alloc(bytes+256);checked-registry=alloc((dyn-count+1)*48);
- checked-heap=heap-next;checked-free=free-list;checked-domains=domain-count;
- checked-caps=cap-count;checked-objects=obj-arena-next;checked-exports=dyn-count;
+ let copy=alloc(bytes+256);checked-baseline();
  let module-index=dyn-resolve-idx("dyn-mod-fold");
  if module-index<0 || load64(dyn-prov-phys+module-index*8)!=boot-image-find(8) {panic("checked module not running");}
- for kind in 260..263 {
+ for kind in 256..263 {
   let candidate=boot-image-find(kind);
   if candidate==0 || runtime-instance-image-boot-size(candidate)>256 {panic("checked provider fixture invalid");}
   checked-library-deny(port,candidate,copy,runtime-instance-image-boot-size(candidate));
@@ -143,7 +146,16 @@ fn checked-admission(port:Int)->void {
  }
  // The exact image refused before its provider arrived must now bind.
  if sci-register-library(port,boot-image-find(263))!=0 || sci-register-library(port,boot-image-find(262))!=0 {panic("checked later provider recovery");}
- if sci-register-library(port,boot-image-find(264))!=0 || sci-register-library(port,boot-image-find(265))!=0 {panic("checked diamond registration");}
+ if sci-register-library(port,boot-image-find(264))!=0 {panic("checked right provider");}
+ // A collision with either a direct dependency or the shared leaf must
+ // leave the top image and the whole registry available for a clean retry.
+ let root=boot-image-find(265);let linked=load64(root+16);checked-baseline();
+ for kind in 262..264 {
+  store64(root+16,load64(boot-image-find(kind)+16));
+  checked-library-deny(port,root,copy,runtime-instance-image-boot-size(root));
+ }
+ store64(root+16,linked);
+ if sci-register-library(port,root)!=0 {panic("checked diamond registration");}
  let top=dyn-resolve-idx("probe-top");
  if top<0 {panic("checked missing top");}
  let list=load64(dyn-library+top*8);
@@ -175,6 +187,8 @@ fn checked-admission(port:Int)->void {
         path = out / f'kind-{kind}.sci'
         path.write_bytes(image[physical - 0x100000:physical - 0x100000 + size])
         entries.append(f'{kind}:{path}')
+    for kind, name in enumerate(('malloc', 'calloc', 'realloc', 'free'), 256):
+        entries.append(provider(kind, 'probe-' + name, 'lib-put', name))
     entries.extend([provider(260, 'probe-self', 'lib-put', 'probe-self'),
                     provider(261, 'probe-module', 'lib-put', 'dyn-mod-fold'),
                     provider(262, 'probe-left', 'probe-leaf'), provider(263, 'probe-leaf'),
@@ -190,10 +204,11 @@ fn checked-admission(port:Int)->void {
     assert result.returncode == 33 and 'refusal and recovery PASS' in text, text
     for reason in ('unresolved import probe-self', 'library import from module', 'unresolved import probe-leaf'):
         assert 'SCI: DENIED ' + reason in text, reason
+    assert text.count('SCI: DENIED library allocator import') == 4
     report.update(status='passed', actual_structural_denials=14, actual_import_denials=2,
-                  library_denials=6, diamond_images=4, importing_provider_bound=True, truncated_file_refused=True, valid_app_runs=2,
+                  library_denials=12, diamond_images=4, importing_provider_bound=True, truncated_file_refused=True, valid_app_runs=2,
                   command=command, kernel_sha256=hashlib.sha256((out / 'kernel.bin').read_bytes()).hexdigest())
-    print('PASS SCI admission: 14 structural and 2 binding denials, 6 library denials, library binding, four-image diamond and sysinfo recovery')
+    print('PASS SCI admission: 14 structural and 2 binding denials, 12 library denials, library binding, four-image diamond and sysinfo recovery')
 except Exception as error:
     for log in ('build.log', 'compile.log', 'pack.log', 'serial.log'):
         if (out / log).exists():

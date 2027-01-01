@@ -149,6 +149,24 @@ fn main()->Int{
  if dyn-resolve-idx(IMG+208)!=1{return 63;}
  r=deny(64);if r!=0{return r;}
  if patched(100)!=0 || patched(120)!=0{return 65;}
+ // The first provider spans two pages. A sibling on its last page or on
+ // the importer's own page must refuse before either call or mapping changes.
+ setup(2,512);rec(0,200,100);rec(1,208,120);store8(IMG+184,0xE8);
+ let base=0x35000000;
+ store64(dyn-prov-phys,4096);store64(dyn-prov-base,base);store64(dyn-prov-size,4097);
+ store64(dyn-fn-tab,base+64);dyn-add(IMG+208,base+4160,16384,base+4096,128);
+ if deny(66)!=0 || mapped!=0 || patched(100)!=0 || patched(120)!=0{return 66;}
+ store64(dyn-prov-base+8,ENTRY - 64);store64(dyn-fn-tab+8,ENTRY);
+ if deny(67)!=0 || mapped!=0 || patched(100)!=0 || patched(120)!=0{return 67;}
+ // Adjacent ranges are valid unless a dependency of the second provider
+ // shadows the first. Sharing the very same mapping is valid in a diamond.
+ store64(dyn-prov-base+8,base+8192);store64(dyn-fn-tab+8,base+8256);
+ dyn-add(6000,base+64,20480,base,128);
+ store64(dyn-library+8,7000);store64(7000,2);store64(7008,1);store64(7016,2);
+ if deny(68)!=0 || mapped!=0 || patched(100)!=0 || patched(120)!=0{return 68;}
+ store64(7016,0);
+ if sci-bind-imports(1,IMG,7,ENTRY)!=0 || mapped!=5 || stray!=0{return 69;}
+ if patched(100)!=((base+64 - ENTRY - 105)&0xFFFFFFFF) || patched(120)!=((base+8256 - ENTRY - 125)&0xFFFFFFFF){return 70;}
  // A patch must not overwrite a later record after preflight has validated it.
  setup(2,512);rec(0,200,471);rec(1,200,140);r=deny(44);if r!=0{return r;}
  if load64(IMG+536)!=140{return 45;}

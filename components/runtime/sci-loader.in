@@ -759,7 +759,14 @@ fn sci-register-library(port: Int, load-addr: Int) -> Int {
     }
     let i = 0
     while i < imports {
-      let idx = dyn-resolve-idx(load-addr + load64(table + i * 16))
+      let name = load-addr + load64(table + i * 16)
+      // Shared call sites are bound once and cannot select the allocator
+      // owned by each calling activation.
+      if runtime-instance-image-allocator(name) != 0 {
+        serial-line(port,"  SCI: DENIED library allocator import")
+        return -1
+      }
+      let idx = dyn-resolve-idx(name)
       if load64(dyn-prov-phys + idx * 8) != 0 && load64(dyn-library + idx * 8) == 0 {
         serial-line(port,"  SCI: DENIED library import from module")
         return -1
@@ -832,15 +839,12 @@ fn sci-register-library(port: Int, load-addr: Int) -> Int {
 // Map a registry entry's provider image (if any) into the importing domain
 // as shared RX text. Kernel providers (provider phys 0) need no mapping.
 fn dyn-map-provider(domain: Int, idx: Int) -> void {
-  let list = load64(dyn-library + idx * 8)
-  if list == 0 {
-    dyn-map-image(domain,idx)
-    return
-  }
-  let i = 1
-  while i <= load64(list) {
-    dyn-map-image(domain,load64(list + i * 8))
+  let i = 0
+  let row = runtime-instance-provider-row(idx,i)
+  while row >= 0 {
+    dyn-map-image(domain,row)
     i = i + 1
+    row = runtime-instance-provider-row(idx,i)
   }
   return
 }

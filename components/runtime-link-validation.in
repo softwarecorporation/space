@@ -1,20 +1,54 @@
 package space.kernel
 
+fn runtime-instance-image-allocator(name: Int) -> Int {
+  if dyn-str-eq(name,"malloc") != 0 { return runtime-instance-malloc }
+  if dyn-str-eq(name,"calloc") != 0 { return runtime-instance-calloc }
+  if dyn-str-eq(name,"realloc") != 0 { return runtime-instance-realloc }
+  if dyn-str-eq(name,"free") != 0 { return runtime-instance-free }
+  return 0
+}
+
+fn runtime-instance-image-target(name: Int, index: Int, owned: Int) -> Int {
+  if index < 0 || index >= dyn-count { return -1 }
+  if owned != 0 {
+    let allocator = runtime-instance-image-allocator(name)
+    if allocator != 0 { return allocator }
+  }
+  return load64(dyn-fn-tab + index * 8)
+}
+
+// Walk the same mappings in preflight and at bind time: no kernel pages,
+// one module, or an already validated library and its dependencies.
+fn runtime-instance-provider-row(index: Int, position: Int) -> Int {
+  let list = load64(dyn-library + index * 8)
+  if list == 0 {
+    if position == 0 && load64(dyn-prov-phys + index * 8) != 0 { return index }
+    return -1
+  }
+  if position >= load64(list) { return -1 }
+  return load64(list + 8 + position * 8)
+}
+
+fn runtime-instance-provider-fits(index: Int, phys: Int, base: Int, size: Int) -> Int {
+  let end = base + ((size + 4095) & -4096)
+  let i = 0
+  let row = runtime-instance-provider-row(index,i)
+  while row >= 0 {
+    let start = load64(dyn-prov-base + row * 8)
+    let bytes = (load64(dyn-prov-size + row * 8) + 4095) & -4096
+    if start < end && base < start + bytes {
+      // Repeated imports and diamond dependencies map the same pages.
+      if start != base || load64(dyn-prov-phys + row * 8) != phys { return 0 }
+    }
+    i = i + 1
+    row = runtime-instance-provider-row(index,i)
+  }
+  return 1
+}
+
 // The image's byte structure and independently trusted readable extent must
 // already have passed runtime-instance-image-valid. Registry rows are owned by
 // the supervisor. This pass resolves every import without patching or mapping.
-fn runtime-instance-image-target(name: Int, index: Int, owned: Int) -> Int {
-  if index < 0 || index >= dyn-count { return -1 }
-  let target = load64(dyn-fn-tab + index * 8)
-  if owned != 0 {
-    if dyn-str-eq(name,"malloc") != 0 { target = runtime-instance-malloc }
-    if dyn-str-eq(name,"calloc") != 0 { target = runtime-instance-calloc }
-    if dyn-str-eq(name,"realloc") != 0 { target = runtime-instance-realloc }
-    if dyn-str-eq(name,"free") != 0 { target = runtime-instance-free }
-  }
-  return target
-}
-
 fn runtime-instance-image-bindings(image: Int, entry: Int, owned: Int) -> Int {
   if load64(image) != SCI-MAGIC-V2 { return 1 }
   if dyn-count < 0 || dyn-count > dyn-capacity { return 0 }
@@ -25,12 +59,31 @@ fn runtime-instance-image-bindings(image: Int, entry: Int, owned: Int) -> Int {
     let record = table + i * 16
     let name = image + load64(record)
     let site = load64(record + 8)
-    let target = runtime-instance-image-target(name,dyn-resolve-idx(name),owned)
+    let index = dyn-resolve-idx(name)
+    let target = runtime-instance-image-target(name,index,owned)
     // The validated image and entry fit below 4GiB. Reject negative target
     // addresses before subtraction, so this difference cannot wrap Int64.
     if target <= 0 { return 0 }
     let delta = target - entry - site - 5
     if delta < -2147483648 || delta > 2147483647 { return 0 }
+    if load64(dyn-prov-phys + index * 8) != 0 {
+      if runtime-instance-provider-fits(index,0,entry - SCI-V2-HEADER,load64(image + 24)) == 0 { return 0 }
+      // Compare this closure with earlier imports without allocating a
+      // scratch list or changing the registry during component activation.
+      let j = 0
+      while j < i {
+        let prior = dyn-resolve-idx(image + load64(table + j * 16))
+        if prior == index { break }
+        let k = 0
+        let row = runtime-instance-provider-row(prior,k)
+        while row >= 0 {
+          if runtime-instance-provider-fits(index,load64(dyn-prov-phys + row * 8),load64(dyn-prov-base + row * 8),load64(dyn-prov-size + row * 8)) == 0 { return 0 }
+          k = k + 1
+          row = runtime-instance-provider-row(prior,k)
+        }
+        j = j + 1
+      }
+    }
     i = i + 1
   }
   return 1

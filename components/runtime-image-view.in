@@ -64,6 +64,6 @@ fn runtime-instance-image-report-import(port: Int, image: Int) -> void {
       i = i + 1
     }
   }
-  serial-write-cstr(port,"  SCI: DENIED import displacement or registry state")
+  serial-write-cstr(port,"  SCI: DENIED import displacement, mapping conflict or registry state")
   serial-nl(port)
 }

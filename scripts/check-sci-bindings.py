@@ -22,11 +22,14 @@ owner = path.read_text().replace('package space.kernel', '')
 # addresses. The admission/target functions above execute unchanged.
 source = '''
 const SCI-MAGIC-V2=0x5343490000000002;
+const SCI-V2-HEADER=64;
 const SCI-V2-IMPORT-COUNT=48;const SCI-V2-IMPORT-TABLE=56;
 var dyn-capacity:Int=4096;
 const runtime-instance-malloc=111;const runtime-instance-calloc=222;
 const runtime-instance-realloc=333;const runtime-instance-free=444;
 var dyn-count:Int=2;var dyn-fn-tab:Int=512;
+var dyn-prov-phys:Int=528;var dyn-prov-base:Int=544;
+var dyn-prov-size:Int=560;var dyn-library:Int=576;
 var words:[Int]=[''' + ','.join(['0'] * 1024) + '''];
 var missing:Int=0;var lookups:Int=0;var writes:Int=0;
 fn load64(p:Int)->Int{return words[p];}

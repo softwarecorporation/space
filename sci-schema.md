@@ -99,8 +99,11 @@ The Space loader (`components/runtime/sci-loader.in`) is the binder:
    e.g. `components/guests/libspace.in`) is registered at boot via
    `sci-register-library`. After checking capabilities, the loader resolves
    every import against kernel exports and earlier shared libraries only.
-   Importing libraries require a bounded boot record. Invalid records, missing
-   providers and out-of-range calls leave the registry and image unchanged.
+   Importing libraries require a bounded boot record. They cannot import
+   `malloc`, `calloc`, `realloc` or `free`: a shared call site is bound once
+   and cannot select the calling activation's allocator. Owned components
+   still bind these calls to their own allocator. A refusal leaves both the
+   registry and the image unchanged.
    Only after preflight can the loader publish exports and bind the library's
    calls. No domain is needed at registration.
 2. **Import resolution** — when a component whose import count is nonzero is
@@ -178,6 +181,13 @@ Each library's exports share a list of the library and all its transitive
 library dependencies, one registry index per image. Every importing domain
 maps that list RX at the original linked bases. Kernel and module rows have
 no list. Modules cannot supply a shared library's imports.
+
+Before publishing a library or binding a component, the loader checks the
+importer's pages against all direct and transitive providers and checks the
+providers against each other. Their ranges round up to 4 KiB pages. Repeated
+imports may share an identical mapping, including a common dependency reached
+through two libraries. Different images may use the same linked base only if
+they never need to be mapped together.
 
 Provider activation profiles register their complete export tables, so binding
 composes: a module loaded later may import from earlier providers, shared
