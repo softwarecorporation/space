@@ -51,6 +51,10 @@ fn runtime-hub-early-init(port: Int) -> void {
   if chain-load != 0 {
     sci-register-library(port, chain-load)
   }
+  let generic-load = boot-image-find(BOOT-IMAGE-LIB-GENERIC)
+  if generic-load != 0 {
+    sci-register-library(port, generic-load)
+  }
 
   proc-init(16)
   if boot-quiet == 0 {

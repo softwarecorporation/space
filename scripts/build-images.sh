@@ -151,6 +151,9 @@ sci "$SPACE_DIR/components/guests/user-rustcalc.in" rustcalc-entry 0x5F000000 "$
 cp -R "$SPACE_DIR/components/guests/libchain" "$BUILD_DIR/"
 sci "$BUILD_DIR/libchain/lib.inx" chain_decode_u32 0x3A000000 "$BUILD_DIR/libchain.sci"
 sci "$SPACE_DIR/components/guests/user-chain.in" chain-entry 0x5E000000 "$BUILD_DIR/user-chain.sci"
+# Exercise Inauguration's native Rust lowering, not a Cargo-built dependency.
+sci "$SPACE_DIR/components/guests/libgeneric/src/lib.rs" generic_trace 0x39000000 "$BUILD_DIR/libgeneric.sci"
+sci "$SPACE_DIR/components/guests/user-generic.in" generic-entry 0x5D000000 "$BUILD_DIR/user-generic.sci"
 renderer=()
 if [[ -n ${INUIT_PAYLOAD:-} ]]; then
   python3 -B "$SCRIPT_DIR/inuit_payload.py" "$INUIT_PAYLOAD" "$BUILD_DIR/inuit.bin"
@@ -199,6 +202,7 @@ python3 "$SCRIPT_DIR/pack-sci-image.py" "$BUILD_DIR/kernel-standard.bin" "$BUILD
   "76:$BUILD_DIR/libbase64.sci" "77:$BUILD_DIR/user-base64.sci" "78:$BUILD_DIR/user-unpack.sci" \
   "79:$BUILD_DIR/libcalc.sci" "80:$BUILD_DIR/user-rustcalc.sci" \
   "81:$BUILD_DIR/libchain.sci" "82:$BUILD_DIR/user-chain.sci" \
+  "83:$BUILD_DIR/libgeneric.sci" "84:$BUILD_DIR/user-generic.sci" \
   "8:$BUILD_DIR/dynmod.sci" "9:$BUILD_DIR/app-calc.sci" "10:$BUILD_DIR/app-notes.sci" \
   "11:$BUILD_DIR/app-hd.sci" "12:$BUILD_DIR/app-sysmon.sci" "13:$BUILD_DIR/app-bench.sci" \
   "15:$BUILD_DIR/app-files.sci" "16:$BUILD_DIR/app-clock.sci" "17:$BUILD_DIR/app-sum.sci" \
