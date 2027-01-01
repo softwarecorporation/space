@@ -15,7 +15,7 @@ jobs:
     with:
       inauguration-path: inauguration
       # Preserve direct calls from Rust crates to shared providers as SCI imports.
-      inauguration-ref: b554af5d08218c789ba52be1f466a831b7722d1d
+      inauguration-ref: d575eaff666074e910b96c262adc69b8115475e6
       install-deps: "nasm qemu-system-x86 llvm libxkbcommon-x11-0 python3-venv"
       build-command: bash scripts/select-kernel.sh /tmp/space-boot
       test-command: |
@@ -186,7 +186,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: softwarecorporation/inauguration
-          ref: 0fe1b3e1ca508c9cba44b09173170f09442bda26
+          ref: d575eaff666074e910b96c262adc69b8115475e6
           path: inauguration
           persist-credentials: false
       - name: Select stable Rust
