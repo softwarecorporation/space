@@ -92,3 +92,5 @@ const BOOT-IMAGE-LIB-INFLATE = 74
 const BOOT-IMAGE-USER-INFLATE = 75
 const BOOT-IMAGE-LIB-BASE64 = 76
 const BOOT-IMAGE-USER-BASE64 = 77
+// One guest that imports both Rust providers.
+const BOOT-IMAGE-USER-UNPACK = 78

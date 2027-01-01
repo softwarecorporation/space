@@ -1,0 +1,10 @@
+[package]
+name = "unpack-oracle"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# The same two provider crates the guest links, built for the host.
+[dependencies]
+inflate = { path = "../libinflate" }
+quantum = { path = "../libbase64" }

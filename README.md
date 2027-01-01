@@ -252,6 +252,19 @@ zero-padded on the right. `ffffffff` means rejection. The image-variants
 gate compares `base64-guest.log` with `base64-host.log` from a native Cargo
 build, including empty input, binary data, bad padding and nonzero pad bits.
 
+`unpack` (kind 78) is one guest that calls both Rust providers. It decodes
+Base64 text with `libbase64`, inflates the decoded zlib stream with
+`libinflate` and prints the Adler-32 and text of the result. The request
+holds a zero-padded 17-byte payload and a selector at offset 17. The guest
+and host oracle report `bad stream` if the decoded payload exceeds 17 bytes.
+The image-variants gate compares every `unpack:` line with `unpack-host.log`
+from a native Cargo oracle that runs the same two provider crates. The 11
+inputs cover three valid streams (including an 11-byte stream), three Base64
+rejections, four inflate rejections and one oversized 18-byte payload.
+A copy of the image with one Base64 character changed must change exactly
+one result, and removing either provider must deny the guest before a
+domain is mapped.
+
 Both boot prompts accept up to 254 printable ASCII bytes per command. On
 overflow they discard the whole line through Enter without executing it or
 adding it to history. Pipes and redirection share one 16 KiB capture buffer
