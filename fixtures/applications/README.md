@@ -84,10 +84,12 @@ Base64 shared library.
 compiles `components/guests/libgeneric/src/lib.rs` directly to SCI. The
 host Cargo oracle in `components/guests/generic-oracle` uses the same crate.
 `scripts/check-rust-generic.py` compares the order and values of generic
-scalar calls in both field orders. To reproduce the separate SCI record-return
-boundary, run `scripts/check-rust-record-boundary.py` with Python 3, `--in`
-pointing at the matching compiler, `--revision 9a7cd3c6` (caller) or
-`--revision d3384380` (constructor), and `--out` naming a new directory.
+scalar calls in both field orders. CI checks the SCI record-return refusal
+with `python3 scripts/check-rust-record-boundary.py --in <compiler>
+--revision 9a7cd3c6 --out <new-dir>`. The revision selects the caller probe;
+the script prints the compiler binary's SHA-256. The separate constructor
+probe (`--revision d3384380`) is manual and pending verification with that
+candidate compiler.
 
 ## Native Space applications
 

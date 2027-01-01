@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Reproduce the SCI record-return refusals separately from guest execution."""
 import argparse
+import hashlib
 from pathlib import Path
 import subprocess
 
@@ -22,11 +23,14 @@ PROBES = {
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--in', dest='compiler', required=True)
+    parser.add_argument('--in', dest='compiler', type=Path, required=True)
     parser.add_argument('--revision', choices=PROBES, required=True)
     parser.add_argument('--out', type=Path, required=True)
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=False)
+    digest = hashlib.sha256(args.compiler.read_bytes()).hexdigest()
+    print(f'Compiler SHA-256: {digest}', flush=True)
+    (args.out / 'compiler.sha256').write_text(digest + '\n')
     entry, source, expected = PROBES[args.revision]
     path = args.out / 'record.rs'
     path.write_text(source)
@@ -38,7 +42,7 @@ def main():
     (args.out / 'compiler.log').write_text(result.stdout + result.stderr)
     if result.returncode <= 0 or image.exists() or expected not in result.stderr.splitlines():
         raise SystemExit(f'Unexpected SCI record-return result ({result.returncode}): {result.stdout}{result.stderr}')
-    print(f'PASS: {args.revision} refused the SCI record return: {expected}')
+    print(f'PASS: SCI record-return refusal matches the {args.revision} probe: {expected}')
 
 
 if __name__ == '__main__':

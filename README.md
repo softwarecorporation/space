@@ -292,8 +292,12 @@ in two field initializers. The first two digits show the order of the calls
 (24 or 42). The last two show the values in field order (37 either way).
 The lab's `native-rust-generic` parity gate runs `scripts/check-rust-generic.py`
 to compare both QEMU lines with a host Cargo build of the same crate.
-The record stays local. `scripts/check-rust-record-boundary.py` separately
-checks the compiler refusals for returning a generic record from a function.
+It also checks refusal before domain mapping without `libgeneric` and
+unavailability on minimal. `scripts/check-image-variants.sh` requires exactly
+three library exports: `generic_trace` and the `u8` and `i64` specializations.
+No gate executes a function that returns a generic record because the compiler
+refuses it for this runtime. CI checks that refusal separately with
+`scripts/check-rust-record-boundary.py`.
 
 Both boot prompts accept up to 254 printable ASCII bytes per command. On
 overflow they discard the whole line through Enter without executing it or
