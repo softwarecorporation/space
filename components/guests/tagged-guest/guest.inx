@@ -1,0 +1,26 @@
+package space.user
+
+component TaggedGuest {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+  capability serial: DebugConsole(write)
+  export entry: TaggedGuestEntry
+}
+
+interface TaggedGuestEntry {
+  fn tagged_guest_entry(cap_info: Int) -> Int
+}
+
+interface DebugConsole {
+  fn write(msg: String) -> void
+}
+
+fn tagged-report(input: Int, count: Int) -> Int {}
+extern c fn in_buffer_tagguest_run(address: Int, capacity: Int, count: Int) -> Int;
+
+rust {
+    fn tagged_guest_entry(cap_info: i64) -> i64 {
+        in_buffer_tagguest_run(cap_info, 0, 0)
+    }
+}

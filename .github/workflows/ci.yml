@@ -14,8 +14,8 @@ jobs:
     uses: softwarecorporation/ci-recipes/.github/workflows/inauguration-ci.yml@40a181a4b2ed35f57d6352b92262931217b77894
     with:
       inauguration-path: inauguration
-      # The standard image links a no_std Rust package into a shared SCI.
-      inauguration-ref: 0fe1b3e1ca508c9cba44b09173170f09442bda26
+      # Preserve direct calls from Rust crates to shared providers as SCI imports.
+      inauguration-ref: d575eaff666074e910b96c262adc69b8115475e6
       install-deps: "nasm qemu-system-x86 llvm libxkbcommon-x11-0 python3-venv"
       build-command: bash scripts/select-kernel.sh /tmp/space-boot
       test-command: |
@@ -124,6 +124,7 @@ jobs:
         python3 scripts/check-rust-calc.py --in "$IN_BIN" --build-dir /tmp/space-images-ci --out /tmp/space-rust-calc-ci
         python3 scripts/check-rust-chain.py --in "$IN_BIN" --build-dir /tmp/space-images-ci --out /tmp/space-rust-chain-ci
         python3 scripts/check-rust-crosslib.py --fixture loader --in "$IN_BIN" --build-dir /tmp/space-images-ci --out /tmp/space-crosslib-loader-ci
+        IN="$IN_BIN" BUILD_DIR=/tmp/space-images-ci python3 components/guests/tagged-guest/boot.py
         python3 scripts/check-desktop-interaction.py --in "$IN_BIN" --build-dir /tmp/space-desktop-interaction-ci --image /tmp/space-images-ci/standard.bin
         IN="$IN_BIN" BUILD_DIR=/tmp/space-images-ci bash scripts/check-window-isolation.sh
         python3 scripts/check-desktop-shells.py --image /tmp/space-images-ci/standard.bin --out-dir /tmp/space-desktop-shells-ci
@@ -185,7 +186,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: softwarecorporation/inauguration
-          ref: 0fe1b3e1ca508c9cba44b09173170f09442bda26
+          ref: d575eaff666074e910b96c262adc69b8115475e6
           path: inauguration
           persist-credentials: false
       - name: Select stable Rust
