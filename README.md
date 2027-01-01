@@ -295,8 +295,9 @@ to compare both QEMU lines with a host Cargo build of the same crate.
 It also checks refusal before domain mapping without `libgeneric` and
 unavailability on minimal. `scripts/check-image-variants.sh` requires exactly
 three library exports: `generic_trace` and the `u8` and `i64` specializations.
-No gate executes a function that returns a generic record because the compiler
-refuses it for this runtime. CI checks that refusal separately with
+No gate executes a function that returns a generic record. The compiler treats
+a named record return as fallible, but the SCI runtime provides no writable
+error slot for the caller. CI checks that refusal separately with
 `scripts/check-rust-record-boundary.py`.
 
 Both boot prompts accept up to 254 printable ASCII bytes per command. On
