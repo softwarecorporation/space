@@ -123,6 +123,9 @@ jobs:
         IN="$IN_BIN" BUILD_DIR=/tmp/space-images-ci bash scripts/check-image-variants.sh
         python3 scripts/check-rust-calc.py --in "$IN_BIN" --build-dir /tmp/space-images-ci --out /tmp/space-rust-calc-ci
         python3 scripts/check-rust-chain.py --in "$IN_BIN" --build-dir /tmp/space-images-ci --out /tmp/space-rust-chain-ci
+        python3 scripts/check-rust-generic.py --in "$IN_BIN" --build-dir /tmp/space-images-ci --out /tmp/space-rust-generic-ci
+        compiler_revision=$(git -C "$INAUGURATION_DIR" rev-parse HEAD)
+        python3 scripts/check-rust-record-boundary.py --in "$IN_BIN" --revision "${compiler_revision:0:8}" --out /tmp/space-rust-record-ci
         python3 scripts/check-rust-crosslib.py --fixture loader --in "$IN_BIN" --build-dir /tmp/space-images-ci --out /tmp/space-crosslib-loader-ci
         IN="$IN_BIN" BUILD_DIR=/tmp/space-images-ci python3 components/guests/tagged-guest/boot.py
         python3 scripts/check-desktop-interaction.py --in "$IN_BIN" --build-dir /tmp/space-desktop-interaction-ci --image /tmp/space-images-ci/standard.bin

@@ -136,6 +136,7 @@ send_cmd base64 'SCI: null load address' || fail=1
 send_cmd unpack 'SCI: null load address' || fail=1
 send_cmd rustcalc 'SCI: null load address' || fail=1
 send_cmd chain 'SCI: null load address' || fail=1
+send_cmd generic 'SCI: null load address' || fail=1
 send_cmd divcheck 'divcheck: zero divisor returned 1' || fail=1
 send_cmd ps "total processes:" || true
 send_cmd mem "heap used:" || true

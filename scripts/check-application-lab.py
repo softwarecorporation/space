@@ -48,7 +48,7 @@ def main():
     parser.add_argument('--terminal-oracle-python',type=Path,default=Path(sys.executable),
                         help='Interpreter with fixtures/terminal-session/oracle-requirements.txt for screen/pixel comparisons')
     parser.add_argument('--cohort',choices=['all','cross-os','cli','rust'],default='all',
-                        help='all gates, original cross-OS assembler cohort, broader original CLI cohort, or the Rust calculator mode alone')
+                        help='all gates, original cross-OS assembler cohort, broader original CLI cohort, or the Rust guests alone')
     parser.add_argument('--fasmg-archive',type=Path,help='Existing pinned fasmg archive; otherwise cache or --download')
     parser.add_argument('--download', action='store_true', help='Acquire/build absent pinned applications; every hash remains required')
     parser.add_argument('--pipeline-wall-timeout', type=int, default=1200,
@@ -77,7 +77,9 @@ def main():
     }
     if args.cohort=='cross-os':report['scope']='Pinned original Linux/macOS/Windows assembler builds across six CPU profiles, acquisition and four separate native ownership/CPU gates; no new graphical application claim.'
     if args.cohort=='cli':report['scope']='Original unchanged-source QuickJS and GNU sed on standard/minimal roots, explicit no-HPET wall-clock profile, actual QuickJS PS2 REPL and protected ANSI terminal pixels, and separate compiled-private SCI refusals; no foreign GUI framework claim.'
-    if args.cohort=='rust':report['scope']='Rust calculator mode alone: the integer calculator written in Rust as a shared SCI library and user guest, run in QEMU on the calculator scenario inputs against the native calculator and a host Cargo build of the same program, with refusal when the library is absent and nothing loaded on the minimal image, which has neither. A wrapper crate that calls the Base64 decoder crate is linked into one library with it, and its guest matches a host Cargo build of the same wrapper and is refused without that library; no other application claim.'
+    if args.cohort=='rust':report['scope']='Rust guests: the integer calculator written in Rust as a shared SCI library and user guest, run in QEMU on the calculator scenario inputs against the native calculator and a host Cargo build of the same program, with refusal when the library is absent and nothing loaded on the minimal image, which has neither. A wrapper crate that calls the Base64 decoder crate is linked into one library with it, and its guest matches a host Cargo build of the same wrapper and is refused without that library.'
+    if args.cohort in ('all', 'rust'):
+        report['scope'] += ' Native Rust generic scalar calls must match host Cargo in both field orders.'
     # Retain explicit trusted baseline gates; dedicated default GUI gates clear
     # this choice and build the shipped protected image independently.
     environment = dict(os.environ, IN=str(args.compiler), BUILD_DIR=str(args.out / 'images'),
@@ -222,12 +224,14 @@ def main():
                       *extra,'--out',args.out/gate],timeout=900)
     if args.cohort=='cli':return finish()
     if args.cohort=='rust':
-        # The Rust calculator mode needs no pinned foreign application.
+        # The Rust guests need no pinned foreign application.
         built = run('images', ['bash', 'scripts/build-images.sh'], timeout=900)
         run('native-rust',[sys.executable,ROOT/'scripts/check-rust-calc.py','--in',args.compiler,
                           '--build-dir',args.out/'images','--out',args.out/'native-rust'],dependency=built)
         run('native-rust-chain',[sys.executable,ROOT/'scripts/check-rust-chain.py','--in',args.compiler,
                                 '--build-dir',args.out/'images','--out',args.out/'native-rust-chain'],dependency=built)
+        run('native-rust-generic',[sys.executable,ROOT/'scripts/check-rust-generic.py','--in',args.compiler,
+                                  '--build-dir',args.out/'images','--out',args.out/'native-rust-generic'],dependency=built)
         return finish()
     applications = {}
     try:
@@ -325,6 +329,8 @@ def main():
           '--build-dir', args.out / 'images', '--out', args.out / 'native-rust', dependency=built)
     check('native-rust-chain', 'check-rust-chain.py', '--in', args.compiler,
           '--build-dir', args.out / 'images', '--out', args.out / 'native-rust-chain', dependency=built)
+    check('native-rust-generic', 'check-rust-generic.py', '--in', args.compiler,
+          '--build-dir', args.out / 'images', '--out', args.out / 'native-rust-generic', dependency=built)
     check('linux-file-control-model', 'check-linux-poll-model.py', '--in', args.compiler,
           '--out', args.out / 'linux-file-control-model')
     for variant in ['standard', 'minimal']:

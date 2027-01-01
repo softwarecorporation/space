@@ -1,0 +1,37 @@
+package space.user
+
+component GenericUser {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+  capability serial: DebugConsole(write)
+  export entry: GenericEntry
+}
+
+interface GenericEntry {
+  fn generic-entry(cap-info: Int) -> Int
+}
+
+interface DebugConsole {
+  fn write(msg: String) -> void
+}
+
+fn lib-write(port: Int, addr: Int) -> void {}
+fn lib-write-dec(port: Int, value: Int) -> void {}
+fn generic_trace(index: Int, digit-a: Int, digit-b: Int) -> Int {}
+
+fn show-trace(label: Int, index: Int) -> void {
+  let port = 0x3F8
+  let trace = generic_trace(index, 2, 4)
+  lib-write(port, "generic: ")
+  lib-write(port, label)
+  lib-write(port, " -> ")
+  lib-write-dec(port, trace)
+  lib-write(port, "\n")
+}
+
+fn generic-entry(cap-info: Int) -> Int {
+  show-trace("u8 then i64", 0)
+  show-trace("i64 then u8", 1)
+  return 0
+}

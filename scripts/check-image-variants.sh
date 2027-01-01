@@ -4,7 +4,7 @@ trap '' PIPE
 
 # check-image-variants.sh — Prove the Space 0.1.0 image variants:
 #   1. standard.bin boots the full stack and registers kernel exports plus
-#      libspace (7), appapi (14) and the Rust providers (74, 76, 79 and 81).
+#      libspace (7), appapi (14) and the Rust providers (74, 76, 79, 81 and 83).
 #   2. minimal.bin boots the core-only nanokernel (smaller, no display /
 #      network runtime components) with the same dynamic linker and shell.
 #   3. The full preinstalled app set runs on demand from the shell in BOTH
@@ -46,7 +46,11 @@ def kernel_exports(path: pathlib.Path) -> set[str]:
     return names
 
 
+inspected = set()
+
+
 def inspect_sci(path: pathlib.Path) -> tuple[set[str], set[str]]:
+    inspected.add(path)
     data = path.read_bytes()
     assert len(data) >= 64, f"{path.name}: truncated SCI v2 header"
     magic, _flags, entry, size, exp_cnt, exp_off, imp_cnt, imp_off = struct.unpack_from("<8Q", data, 0)
@@ -105,6 +109,17 @@ if chain_imp or chain_exp != {"chain_decode_u32"} or chain_exp & (std_providers 
 _, guest_imp = inspect_sci(build / "user-chain.sci")
 if guest_imp != {"chain_decode_u32", "lib-write", "lib-write-dec"}:
     raise AssertionError(f"unexpected user-chain.sci imports: {sorted(guest_imp)}")
+generic_exp, generic_imp = inspect_sci(build / "libgeneric.sci")
+expected_generic = {
+    "generic_trace",
+    '#rust-specialization:generic_record:#rust-generic-arguments:[{"Named":"#rust-integer-u8"}]',
+    '#rust-specialization:generic_record:#rust-generic-arguments:[{"Named":"#rust-integer-i64"}]',
+}
+if generic_imp or generic_exp != expected_generic or generic_exp & (std_providers | other_rust | calc_exp | chain_exp):
+    raise AssertionError(f"unexpected libgeneric symbols: {generic_exp}, {generic_imp}")
+_, guest_imp = inspect_sci(build / "user-generic.sci")
+if guest_imp != {"generic_trace", "lib-write", "lib-write-dec"}:
+    raise AssertionError(f"unexpected user-generic.sci imports: {sorted(guest_imp)}")
 (build / "user-unpack-imports").write_text(str(struct.unpack_from("<8Q", (build / "user-unpack.sci").read_bytes(), 0)[6]))
 assert "malloc" in std_providers and "abort" in std_providers, "standard kernel missing malloc/abort"
 assert "malloc" in min_providers and "abort" in min_providers, "minimal kernel missing malloc/abort"
@@ -114,7 +129,7 @@ common_apps = [
     "app-files.sci", "app-clock.sci", "app-sum.sci", "app-man.sci", "app-sysinfo.sci",
     "app-grep.sci", "app-wc.sci", "app-tree.sci", "app-diff.sci",
 ]
-std_only = ["user-hello.sci", "user-echo.sci", "user-inflate.sci", "user-base64.sci", "user-unpack.sci", "user-rustcalc.sci", "user-chain.sci", "dynmod.sci", "app-desktop.sci"]
+std_only = ["user-hello.sci", "user-echo.sci", "user-inflate.sci", "user-base64.sci", "user-unpack.sci", "user-rustcalc.sci", "user-chain.sci", "user-generic.sci", "dynmod.sci", "app-desktop.sci"]
 
 for name, entry in [("window-calc.sci", 0x6D000040), ("window-radix.sci", 0x6E000040),
                     ("window-clocks.sci", 0x6F000040), ("window-calendar.sci", 0x6C000040),
@@ -148,10 +163,12 @@ for name in std_only:
         providers = std_providers | calc_exp
     if name == "user-chain.sci":
         providers = std_providers | chain_exp
+    if name == "user-generic.sci":
+        providers = std_providers | generic_exp
     missing_std = sorted(imps - providers)
     assert not missing_std, f"{name}: unresolved standard imports: {missing_std}"
 
-print(f"PASS: SCI v2 static manifest & symbol resolution verified across {len(common_apps) + len(std_only) + 6} modules")
+print(f"PASS: SCI v2 static manifest & symbol resolution verified across {len(inspected)} modules")
 PY
 
 cargo run --quiet --manifest-path "$BUILD_DIR/libbase64/Cargo.toml" >"$BUILD_DIR/base64-host.log"
