@@ -189,6 +189,12 @@ imports may share an identical mapping, including a common dependency reached
 through two libraries. Different images may use the same linked base only if
 they never need to be mapped together.
 
+Before allocating a domain, runtime components and Volume also check the
+importer and all its providers against the heap and shared page. Components
+that request both memory and display reserve one pixel page or the full
+canvas, according to their activation profile. Library registration and
+serial guests do not reserve these runtime data pages.
+
 Provider activation profiles register their complete export tables, so binding
 composes: a module loaded later may import from earlier providers, shared
 libraries, or the kernel. Ordinary synchronous ephemeral activation and explicit

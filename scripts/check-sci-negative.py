@@ -52,6 +52,8 @@ names = [
     "dyn-register-image-exports",
     "sci-register-library",
     "sci-bind-imports",
+    "runtime-instance-code-fits",
+    "runtime-instance-layout-fits",
     "sci-load-runtime-component",
     "sci-run-guest",
     "sci-load",
@@ -64,7 +66,7 @@ for name in names:
         module = image_view
     elif name.startswith("ps2-") or name == "runtime-instance-close-seat":
         module = mouse
-    elif name.startswith("runtime-instance-"):
+    elif name in ("runtime-instance-new", "runtime-instance-dispose"):
         module = instance
     elif name.startswith("cap-"):
         module = objects
@@ -149,7 +151,7 @@ const runtime-instance-free = 444;
 const RUNTIME-INSTANCE-LIVE = 0x52554E54494D4531;
 const RUNTIME-INSTANCE-ALLOCATIONS = 472;
 const NATIVE-PROTECTED-KIND = 1;
-const SCI-CANVAS-BYTES = 0;
+const SCI-CANVAS-BYTES = 1179648;
 var domain-current: Int = 0;
 var domain-clone-owned: Int = 0;
 var domain-user-owned: Int = 0;
@@ -281,7 +283,7 @@ fn runtime-instance-detach-aliases(state: Int) -> Void { return; }
 fn runtime-instance-pixels-release(state: Int) -> Int { return 0; }
 fn runtime-instance-protected-valid(state: Int) -> Int { return 0; }
 fn runtime-instance-protected-dispose(state: Int) -> Int { return -1; }
-fn runtime-instance-patch32(state: Int, offset: Int, value: Int) -> Int { return -1; }
+fn runtime-instance-patch32(state: Int, offset: Int, value: Int) -> Int { return 0; }
 fn runtime-instance-retain(state: Int, entry: Int) -> Int { return 0; }
 fn runtime-instance-pixel-bytes(state: Int) -> Int { return 0; }
 fn domain-enter-user(entry: Int, info: Int, d: Int) -> Int { enter-user-calls += 1; return 0; }
@@ -385,6 +387,41 @@ fn main() -> Int {
   boot-size = 0;
   if sci-load-runtime-component(1, IMG, 7000, 1, 0, 0) != -1 || invoke-calls != 0 || active-caps() != 0 || active-comps != 0 { return 29; }
   if domain-creates != 1 || domain-clone-owned != 0 || dyn-count != 1 { return 19; }
+
+  // A wrapper can be clear of the heap while its leaf occupies a page the
+  // loader needs. Refuse before allocation, even for a non-owned provider.
+  reset();
+  write-v2(1, ENTRY, SIZE, 0, 320, 1, 320);
+  store64(IMG + 320, 336); store64(IMG + 328, 16);
+  dyn-add(IMG + 336, 0x35000040, 4096, 0x35000000, 128);
+  dyn-add(7000, COMP-HEAP-VIRT + 64, 16384, COMP-HEAP-VIRT, 128);
+  store64(dyn-library + 8, 7200); store64(7200, 2); store64(7208, 1); store64(7216, 2);
+  let leaf = dyn-prov-base + 16;
+  let allocated = heap;
+  if sci-load-runtime-component(1, IMG, 7000, 1, 0, 0) != -1 || domain-creates != 0 || heap != allocated { return 51; }
+  store64(leaf, COMP-SHARED-VIRT - 4096); store64(dyn-prov-size + 16, 4097);
+  if sci-load-runtime-component(1, IMG, 7000, 1, 1, 0) != -1 || domain-creates != 0 || heap != allocated { return 52; }
+  store64(leaf, COMP-PIXEL-VIRT); store64(dyn-prov-size + 16, 128);
+  store64(IMG + 8, 20);
+  if sci-load-runtime-component(1, IMG, 7000, 20, 1, 0) != -1 || domain-creates != 0 || heap != allocated { return 53; }
+  if load64(IMG + 81) != 0 || invoke-calls != 0 { return 54; }
+  store64(leaf, COMP-PIXEL-VIRT + SCI-CANVAS-BYTES - 4096);
+  if runtime-instance-layout-fits(IMG, 64, SCI-CANVAS-BYTES) != 0 { return 57; }
+  store64(leaf, COMP-PIXEL-VIRT + SCI-CANVAS-BYTES);
+  if runtime-instance-layout-fits(IMG, 64, SCI-CANVAS-BYTES) != 1 { return 58; }
+  store64(IMG + 16, COMP-HEAP-VIRT + 64);
+  if sci-load-runtime-component(1, IMG, 7000, 20, 1, 0) != -1 || domain-creates != 0 || heap != allocated { return 59; }
+  // The same pixel address is free for a non-display component. A plain
+  // guest does not have the runtime heap reservation either.
+  store64(IMG + 16, ENTRY);
+  store64(leaf, COMP-PIXEL-VIRT);
+  store64(IMG + 8, 1);
+  if sci-load-runtime-component(1, IMG, 7000, 1, 1, 0) != 0 || domain-creates != 1 || active-frames != 0 { return 55; }
+  reset();
+  write-v2(1, ENTRY, SIZE, 0, 320, 1, 320);
+  store64(IMG + 320, 336); store64(IMG + 328, 16);
+  dyn-add(IMG + 336, COMP-HEAP-VIRT + 64, 4096, COMP-HEAP-VIRT, 128);
+  if sci-load(1, IMG) != 0 || enter-user-calls != 1 { return 56; }
 
   // 4. sci-load (CPL3 guest path) negative cases + zero leaks
   reset();

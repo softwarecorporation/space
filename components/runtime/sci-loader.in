@@ -986,6 +986,47 @@ fn sci-load-retained-component(port: Int, load-addr: Int, name: Int, grants: Int
   return result
 }
 
+// Runtime data mappings replace any executable pages at the same addresses.
+// Library registration and serial guests do not reserve these ranges.
+fn runtime-instance-code-fits(base: Int, size: Int, pixels: Int) -> Int {
+  let end = base + ((size + 4095) & -4096)
+  if base < COMP-HEAP-VIRT + COMP-HEAP-SIZE && COMP-HEAP-VIRT < end { return 0 }
+  if base < COMP-SHARED-VIRT + 4096 && COMP-SHARED-VIRT < end { return 0 }
+  if pixels > 0 && base < COMP-PIXEL-VIRT + pixels && COMP-PIXEL-VIRT < end { return 0 }
+  return 1
+}
+
+fn runtime-instance-layout-fits(image: Int, header: Int, pixels: Int) -> Int {
+  let size = load64(image + 24)
+  let entry = load64(image + 16)
+  if sci-image-acceptable(header,entry,size) == 0 { return 0 }
+  if runtime-instance-code-fits(entry - header,size,pixels) == 0 { return 0 }
+  if header != SCI-V2-HEADER { return 1 }
+  let count = load64(image + SCI-V2-IMPORT-COUNT)
+  if count == 0 { return 1 }
+  // Raw activations may not have passed the boot descriptor's bounds check.
+  let table = load64(image + SCI-V2-IMPORT-TABLE)
+  if sci-v2-table-valid(size,count,table) == 0 || dyn-count < 0 || dyn-count > dyn-capacity { return 0 }
+  let i = 0
+  while i < count {
+    let offset = load64(image + table + i * 16)
+    if sci-v2-name-valid(image,size,offset) == 0 { return 0 }
+    let index = dyn-resolve-idx(image + offset)
+    // The binder reports unresolved imports. Only mapped providers use pages.
+    if index >= 0 {
+      let j = 0
+      let row = runtime-instance-provider-row(index,j)
+      while row >= 0 {
+        if runtime-instance-code-fits(load64(dyn-prov-base + row * 8),load64(dyn-prov-size + row * 8),pixels) == 0 { return 0 }
+        j = j + 1
+        row = runtime-instance-provider-row(index,j)
+      }
+    }
+    i = i + 1
+  }
+  return 1
+}
+
 fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int, sync: Int, args: Int) -> Int {
   if sync == 1 && (domain-current != 0 || cr3-read() != load64(domain-table)) { return -1 }
   sci-sync-ring-unit = 4
@@ -1044,6 +1085,15 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
   let canvas = runtime-instance-canvas-profile(load-addr,header,image-size,required,sync)
   if canvas < 0 {
     serial-write-cstr(port,"  SCI: DENIED invalid canvas profile"); serial-nl(port); return -1
+  }
+  let pixels = 0
+  if (required & (cap-memory() | cap-display())) == (cap-memory() | cap-display()) {
+    pixels = 4096
+    if canvas == 1 { pixels = SCI-CANVAS-BYTES }
+  }
+  if runtime-instance-layout-fits(load-addr,header,pixels) == 0 {
+    serial-line(port,"  SCI: DENIED invalid runtime mapping")
+    return -1
   }
   if canvas == 1 && runtime-instance-canvas-admit(port,image-size) == 0 { return -1 }
   let lifecycle = 0
@@ -1135,7 +1185,7 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
   serial-line(port, "  SCI: shared page mapped")
 
   let pixel = 0
-  if (required & (cap-memory() | cap-display())) == (cap-memory() | cap-display()) {
+  if pixels != 0 {
     if canvas == 1 {
       pixel = runtime-instance-canvas-new(lifecycle)
     } else {
@@ -1338,6 +1388,7 @@ fn sci-volume-rpc(port: Int, load-addr: Int) -> Int {
   if (required & (-1 ^ SCI-VOLUME-GRANTS)) != 0 {
     return -1
   }
+  if runtime-instance-layout-fits(load-addr,header,0) == 0 { return -1 }
   // The standalone Volume provider implements version1 boot-tick metadata.
   // Refuse unsupported backing before creating a domain or retained heap.
   if nvme-ready!=0 {
